@@ -116,9 +116,12 @@ class RateLimiter:
                 self._last = self.clock()
                 self.count += 1
                 # erster Fehler: kurz neu versuchen (oft nur tote Verbindung), danach Backoff
-                wait = self.delay if attempt == 0 else 60 * 2 ** (attempt - 1)
-                print(f"  Verbindungsfehler ({type(e).__name__}), warte {wait}s", file=sys.stderr)
-                self.sleep(wait)
+                # (der normale Mindestabstand kommt durch _wait_turn ohnehin dazu)
+                wait = 0 if attempt == 0 else 60 * 2 ** (attempt - 1)
+                print(f"  Verbindungsfehler ({type(e).__name__}), "
+                      f"{'neuer Versuch' if not wait else f'warte {wait}s'}", file=sys.stderr)
+                if wait:
+                    self.sleep(wait)
                 continue
             self._last = self.clock()
             self.count += 1
