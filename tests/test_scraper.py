@@ -77,3 +77,26 @@ def test_min_delay_between_requests():
     for _ in range(3):
         rl.request("GET", "/")
     assert slept == [2.0, 2.0]
+
+def test_transport_error_is_retried():
+    n = {"i": 0}
+    def h(req):
+        n["i"] += 1
+        if n["i"] == 1:
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+        return httpx.Response(200)
+    slept = []
+    c = httpx.Client(base_url="https://x", transport=httpx.MockTransport(h))
+    rl = g.RateLimiter(c, delay=0, sleep=slept.append)
+    assert rl.request("GET", "/").status_code == 200
+    assert 60 in slept
+
+def test_start_offset(tmp_path):
+    P = g.PAGE
+    pages = {0: [item(10, "28.11.2026")], P: [item(9, "01.06.2025")], 2 * P: [item(8, "01.01.2024")]}
+    calls = []
+    db = str(tmp_path / "t.db")
+    g.run(db, since="2024-11-01", start_offset=P, details=False,
+          transport=httpx.MockTransport(make_handler(pages, calls)), sleep=lambda s: None)
+    ids = sorted(r[0] for r in sqlite3.connect(db).execute("SELECT id FROM reports"))
+    assert ids == [8, 9]

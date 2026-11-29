@@ -110,7 +110,15 @@ class RateLimiter:
         for attempt in range(self.max_retries + 1):
             self._check_budget()
             self._wait_turn()
-            r = self.c.request(method, url, **kw)
+            try:
+                r = self.c.request(method, url, **kw)
+            except httpx.TransportError as e:   # Verbindung abgebrochen, Timeout, DNS ...
+                self._last = self.clock()
+                self.count += 1
+                wait = 60 * 2 ** attempt
+                print(f"  Verbindungsfehler ({type(e).__name__}), warte {wait}s", file=sys.stderr)
+                self.sleep(wait)
+                continue
             self._last = self.clock()
             self.count += 1
             if r.status_code in (429, 503):
@@ -128,7 +136,7 @@ class RateLimiter:
                 return r
             r.raise_for_status()
             return r
-        raise ServerSaysStop("Server bremst dauerhaft (429/503) - Lauf abgebrochen")
+        raise ServerSaysStop("Server bremst dauerhaft (429/503/Verbindungsabbrüche) - Lauf abgebrochen, später neu starten")
 
 
 def init_db(path):
@@ -319,9 +327,9 @@ def fetch_details(rl, db, since=None, max_details=None):
     return done
 
 
-def crawl_list(rl, db, token, since=None, max_pages=50, type_id=TYPE_SKITOUR):
+def crawl_list(rl, db, token, since=None, max_pages=50, type_id=TYPE_SKITOUR, start_offset=0):
     known = {r[0] for r in db.execute("SELECT id FROM reports")}
-    offset, new_total = 0, 0
+    offset, new_total = start_offset, 0
     for _ in range(max_pages):
         items, total = fetch_page(rl, token, offset, type_id)
         if not items:
@@ -345,7 +353,7 @@ def crawl_list(rl, db, token, since=None, max_pages=50, type_id=TYPE_SKITOUR):
 
 def run(db_path, details=True, since=None, max_pages=None, type_id=TYPE_SKITOUR,
         delay=DELAY, max_requests=None, max_minutes=None, max_details=None,
-        details_only=False, transport=None, sleep=time.sleep):
+        details_only=False, start_offset=0, transport=None, sleep=time.sleep):
     if max_pages is None:
         max_pages = 2000 if since else 50   # Backfill braucht viele Seiten
     db = init_db(db_path)
@@ -361,7 +369,7 @@ def run(db_path, details=True, since=None, max_pages=None, type_id=TYPE_SKITOUR,
                     kw["data"]["dvf_csrf_token"] = init_session(rl)
                 return kw
             rl.on_forbidden = refresh
-            new_total = crawl_list(rl, db, token, since, max_pages, type_id)
+            new_total = crawl_list(rl, db, token, since, max_pages, type_id, start_offset)
         if details or details_only:
             n_details = fetch_details(rl, db, since, max_details)
     except BudgetExhausted as e:
@@ -399,6 +407,8 @@ if __name__ == "__main__":
     ap.add_argument("--max-details", type=int, help="max. Detailseiten pro Lauf")
     ap.add_argument("--max-pages", type=int,
                     help="max. Listenseiten pro Lauf (Default 50, mit --since 2000)")
+    ap.add_argument("--start-offset", type=int, default=0,
+                    help="Liste ab diesem Offset beginnen (Backfill nach Abbruch fortsetzen)")
     ap.add_argument("--export", help="DB als JSONL exportieren und beenden")
     a = ap.parse_args()
     if a.delay < 1.0:
@@ -409,4 +419,4 @@ if __name__ == "__main__":
         run(a.db, details=not a.no_details, since=a.since, max_pages=a.max_pages,
             type_id=a.type, delay=a.delay, max_requests=a.max_requests,
             max_minutes=a.max_minutes, max_details=a.max_details,
-            details_only=a.details_only)
+            details_only=a.details_only, start_offset=a.start_offset)
