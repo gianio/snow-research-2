@@ -7,7 +7,7 @@ identifiziert sich offen per User-Agent und hält sich an feste Limits.
 **Daten gehören den Autoren und werden nicht in dieses Repo committet.**
 
 ## Drosselung
-- ein Request zur Zeit, mindestens `--delay` Sekunden Abstand (Default 2 s, Minimum 1 s)
+- ein Request zur Zeit, mindestens `--delay` Sekunden Abstand (Default 4 s, Minimum 1 s)
 - 429/503: `Retry-After` wird respektiert, sonst 60 s, 120 s, 240 s … ; nach 5 Versuchen Abbruch
 - Budgets pro Lauf: `--max-requests`, `--max-minutes`, `--max-details`
 - abgebrochene Läufe sind fortsetzbar (offene Detailseiten bleiben `details_fetched=0`)

@@ -10,7 +10,7 @@ Ablauf:
      Lawinen-Einschätzung und Volltext (steht nicht in der Liste).
 
 Drosselung (alles über den RateLimiter, für Liste UND Detailseiten):
-  - fester Mindestabstand zwischen zwei Requests (--delay, Default 2 s)
+  - fester Mindestabstand zwischen zwei Requests (--delay, Default 4 s)
   - immer nur ein Request gleichzeitig
   - bei 429/503: Retry-After respektieren, sonst exponentiell warten (60 s, 120 s, ...)
   - harte Budgets pro Lauf: --max-requests und --max-minutes; danach sauber beenden.
@@ -45,7 +45,7 @@ BASE = "https://www.gipfelbuch.ch"
 CONTACT = os.environ.get("GIPFELBUCH_CONTACT", "").strip()
 UA = f"snow-mapper-research/1.1 (+https://github.com/gianio/snow-research-2; {CONTACT or 'kontakt via github'})"
 PAGE = 66          # so viel lädt der Button pro Klick
-DELAY = 2.0        # Sekunden zwischen Requests (Mindestabstand)
+DELAY = 4.0        # Sekunden zwischen Requests (Mindestabstand)
 TYPE_SKITOUR = "1"
 
 COLUMNS = {

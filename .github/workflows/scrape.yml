@@ -20,7 +20,7 @@ on:
       delay:
         description: "Sekunden zwischen Requests (min. 1)"
         required: false
-        default: "2"
+        default: "4"
 
 concurrency:
   group: gipfelbuch-scrape      # nie zwei Läufe gleichzeitig
@@ -54,7 +54,7 @@ jobs:
           GIPFELBUCH_CONTACT: ${{ secrets.GIPFELBUCH_CONTACT }}
           SINCE: ${{ inputs.since }}
           MAX_MINUTES: ${{ inputs.max_minutes || '60' }}
-          DELAY: ${{ inputs.delay || '2' }}
+          DELAY: ${{ inputs.delay || '4' }}
         run: |
           mkdir -p data
           args=(--db data/gipfelbuch.db --delay "$DELAY" --max-minutes "$MAX_MINUTES" --max-requests 8000)
