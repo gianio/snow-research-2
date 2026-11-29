@@ -1,0 +1,83 @@
+name: gipfelbuch scrape
+
+# Täglicher, gedrosselter Lauf. Die SQLite-DB liegt NUR im Actions-Cache
+# (nicht im Repo, kein Artefakt), weil das Repo öffentlich ist und die
+# Berichte den Autoren gehören.
+
+on:
+  schedule:
+    - cron: "17 2 * * *"        # täglich 02:17 UTC (nachts, wenig Last)
+  workflow_dispatch:
+    inputs:
+      since:
+        description: "Backfill bis Datum (YYYY-MM-DD), leer = nur Neues"
+        required: false
+        default: ""
+      max_minutes:
+        description: "Zeitbudget in Minuten (max. ~330)"
+        required: false
+        default: "60"
+      delay:
+        description: "Sekunden zwischen Requests (min. 1)"
+        required: false
+        default: "2"
+
+concurrency:
+  group: gipfelbuch-scrape      # nie zwei Läufe gleichzeitig
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt
+
+      - name: DB aus Cache holen
+        uses: actions/cache/restore@v4
+        with:
+          path: data/gipfelbuch.db
+          key: gipfelbuch-db-${{ github.run_id }}
+          restore-keys: gipfelbuch-db-
+
+      - name: Scrapen (gedrosselt)
+        env:
+          GIPFELBUCH_CONTACT: ${{ secrets.GIPFELBUCH_CONTACT }}
+          SINCE: ${{ inputs.since }}
+          MAX_MINUTES: ${{ inputs.max_minutes || '60' }}
+          DELAY: ${{ inputs.delay || '2' }}
+        run: |
+          mkdir -p data
+          args=(--db data/gipfelbuch.db --delay "$DELAY" --max-minutes "$MAX_MINUTES" --max-requests 8000)
+          if [ -n "$SINCE" ]; then args+=(--since "$SINCE"); fi
+          python gipfelbuch_scraper.py "${args[@]}"
+
+      - name: Stand
+        if: always()
+        run: |
+          python - <<'PY'
+          import sqlite3, os
+          p = "data/gipfelbuch.db"
+          if os.path.exists(p):
+              c = sqlite3.connect(p)
+              tot, done, op, mn, mx = c.execute(
+                  "SELECT COUNT(*), SUM(details_fetched=1), SUM(details_fetched=0), MIN(datum), MAX(datum) FROM reports").fetchone()
+              s = f"| Berichte | Details | offen | von | bis |\n|---|---|---|---|---|\n| {tot} | {done} | {op} | {mn} | {mx} |\n"
+              open(os.environ["GITHUB_STEP_SUMMARY"], "a").write(s)
+          PY
+
+      - name: DB in Cache sichern
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/gipfelbuch.db
+          key: gipfelbuch-db-${{ github.run_id }}

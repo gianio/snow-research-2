@@ -1,0 +1,7 @@
+# Daten nie committen (Inhalte der Autoren, Repo ist öffentlich)
+*.db
+*.db-journal
+*.jsonl
+data/
+__pycache__/
+.pytest_cache/

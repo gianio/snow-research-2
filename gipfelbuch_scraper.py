@@ -1,23 +1,38 @@
 #!/usr/bin/env python3
-"""Inkrementeller Scraper für gipfelbuch.ch/verhaeltnisse.
+"""Inkrementeller Scraper für gipfelbuch.ch/verhaeltnisse - standardmässig nur Skitouren.
 
 Ablauf:
   1. GET /verhaeltnisse/uebersicht  -> Session-Cookie + CSRF-Token (dvf_csrf_token)
-  2. POST /conditions/list          -> JSON mit Metadaten (limit/offset wie beim Button
-                                       "Weitere Resultate anzeigen")
+  2. POST /conditions/list          -> JSON mit Metadaten (Filter Routenart = Skitour)
   3. Upsert in SQLite (Primary Key = Bericht-ID); stoppt, sobald eine ganze Seite
-     nur noch bekannte IDs enthält.
-  4. Optional (--details): Volltext der neuen Berichte von der Detailseite holen.
+     nur noch bekannte IDs enthält (oder älter als --since ist).
+  4. Für neue Berichte die Detailseite holen: Schnee oben/unten, Gruppe, Bewertung,
+     Lawinen-Einschätzung und Volltext (steht nicht in der Liste).
+
+Drosselung (alles über den RateLimiter, für Liste UND Detailseiten):
+  - fester Mindestabstand zwischen zwei Requests (--delay, Default 2 s)
+  - immer nur ein Request gleichzeitig
+  - bei 429/503: Retry-After respektieren, sonst exponentiell warten (60 s, 120 s, ...)
+  - harte Budgets pro Lauf: --max-requests und --max-minutes; danach sauber beenden.
+    Der nächste Lauf macht dort weiter (details_fetched=0 bleibt offen).
 
 Aufruf:
-  python gipfelbuch_scraper.py --db gipfelbuch.db                # täglicher Lauf
-  python gipfelbuch_scraper.py --db gipfelbuch.db --details      # inkl. Volltext
-  python gipfelbuch_scraper.py --db gipfelbuch.db --backfill 5000  # ältere Berichte, langsam
-  python gipfelbuch_scraper.py --db gipfelbuch.db --export out.jsonl
+  python gipfelbuch_scraper.py                                   # täglicher Lauf
+  python gipfelbuch_scraper.py --since 2024-11-01                # Backfill bis Datum
+  python gipfelbuch_scraper.py --since 2024-11-01 --no-details   # nur Liste (schnell)
+  python gipfelbuch_scraper.py --details-only --max-minutes 300  # offene Details abarbeiten
+  python gipfelbuch_scraper.py --export out.jsonl
+  python gipfelbuch_scraper.py --type 0                          # alle Routenarten
+
+Kontakt für den User-Agent: Umgebungsvariable GIPFELBUCH_CONTACT (z. B. deine Mail).
+
+Routenart-Werte: 0 alle, 1 Skitour, 2 Schneeschuhtour, 4 Eisklettern, 20 Freeride,
+3 Klettertour, 9 Klettersteig, 5 Wanderung, 8 Hochtour, 11 Bike, 12 Canyoning, 99 Anderer.
 """
 import argparse
 import html
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -27,25 +42,104 @@ import httpx
 from bs4 import BeautifulSoup
 
 BASE = "https://www.gipfelbuch.ch"
-UA = "snow-mapper-research/1.0 (kontakt: DEINE@MAIL.CH)"  # <- anpassen
+CONTACT = os.environ.get("GIPFELBUCH_CONTACT", "").strip()
+UA = f"snow-mapper-research/1.1 (+https://github.com/gianio/snow-research-2; {CONTACT or 'kontakt via github'})"
 PAGE = 66          # so viel lädt der Button pro Klick
-DELAY = 1.5        # Sekunden zwischen Requests
+DELAY = 2.0        # Sekunden zwischen Requests (Mindestabstand)
+TYPE_SKITOUR = "1"
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS reports (
-  id INTEGER PRIMARY KEY,
-  ident TEXT, url TEXT,
-  datum_raw TEXT, datum TEXT,
-  typ TEXT, land TEXT, region TEXT, region_group TEXT,
-  gipfel TEXT, hoehe_m INTEGER, route TEXT,
-  autor TEXT, quick INTEGER, quick_name TEXT,
-  has_gps INTEGER, has_image INTEGER, preview_image TEXT,
-  preview_text TEXT,
-  beschreibung TEXT, ausblick TEXT, besonderes TEXT,
-  details_fetched INTEGER DEFAULT 0,
-  scraped_at TEXT DEFAULT CURRENT_TIMESTAMP
-);
-"""
+COLUMNS = {
+    "ident": "TEXT", "url": "TEXT",
+    "datum_raw": "TEXT", "datum": "TEXT",
+    "typ": "TEXT", "ist_skitour": "INTEGER",
+    "land": "TEXT", "region": "TEXT", "region_group": "TEXT",
+    "gipfel": "TEXT", "hoehe_m": "INTEGER", "route": "TEXT",
+    "autor": "TEXT", "quick": "INTEGER", "quick_name": "TEXT",
+    "has_gps": "INTEGER", "has_image": "INTEGER", "preview_image": "TEXT",
+    "preview_text": "TEXT",
+    # aus der quickinfo-bar der Detailseite
+    "schnee_oben": "TEXT", "schnee_unten": "TEXT",
+    "gruppe": "TEXT", "personen_auf_route": "TEXT", "ziel": "TEXT",
+    "bewertung_n": "INTEGER", "bewertung_text": "TEXT",
+    "lawinen": "TEXT", "quick_extra": "TEXT",
+    # Freitext
+    "beschreibung": "TEXT", "ausblick": "TEXT", "besonderes": "TEXT",
+    # 0 = offen, 1 = geholt, -1 = Seite existiert nicht mehr (404/410)
+    "details_fetched": "INTEGER DEFAULT 0",
+    "scraped_at": "TEXT DEFAULT CURRENT_TIMESTAMP",
+}
+
+
+class BudgetExhausted(Exception):
+    """Request- oder Zeitbudget des Laufs aufgebraucht -> sauber beenden."""
+
+
+class ServerSaysStop(Exception):
+    """Server bremst dauerhaft (wiederholt 429/503) -> Lauf abbrechen."""
+
+
+class RateLimiter:
+    """Ein Request zur Zeit, fester Mindestabstand, Backoff, Budgets."""
+
+    def __init__(self, client, delay=DELAY, max_requests=None, max_minutes=None,
+                 max_retries=5, sleep=time.sleep, clock=time.monotonic):
+        self.c = client
+        self.delay = delay
+        self.max_requests = max_requests
+        self.deadline = clock() + max_minutes * 60 if max_minutes else None
+        self.max_retries = max_retries
+        self.sleep, self.clock = sleep, clock
+        self.count = 0
+        self._last = None
+        self.on_forbidden = None   # Callback, z. B. CSRF-Token erneuern
+
+    def _check_budget(self):
+        if self.max_requests is not None and self.count >= self.max_requests:
+            raise BudgetExhausted(f"max-requests ({self.max_requests}) erreicht")
+        if self.deadline is not None and self.clock() >= self.deadline:
+            raise BudgetExhausted("max-minutes erreicht")
+
+    def _wait_turn(self):
+        if self._last is not None:
+            gap = self.delay - (self.clock() - self._last)
+            if gap > 0:
+                self.sleep(gap)
+
+    def request(self, method, url, ok=(200,), **kw):
+        refreshed = False
+        for attempt in range(self.max_retries + 1):
+            self._check_budget()
+            self._wait_turn()
+            r = self.c.request(method, url, **kw)
+            self._last = self.clock()
+            self.count += 1
+            if r.status_code in (429, 503):
+                ra = r.headers.get("Retry-After", "")
+                wait = int(ra) if ra.isdigit() else 60 * 2 ** attempt
+                print(f"  {r.status_code} vom Server, warte {wait}s", file=sys.stderr)
+                self.sleep(wait)
+                continue
+            if r.status_code == 403 and self.on_forbidden and not refreshed:
+                print("  403 - erneuere Session/CSRF-Token", file=sys.stderr)
+                kw = self.on_forbidden(kw)
+                refreshed = True
+                continue
+            if r.status_code in ok:
+                return r
+            r.raise_for_status()
+            return r
+        raise ServerSaysStop("Server bremst dauerhaft (429/503) - Lauf abgebrochen")
+
+
+def init_db(path):
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY)")
+    have = {r[1] for r in db.execute("PRAGMA table_info(reports)")}
+    for name, typ in COLUMNS.items():          # fügt fehlende Spalten hinzu (Migration)
+        if name not in have:
+            db.execute(f"ALTER TABLE reports ADD COLUMN {name} {typ}")
+    db.commit()
+    return db
 
 
 def make_client(transport=None):
@@ -55,10 +149,9 @@ def make_client(transport=None):
     )
 
 
-def init_session(c):
-    """Holt Cookie + CSRF-Token und die Default-Formularfelder der Übersicht."""
-    r = c.get("/verhaeltnisse/uebersicht")
-    r.raise_for_status()
+def init_session(rl):
+    """Holt Cookie + CSRF-Token von der Übersichtsseite."""
+    r = rl.request("GET", "/verhaeltnisse/uebersicht")
     s = BeautifulSoup(r.text, "html.parser")
     tok = s.select_one("input[name=dvf_csrf_token]")
     if not tok:
@@ -66,22 +159,30 @@ def init_session(c):
     return tok["value"]
 
 
-def fetch_page(c, token, offset, limit=PAGE):
+def fetch_page(rl, token, offset, type_id=TYPE_SKITOUR, region_id="0", limit=PAGE):
     data = {
         "dvf_csrf_token": token,
         "src_conditions": "",
-        "src_conditions_region": "0",
-        "src_conditions_type": "0",
+        "src_conditions_region": str(region_id),
+        "src_conditions_type": str(type_id),
         "filter_conditions_limit": str(limit),
         "filter_conditions_offset": str(offset),
         "dvForm_subm": "1",
         "conditions-offset": "0",
     }
-    r = c.post("/conditions/list", data=data,
-               headers={"X-Requested-With": "XMLHttpRequest"})
-    r.raise_for_status()
+    r = rl.request("POST", "/conditions/list", data=data,
+                   headers={"X-Requested-With": "XMLHttpRequest"})
     j = r.json()
-    return j["items"], j.get("meta", {}).get("total")
+    items = [i for i in j["items"] if "id" in i]   # "keine Einträge"-Platzhalter ausfiltern
+    return items, j.get("meta", {}).get("total")
+
+
+def parse_date(text):
+    d = re.search(r"(\d{2})\.(\d{2})\.(\d{4})", text or "")
+    if d:
+        return f"{d.group(3)}-{d.group(2)}-{d.group(1)}"
+    iso = re.search(r"(\d{4})-(\d{2})-(\d{2})", text or "")
+    return f"{iso.group(1)}-{iso.group(2)}-{iso.group(3)}" if iso else None
 
 
 def norm_item(it):
@@ -91,16 +192,13 @@ def norm_item(it):
     region = it.get("region") or ""
     land = region.split(" - ")[0].strip() if " - " in region else None
     datum_raw = str(it.get("datum") or "")
-    d = re.search(r"(\d{2})\.(\d{2})\.(\d{4})", datum_raw)
-    iso = re.search(r"(\d{4})-(\d{2})-(\d{2})", datum_raw)
-    datum = (f"{d.group(3)}-{d.group(2)}-{d.group(1)}" if d
-             else f"{iso.group(1)}-{iso.group(2)}-{iso.group(3)}" if iso else None)
+    typ = it.get("type")
     return {
         "id": int(it["id"]), "ident": it.get("ident"),
         "url": f"{BASE}/verhaeltnisse/{it.get('ident')}",
-        "datum_raw": datum_raw, "datum": datum,
-        "typ": it.get("type"), "land": land, "region": region,
-        "region_group": it.get("region_group"),
+        "datum_raw": datum_raw, "datum": parse_date(datum_raw),
+        "typ": typ, "ist_skitour": int(typ == "Skitour"),
+        "land": land, "region": region, "region_group": it.get("region_group"),
         "gipfel": gipfel, "hoehe_m": hoehe,
         "route": html.unescape((it.get("routename") or "").strip()) or None,
         "autor": (it.get("autor") or "").strip(),
@@ -121,67 +219,160 @@ def upsert(db, rows):
     db.commit()
 
 
+def _icon_id(div):
+    use = div.find("use")
+    if not use:
+        return None
+    href = use.get("xlink:href") or use.get("href") or ""
+    return href.split("#")[-1] or None
+
+
+def parse_quickinfo(soup):
+    """Liest die Icon-Leiste. Jedes Feld wird über die ID seines SVG-Icons erkannt."""
+    out = {"schnee_oben": None, "schnee_unten": None, "gruppe": None,
+           "personen_auf_route": None, "ziel": None, "bewertung_n": None,
+           "bewertung_text": None, "lawinen": None}
+    extra = {}
+    bar = soup.select_one(".quickinfo-bar")
+    if not bar:
+        return out, extra
+    for div in bar.find_all("div", recursive=False):
+        icon = _icon_id(div)
+        span = div.find("span")
+        lines = span.get_text("\n", strip=True).split("\n") if span else []
+        txt = " ".join(lines) if span else None
+        if icon == "schnee":
+            joined = " | ".join(lines)
+            mo = re.search(r"Oben:\s*([^|]+)", joined)
+            mu = re.search(r"Unten:\s*([^|]+)", joined)
+            out["schnee_oben"] = mo.group(1).strip() if mo else None
+            out["schnee_unten"] = mu.group(1).strip() if mu else None
+            if not (mo or mu):
+                extra["schnee"] = txt
+        elif icon == "gruppe":
+            out["gruppe"] = txt
+        elif icon == "personenroute":
+            out["personen_auf_route"] = txt
+        elif icon == "ziel-erreicht":
+            out["ziel"] = txt
+        elif icon == "lawinen":
+            out["lawinen"] = txt
+        elif icon and icon.startswith("smiley"):
+            n = re.sub(r"\D", "", icon)
+            out["bewertung_n"] = int(n) if n else None
+            out["bewertung_text"] = txt
+        else:
+            extra[icon or "unbekannt"] = txt   # nichts verlieren, falls neue Icons auftauchen
+    return out, extra
+
+
 def parse_detail(html_text):
     s = BeautifulSoup(html_text, "html.parser")
-    out = {}
+    fields = {}
     for g in s.select("div.label-group.vertical"):
         lab = g.find("label")
         if not lab:
             continue
         key = lab.get_text(strip=True)
         sib = lab.find_next_sibling()
-        txt = (sib.get_text("\n", strip=True) if sib else
-               g.get_text("\n", strip=True).replace(key, "", 1).strip())
-        out[key] = txt
+        fields[key] = (sib.get_text("\n", strip=True) if sib else
+                       g.get_text("\n", strip=True).replace(key, "", 1).strip())
+    quick, extra = parse_quickinfo(s)
+    title = s.title.get_text() if s.title else ""
     return {
-        "beschreibung": out.get("Verhältnis-Beschreibung"),
-        "ausblick": out.get("Ausblick"),
-        "besonderes": out.get("Besonderes/Persönliches"),
+        **quick,
+        "quick_extra": json.dumps(extra, ensure_ascii=False) if extra else None,
+        "beschreibung": fields.get("Verhältnis-Beschreibung"),
+        "ausblick": fields.get("Ausblick"),
+        "besonderes": fields.get("Besonderes/Persönliches"),
+        "_datum_title": parse_date(title),
     }
 
 
-def fetch_details(c, db, limit=None):
-    q = "SELECT id, url FROM reports WHERE details_fetched=0 ORDER BY id DESC"
-    if limit:
-        q += f" LIMIT {int(limit)}"
-    for rid, url in db.execute(q).fetchall():
-        r = c.get(url.replace(BASE, ""))
+def fetch_details(rl, db, since=None, max_details=None):
+    """Holt offene Detailseiten (neueste zuerst). Bricht bei Budget-Ende sauber ab."""
+    q = "SELECT id, url FROM reports WHERE details_fetched=0"
+    args = []
+    if since:
+        q += " AND (datum IS NULL OR datum >= ?)"
+        args.append(since)
+    q += " ORDER BY id DESC"
+    if max_details:
+        q += f" LIMIT {int(max_details)}"
+    done = 0
+    for rid, url in db.execute(q, args).fetchall():
+        r = rl.request("GET", url.replace(BASE, ""), ok=(200, 404, 410))
         if r.status_code == 200:
             d = parse_detail(r.text)
-            db.execute("UPDATE reports SET beschreibung=?, ausblick=?, besonderes=?, "
-                       "details_fetched=1 WHERE id=?",
-                       (d["beschreibung"], d["ausblick"], d["besonderes"], rid))
-            db.commit()
-        time.sleep(DELAY)
+            datum_title = d.pop("_datum_title")
+            cols = list(d.keys())
+            db.execute(
+                f"UPDATE reports SET {','.join(c_+'=?' for c_ in cols)}, details_fetched=1, "
+                f"datum=COALESCE(datum, ?) WHERE id=?",
+                [d[k] for k in cols] + [datum_title, rid])
+        else:
+            db.execute("UPDATE reports SET details_fetched=-1 WHERE id=?", (rid,))
+        db.commit()
+        done += 1
+        if done % 100 == 0:
+            print(f"  {done} Detailseiten geholt ({rl.count} Requests)", file=sys.stderr)
+    return done
 
 
-def run(db_path, details=False, backfill=0, max_pages=50, transport=None, delay=DELAY):
-    db = sqlite3.connect(db_path)
-    db.executescript(SCHEMA)
-    c = make_client(transport)
-    token = init_session(c)
+def crawl_list(rl, db, token, since=None, max_pages=50, type_id=TYPE_SKITOUR):
     known = {r[0] for r in db.execute("SELECT id FROM reports")}
     offset, new_total = 0, 0
     for _ in range(max_pages):
-        items, total = fetch_page(c, token, offset)
+        items, total = fetch_page(rl, token, offset, type_id)
         if not items:
             break
         rows = [norm_item(i) for i in items]
         fresh = [r for r in rows if r["id"] not in known]
-        upsert(db, rows)          # upsert: Änderungen an bestehenden Berichten werden übernommen
+        upsert(db, rows)          # Upsert: nachträgliche Änderungen werden übernommen
         known.update(r["id"] for r in rows)
         new_total += len(fresh)
-        print(f"offset {offset}: {len(rows)} Berichte, {len(fresh)} neu (total online: {total})",
-              file=sys.stderr)
+        oldest = min((r["datum"] for r in rows if r["datum"]), default=None)
+        print(f"offset {offset}: {len(rows)} Berichte, {len(fresh)} neu, "
+              f"ältester {oldest} (total online: {total})", file=sys.stderr)
         offset += PAGE
-        if not fresh and not backfill:
+        if since:
+            if oldest and oldest < since:
+                break             # Stichtag erreicht
+        elif not fresh:
             break                 # ganze Seite schon bekannt -> fertig
-        if backfill and offset >= backfill:
-            break
-        time.sleep(delay)
-    if details:
-        fetch_details(c, db)
-    print(f"fertig: {new_total} neue Berichte", file=sys.stderr)
+    return new_total
+
+
+def run(db_path, details=True, since=None, max_pages=None, type_id=TYPE_SKITOUR,
+        delay=DELAY, max_requests=None, max_minutes=None, max_details=None,
+        details_only=False, transport=None, sleep=time.sleep):
+    if max_pages is None:
+        max_pages = 2000 if since else 50   # Backfill braucht viele Seiten
+    db = init_db(db_path)
+    rl = RateLimiter(make_client(transport), delay=delay, max_requests=max_requests,
+                     max_minutes=max_minutes, sleep=sleep)
+    new_total, n_details, status = 0, 0, "fertig"
+    try:
+        if not details_only:
+            token = init_session(rl)
+
+            def refresh(kw):
+                if "data" in kw:
+                    kw["data"]["dvf_csrf_token"] = init_session(rl)
+                return kw
+            rl.on_forbidden = refresh
+            new_total = crawl_list(rl, db, token, since, max_pages, type_id)
+        if details or details_only:
+            n_details = fetch_details(rl, db, since, max_details)
+    except BudgetExhausted as e:
+        status = f"Budget erreicht ({e}) - nächster Lauf macht weiter"
+    except ServerSaysStop as e:
+        status = str(e)
+    open_ = db.execute("SELECT COUNT(*) FROM reports WHERE details_fetched=0").fetchone()[0]
+    total = db.execute("SELECT COUNT(*) FROM reports").fetchone()[0]
+    print(f"{status}: {new_total} neue Berichte, {n_details} Detailseiten, "
+          f"{rl.count} Requests | DB: {total} Berichte, {open_} Details offen",
+          file=sys.stderr)
     return new_total
 
 
@@ -196,13 +387,26 @@ def export_jsonl(db_path, out):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", default="gipfelbuch.db")
-    ap.add_argument("--details", action="store_true", help="Volltext der Detailseiten holen")
-    ap.add_argument("--backfill", type=int, default=0,
-                    help="bis zu diesem Offset auch bekannte Seiten durchlaufen (ältere Berichte)")
-    ap.add_argument("--max-pages", type=int, default=50)
+    ap.add_argument("--type", default=TYPE_SKITOUR, help="Routenart-ID (1=Skitour, 0=alle)")
+    ap.add_argument("--since", help="YYYY-MM-DD: Liste bis zu diesem Datum zurück durchlaufen")
+    ap.add_argument("--no-details", action="store_true", help="Detailseiten nicht holen")
+    ap.add_argument("--details-only", action="store_true",
+                    help="keine Liste, nur offene Detailseiten abarbeiten")
+    ap.add_argument("--delay", type=float, default=DELAY,
+                    help=f"Mindestabstand zwischen Requests in s (Default {DELAY})")
+    ap.add_argument("--max-requests", type=int, help="Request-Budget pro Lauf")
+    ap.add_argument("--max-minutes", type=float, help="Zeitbudget pro Lauf")
+    ap.add_argument("--max-details", type=int, help="max. Detailseiten pro Lauf")
+    ap.add_argument("--max-pages", type=int,
+                    help="max. Listenseiten pro Lauf (Default 50, mit --since 2000)")
     ap.add_argument("--export", help="DB als JSONL exportieren und beenden")
     a = ap.parse_args()
+    if a.delay < 1.0:
+        sys.exit("--delay unter 1 s ist nicht vorgesehen")
     if a.export:
         export_jsonl(a.db, a.export)
     else:
-        run(a.db, a.details, a.backfill, a.max_pages)
+        run(a.db, details=not a.no_details, since=a.since, max_pages=a.max_pages,
+            type_id=a.type, delay=a.delay, max_requests=a.max_requests,
+            max_minutes=a.max_minutes, max_details=a.max_details,
+            details_only=a.details_only)
