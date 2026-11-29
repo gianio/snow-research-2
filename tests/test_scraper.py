@@ -87,9 +87,9 @@ def test_transport_error_is_retried():
         return httpx.Response(200)
     slept = []
     c = httpx.Client(base_url="https://x", transport=httpx.MockTransport(h))
-    rl = g.RateLimiter(c, delay=0, sleep=slept.append)
+    rl = g.RateLimiter(c, delay=4, sleep=slept.append, clock=lambda: 0.0)
     assert rl.request("GET", "/").status_code == 200
-    assert 60 in slept
+    assert slept == [4]          # erster Fehler: nur kurzer Neuversuch, kein 60-s-Backoff
 
 def test_start_offset(tmp_path):
     P = g.PAGE

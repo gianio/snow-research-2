@@ -115,7 +115,8 @@ class RateLimiter:
             except httpx.TransportError as e:   # Verbindung abgebrochen, Timeout, DNS ...
                 self._last = self.clock()
                 self.count += 1
-                wait = 60 * 2 ** attempt
+                # erster Fehler: kurz neu versuchen (oft nur tote Verbindung), danach Backoff
+                wait = self.delay if attempt == 0 else 60 * 2 ** (attempt - 1)
                 print(f"  Verbindungsfehler ({type(e).__name__}), warte {wait}s", file=sys.stderr)
                 self.sleep(wait)
                 continue
@@ -154,6 +155,9 @@ def make_client(transport=None):
     return httpx.Client(
         base_url=BASE, headers={"User-Agent": UA}, timeout=30,
         follow_redirects=True, transport=transport,
+        # Keine Keep-Alive-Verbindungen: der Server schliesst offene Verbindungen nach
+        # wenigen Sekunden; bei 4 s Abstand träfe sonst jeder Request eine tote Verbindung.
+        limits=httpx.Limits(max_keepalive_connections=0),
     )
 
 
