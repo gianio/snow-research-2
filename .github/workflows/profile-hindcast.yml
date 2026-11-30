@@ -17,7 +17,7 @@ on:
       tiles: {description: "Subregionen, z. B. 6 oder 2,3,4,5,6,7,8", default: "6"}
       max_runs: {description: "höchstens so viele Hänge pro Subregion (leer = alle)", default: ""}
       max_profiles: {description: "höchstens so viele Profile (leer = alle)", default: ""}
-      model_ref: {description: "Commit/Branch von snow-mapper-v17", default: "6f11e66"}
+      model_ref: {description: "Commit/Branch von snow-mapper-v17", default: "6f11e662947cce7b008ebe0ecff26fac83423662"}
 
 permissions:
   contents: read
@@ -67,7 +67,7 @@ jobs:
           print(f"tiles={json.dumps(tiles)}")
           print(f"max_runs={r.get('max_runs') or ''}")
           print(f"max_profiles={r.get('max_profiles') or ''}")
-          print(f"model_ref={r.get('model_ref') or '6f11e66'}")
+          print(f"model_ref={r.get('model_ref') or '6f11e662947cce7b008ebe0ecff26fac83423662'}")
           print(f"end={end.isoformat()}")
           PY
           cat "$GITHUB_OUTPUT"
