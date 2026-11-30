@@ -35,6 +35,35 @@ FSM rechnet also keine Kornformen. Einen echten Vergleich auf Ebene der Kornform
 welcher Fehler vom Forcing kommt (zeigt sich in beiden Modellen) und welcher von der Modellphysik
 (zeigt sich nur in FSM). SNOWPACK aus Kostengründen nur an den Profilpunkten, siehe Abschnitt 4.
 
+### Hypothese: "FSM ist schlechter als SNOWPACK an virtuellen Hängen"
+
+Diese Hypothese lässt sich nur sauber testen, wenn Modell und Antrieb getrennt variiert werden.
+SNOWPACK an IMIS-Stationen (operationell beim SLF, inkl. virtueller Hänge N/O/S/W 38°) wird mit
+*gemessenem* Wetter vor Ort angetrieben, Snowmapper dagegen mit heruntergerechnetem ERA5. Ein
+Unterschied kann also vom Modell **oder** vom Antrieb kommen. Deshalb drei Läufe an denselben Orten:
+
+| Lauf | Modell | Antrieb | beantwortet |
+|---|---|---|---|
+| L1 | FSM | ERA5 → TopoPyScale | Snowmapper wie es ist |
+| L2 | SNOWPACK | ERA5 → TopoPyScale | L1 vs L2 = Unterschied durch das **Modell** |
+| L3 | SNOWPACK | IMIS-Messungen (flach + 4 virtuelle Hänge 38°) | L2 vs L3 = Unterschied durch den **Antrieb** |
+
+L3 braucht die IMIS-Zeitreihen der zwei Winter. Die öffentliche SLF-API liefert nur 7 Tage, die
+Historie kommt über den SLF-Datenservice (Bestellung). Aufwand L3: ca. 130 Schneestationen × 5 Hänge
+× 2 Winter × 20 s ÷ 4 Kerne ≈ **110 Runner-Minuten**.
+
+## 1b. Was die vorhandenen Profile hergeben (Beispiel Oberalppass, 26.11.2026)
+
+Die Profile liegen als gerenderte SLF-Profilgrafik vor: Kopf mit Ort, Höhe, Exposition/Neigung,
+Koordinaten, HS, Lufttemperatur; pro Schicht Kornform F (z. B. `+(/)` = PP(DF), `□` = FC, `⍝` = FCxr),
+Korngrösse E, Handhärte R, Schwachstellen-Sterne (Nieten), Temperaturprofil, Rammprofil, Rutschblock (RB4@21cm).
+
+- **Dichte fehlt oft** (`Mittl. Dichte: --`). Hauptgrössen für den Vergleich sind deshalb
+  **Kornform, Korngrösse, Handhärte, Temperaturprofil und HS**. Dichte nur, wo gemessen.
+- Härte und Nieten rechnet nur SNOWPACK (Härte, `lemons`/Strukturindex), FSM nicht.
+- Eingabe: bevorzugt CAAML/XML der Profile; PDF mit Textebene ist parsbar; reine Bilder (PNG)
+  nur per Bilderkennung und deutlich fehleranfälliger.
+
 ## 2. Forcing: Reanalyse, nicht Forecast
 
 - **ERA5** über Copernicus CDS (Single Levels + Pressure Levels, stündlich), Box Alpen
