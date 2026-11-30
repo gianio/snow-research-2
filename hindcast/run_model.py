@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Hindcast von snow-mapper-v17 / Variant A nur an den Hängen, an denen ein SLF-Profil liegt.
+
+Pro Winter und (optional) Subregion:
+  1. Wetterpunkte und virtuelle Hänge genau wie das Modell (matrix.weather_points / matrix_runs)
+  2. jedes Profil -> (Wetterpunkt, Band, Neigung, Exposition) mit community.match des Modells
+  3. Antrieb für die betroffenen Wetterpunkte vom 1.9. bis Saisonende (forcing.build_forcing_matrix,
+     also dieselbe Modellkette ICON-CH1 -> CH2 -> D2 über die Historical-Forecast-API)
+  4. SNOWPACK pro Hang EIN Lauf ab blankem Boden am 1.9.; Profil alle --step-h Stunden.
+     Nach jedem Lauf werden nur die Zeitpunkte der zugehörigen Profile gelesen, das .pro gelöscht.
+  5. Ausgabe JSONL: pro Profil das Modellprofil (Schichten mit Höhe, Dichte, Kornform, Korngrösse,
+     Handhärte, Temperatur, Wassergehalt) + die Oberflächenklasse des Modells.
+
+  SNOWPACK_BIN=... SNOWPACK_LIBS=... python hindcast/run_model.py --model-dir model \
+      --profiles data/profiles_2025.jsonl --season 2025 --tile 6 --out data/model_2025_t6.jsonl
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from datetime import datetime, timedelta
+from pathlib import Path
+
+# .pro-Codes, die der Vergleich braucht
+PRO_CODES = {"0501": "heights", "0502": "density", "0503": "temp", "0506": "lw",
+             "0512": "rg", "0513": "grain", "0534": "hardness"}
+
+
+def read_pro_at(path, times):
+    """{gewünschte Zeit: Schichten} -- nimmt pro gewünschter Zeit den nächstgelegenen Profilzeitpunkt.
+    Liest die Datei einmal und behält nur die Zeitpunkte, die einem Wunsch am nächsten liegen."""
+    if not times:
+        return {}
+    best = {t: (None, None) for t in times}          # t -> (abstand_s, record)
+    cur, in_data = None, False
+
+    def offer(rec):
+        if not rec or "heights" not in rec:
+            return
+        for t in times:
+            d = abs((rec["dt"] - t).total_seconds())
+            if best[t][0] is None or d < best[t][0]:
+                best[t] = (d, rec)
+
+    with open(path) as f:
+        for line in f:
+            if not in_data:
+                in_data = line.strip() == "[DATA]"
+                continue
+            parts = line.rstrip("\n").split(",")
+            code = parts[0].strip()
+            if code == "0500":
+                offer(cur)
+                try:
+                    cur = {"dt": datetime.strptime(parts[1].strip(), "%d.%m.%Y %H:%M:%S")}
+                except (ValueError, IndexError):
+                    cur = None
+            elif cur is not None and code in PRO_CODES:
+                try:
+                    n = int(parts[1])
+                    cur[PRO_CODES[code]] = [float(x) for x in parts[2:2 + n]]
+                except (ValueError, IndexError):
+                    pass
+    offer(cur)
+    out = {}
+    for t, (d, rec) in best.items():
+        if rec is None or d > 18 * 3600:              # nichts in der Nähe: keine Aussage
+            continue
+        h = rec.get("heights", [])
+        n = len(h)
+        # 0501 enthält bei Bodenschichten auch negative Höhen; nur Schnee (> 0)
+        snow = [i for i in range(n) if h[i] > 0]
+        def g(k, i):
+            # Arrays von oben her ausrichten (manche Codes führen nur Schneeelemente)
+            arr = (rec.get(k) or [])[:n]      # 0513 hat einen Wert mehr (Oberflächenreif-Marker)
+            j = i - (n - len(arr))
+            v = arr[j] if 0 <= j < len(arr) else None
+            return None if v is None or v <= -999 else v
+
+        layers = []
+        prev = 0.0
+        for i in snow:
+            g_ = lambda k: g(k, i)
+            layers.append({"bottom": round(prev, 1), "top": round(h[i], 1),
+                           "density": g_("density"), "temp": g_("temp"), "lw": g_("lw"),
+                           "rg_mm": g_("rg"), "grain": int(g_("grain")) if g_("grain") is not None else None,
+                           "hardness": g_("hardness")})
+            prev = h[i]
+        out[t] = {"dt": rec["dt"].isoformat(), "hs": round(h[-1], 1) if snow else 0.0, "layers": layers}
+    return out
+
+
+def _run(args):
+    """Ein SNOWPACK-Lauf + Auslesen; läuft im Worker-Prozess."""
+    model_dir, ini, end, run_dir, want = args
+    sys.path.insert(0, model_dir)
+    from variant_a import snowpack_runner
+    name, rc, err = snowpack_runner._run_one((ini, end))
+    res = {}
+    if rc == 0:
+        pros = list(Path(run_dir).glob("*.pro"))
+        if pros:
+            try:
+                res = read_pro_at(pros[0], [datetime.fromisoformat(t) for t in want])
+            except Exception as e:
+                rc, err = -2, f"read failed: {type(e).__name__}: {e}"
+    shutil.rmtree(run_dir, ignore_errors=True)
+    return Path(ini).stem, rc, err, {k.isoformat(): v for k, v in res.items()}
+
+
+def main(a):
+    model_dir = str(Path(a.model_dir).resolve())
+    sys.path.insert(0, model_dir)
+    from variant_a import config, subregions, matrix, forcing, snowpack_runner
+    from variant_a.community import Obs, match
+
+    s0 = datetime(a.season, 9, 1)
+    s1 = datetime.strptime(a.end, "%Y-%m-%d") if a.end else datetime(a.season + 1, 7, 1)
+    t0 = time.time()
+    grid = subregions.load_national_grid()
+    wps = matrix.weather_points(grid)
+    if a.tile:
+        wps = [w for w in wps if w["tile"] == a.tile]
+    runs = matrix.matrix_runs(wps)
+    by_wp = {}
+    for r in runs:
+        by_wp.setdefault(r["wp"], []).append(r)
+
+    # Profile -> Hänge
+    targets, n_prof, n_unmatched = {}, 0, 0
+    for line in open(a.profiles, encoding="utf-8"):
+        p = json.loads(line)
+        if not p.get("t") or p.get("lat") is None:
+            continue
+        t = datetime.fromisoformat(p["t"])
+        if not (s0 <= t <= s1):
+            continue
+        n_prof += 1
+        o = Obs(rid=p["id"], uid="slf", kind="profile", lat=p["lat"], lon=p["lon"], t=t,
+                elev=p.get("elev"), aspect=p.get("aspect"), slope=p.get("slope"))
+        m = match(o, wps, by_wp)
+        if m is None:
+            n_unmatched += 1
+            continue
+        w, run = m
+        targets.setdefault(run["id"], []).append((p["id"], t))
+    sel = [r for r in runs if r["id"] in targets]
+    if a.max_runs:
+        sel = sel[:a.max_runs]
+    sel_wp = {r["wp"] for r in sel}
+    wps_sel = [w for w in wps if w["id"] in sel_wp]
+    print(f"{n_prof} Profile im Zeitraum, {n_prof - n_unmatched} einem Hang zugeordnet -> "
+          f"{len(sel)} Hänge an {len(wps_sel)} Wetterpunkten (von {len(runs)} Hängen gesamt)", flush=True)
+    if not sel:
+        Path(a.out).write_text("")
+        return
+
+    # Antrieb: ab Saisonstart (since) bis Saisonende
+    tf = time.time()
+    used = forcing.build_forcing_matrix(wps_sel, sel, s1.strftime("%Y-%m-%d"), (s1, s1), since=s0)
+    t_forcing = time.time() - tf
+    sel = [r for r in sel if r["wp"] in used]
+    print(f"Antrieb {len(used)}/{len(wps_sel)} Wetterpunkte in {t_forcing:.0f}s: "
+          + ", ".join(f"{k}:{v}" for k, v in sorted(_count(used.values()).items())), flush=True)
+
+    base = config.WORK_DIR / "hindcast"
+    sno_dir, ini_dir, runs_dir = base / "sno", base / "ini", base / "runs"
+    for d in (sno_dir, ini_dir, runs_dir):
+        d.mkdir(parents=True, exist_ok=True)
+    meteo_dir = config.WORK_DIR / "meteo"
+    jobs = []
+    for r in sel:
+        snowpack_runner.write_sno(r, sno_dir, s0.date().isoformat(), bare=True)
+        snowpack_runner.write_ini(r, ini_dir, sno_dir, meteo_dir, runs_dir, 0.0, a.step_h, day=s0)
+        want = sorted({t.isoformat() for _, t in targets[r["id"]]})
+        jobs.append((model_dir, str(ini_dir / f"{r['id']}.ini"), s1.strftime("%Y-%m-%dT%H:%M"),
+                     str(runs_dir / r["id"]), want))
+
+    ts = time.time()
+    n_ok, fails = 0, []
+    by_id = {r["id"]: r for r in sel}
+    with open(a.out, "w", encoding="utf-8") as fo, \
+            ProcessPoolExecutor(max_workers=a.workers or os.cpu_count() or 4) as ex:
+        futs = [ex.submit(_run, j) for j in jobs]
+        for k, fu in enumerate(as_completed(futs), 1):
+            rid, rc, err, res = fu.result()
+            if rc != 0:
+                fails.append((rid, err))
+                continue
+            n_ok += 1
+            r = by_id[rid]
+            for pid, t in targets[rid]:
+                prof = res.get(t.isoformat())
+                if prof is None:
+                    continue
+                fo.write(json.dumps({"profile_id": pid, "run": rid, "wp": r["wp"], "tile": r["tile"],
+                                     "run_elev": r["elev"], "run_slope": r["slope"], "run_aspect": r["aspect"],
+                                     "forcing": used.get(r["wp"]), "model": prof}) + "\n")
+            if k % 25 == 0 or k == len(jobs):
+                el = time.time() - ts
+                print(f"  SNOWPACK {k}/{len(jobs)} ({n_ok} ok) {el:.0f}s, ~{el / k * (len(jobs) - k):.0f}s übrig",
+                      flush=True)
+    t_snow = time.time() - ts
+    days = (s1 - s0).days
+    print(f"SNOWPACK {n_ok}/{len(jobs)} Hänge in {t_snow:.0f}s "
+          f"= {t_snow / max(1, len(jobs)) / max(1, days) * 1000:.1f} ms pro Hang und Tag "
+          f"({a.workers or os.cpu_count()} Prozesse)")
+    for rid, e in fails[:5]:
+        print("  FAIL", rid, (e or "").strip()[:200])
+    print(f"[timing] forcing={t_forcing:.0f}s snowpack={t_snow:.0f}s total={time.time() - t0:.0f}s "
+          f"runs={len(jobs)} days={days}")
+
+
+def _count(xs):
+    c = {}
+    for x in xs:
+        c[x] = c.get(x, 0) + 1
+    return c
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model-dir", required=True)
+    ap.add_argument("--profiles", required=True)
+    ap.add_argument("--season", type=int, required=True, help="Startjahr, 2025 = Winter 2025/26")
+    ap.add_argument("--end", help="Ende (YYYY-MM-DD), Default 1.7. des Folgejahres")
+    ap.add_argument("--tile", type=int, help="nur diese Subregion (2-8)")
+    ap.add_argument("--step-h", type=float, default=6.0, help="Stunden zwischen Modellprofilen")
+    ap.add_argument("--max-runs", type=int, help="höchstens so viele Hänge (Test)")
+    ap.add_argument("--workers", type=int)
+    ap.add_argument("--out", required=True)
+    main(ap.parse_args())

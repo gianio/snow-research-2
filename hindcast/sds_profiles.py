@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""SLF-Beobachterprofile eines Zeitraums holen und Schicht für Schicht lesen.
+
+Nutzt den Parser des Modells (snow-mapper-v17: variant_a/slf_profiles.py) und liest
+zusätzlich pro Schicht, was jener nicht braucht: Korngrösse E (mm), gemessene Dichte
+rho (kg/m³) und die Schwachstellen-Sterne (Nieten); dazu die mittlere Dichte und das
+SWE aus dem Kopf.
+
+Quelle: WSL-Institut für Schnee- und Lawinenforschung SLF (Schneeprofile der
+SLF-Beobachter, snow-maps-sds.slf.ch). Die PDFs und die gelesenen Profile bleiben im
+Cache bzw. lokal; veröffentlicht werden nur abgeleitete Kennzahlen.
+
+  python hindcast/sds_profiles.py --model-dir ../snow-mapper-v17 \
+      --start 2025-09-01 --end 2026-07-01 --cache data/sds --out data/profiles_2025.jsonl
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+BASE = "https://snow-maps-sds.slf.ch/public/sds"
+UA = "snow-mapper-research/1.0 (+https://github.com/gianio/snow-research-2)"
+DELAY_S = 1.0          # zwischen zwei Requests; öffentlicher Dienst
+
+
+def _sp(model_dir):
+    sys.path.insert(0, str(Path(model_dir).resolve()))
+    from variant_a import slf_profiles
+    return slf_profiles
+
+
+def _range_mm(s):
+    """'0.5 - 1' -> 0.75, '2' -> 2.0, sonst None."""
+    v = [float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d+)?", s or "")]
+    return round(sum(v) / len(v), 3) if v and len(v) <= 2 else None
+
+
+def extras(sp, texts):
+    """Pro Tabellenzeile (unten -> oben, wie parse_layers): E, rho, Nieten; plus Kopf."""
+    head = {}
+    for t in sorted((t for t in texts if not t[5] and t[4] in ("θ", "F", "E", "R", "ρ")),
+                    key=lambda t: (-t[1], t[0])):
+        head.setdefault(t[4], ((t[0] + t[2]) / 2, (t[1] + t[3]) / 2))
+    out = {"rows": [], "mean_density": None, "swe": None}
+    for t in texts:
+        m = re.search(r"Mittl\. Dichte:\s*([\d.]+)", t[4] or "")
+        if m:
+            out["mean_density"] = float(m.group(1))
+        m = re.search(r"SWE:\s*([\d.]+)", t[4] or "")
+        if m:
+            out["swe"] = float(m.group(1))
+    if "R" not in head:
+        return out
+    top_y = head["R"][1] - 4
+    rows = sorted([t for t in texts if t[5] and t[3] < top_y], key=lambda t: t[1])
+    x_r = head["R"][0]
+    for t in rows:
+        yc = (t[1] + t[3]) / 2
+
+        def near(cx, width, pred):
+            c = [u for u in texts if not u[5] and abs((u[0] + u[2]) / 2 - cx) <= width
+                 and abs((u[1] + u[3]) / 2 - yc) <= 5 and u[1] < top_y and pred(u[4])]
+            return min(c, key=lambda u: abs((u[1] + u[3]) / 2 - yc)) if c else None
+
+        e = near(head["E"][0], 30, lambda s: re.search(r"\d", s or "")) if "E" in head else None
+        rho = near(head["ρ"][0], 14, lambda s: re.fullmatch(r"\d{2,3}", s or "")) if "ρ" in head else None
+        # Sterne rechts der R-Spalte, auf Höhe der Zeile (leicht darunter gezeichnet)
+        stars = [u for u in texts if not u[5] and u[0] > x_r + 10 and set((u[4] or "").replace(" ", "")) == {"*"}
+                 and -8 <= yc - (u[1] + u[3]) / 2 <= 6]
+        out["rows"].append({
+            "e_mm": _range_mm(e[4]) if e else None,
+            "rho": float(rho[4]) if rho else None,
+            "nieten": sum(u[4].count("*") for u in stars) if stars else 0,
+        })
+    return out
+
+
+def read_profile(sp, data, pid, meta=None):
+    p = sp.parse_pdf(data, pid, meta)
+    texts, _ = sp.pdf_items(data)
+    ex = extras(sp, texts)
+    layers = []
+    for i, L in enumerate(p.layers):
+        x = ex["rows"][i] if i < len(ex["rows"]) and len(ex["rows"]) == len(p.layers) else {}
+        layers.append({"bottom": L.bottom, "top": L.top, "form": L.form, "form2": L.form2,
+                       "crust": L.crust, "hardness": L.hardness, "wet": L.wet,
+                       "e_mm": x.get("e_mm"), "rho": x.get("rho"), "nieten": x.get("nieten")})
+    cat, pw = sp.observed(p) if p.layers or p.hs is not None else (None, None)
+    return {"id": pid, "t": p.t.isoformat() if p.t else None, "lat": p.lat, "lon": p.lon,
+            "elev": p.elev, "aspect": p.aspect, "slope": p.slope, "hs": p.hs, "place": p.place,
+            "kind": p.kind, "scaled": p.scaled, "mean_density": ex["mean_density"],
+            "swe": ex["swe"], "surface": cat, "powder_cm": pw, "layers": layers}
+
+
+def fetch_all(start, end, cache: Path, out: Path, model_dir, max_n=None):
+    import requests
+    sp = _sp(model_dir)
+    cache.mkdir(parents=True, exist_ok=True)
+    s = requests.Session()
+    s.headers["User-Agent"] = UA
+    # Metadaten: der Endpunkt liefert 7 Tage bis Datum -> in 7-Tage-Schritten
+    meta, d = {}, end
+    while d >= start:
+        f = cache / f"meta_{d:%Y-%m-%d}.json"
+        if f.exists():
+            feats = json.loads(f.read_text())
+        else:
+            r = s.get(f"{BASE}/map/SDS7D/v2/{d:%Y-%m-%d}/geojson", timeout=60)
+            r.raise_for_status()
+            feats = r.json().get("features", [])
+            f.write_text(json.dumps(feats))
+            time.sleep(DELAY_S)
+        for ft in feats:
+            p = ft.get("properties") or {}
+            c = (ft.get("geometry") or {}).get("coordinates") or [None, None]
+            if p.get("id") and c[0] is not None:
+                meta[p["id"]] = {"t": p.get("obsDate"), "lon": c[0], "lat": c[1], "kind": p.get("type")}
+        d -= timedelta(days=7)
+    ids = sorted(meta, key=lambda k: meta[k]["t"] or "")
+    ids = [k for k in ids if start.isoformat() <= (meta[k]["t"] or "")[:10] <= end.isoformat()]
+    if max_n:
+        ids = ids[:max_n]
+    print(f"{len(ids)} Profile {start}..{end}", file=sys.stderr)
+    n_new = n_bad = 0
+    with open(out, "w", encoding="utf-8") as fo:
+        for k, pid in enumerate(ids, 1):
+            f = cache / f"{pid}.pdf"
+            if not (f.exists() and f.stat().st_size > 1000):
+                r = s.get(f"{BASE}/profile/v2/{pid}/de/pdf", timeout=90)
+                time.sleep(DELAY_S)
+                if not r.ok or not r.content.startswith(b"%PDF"):
+                    n_bad += 1
+                    continue
+                f.write_bytes(r.content)
+                n_new += 1
+            m = meta[pid]
+            try:
+                t = datetime.fromisoformat(m["t"].replace("Z", "+00:00")).replace(tzinfo=None)
+                rec = read_profile(sp, f.read_bytes(), pid,
+                                   {"t": t, "lat": m["lat"], "lon": m["lon"], "kind": m["kind"]})
+            except Exception as e:                       # ein kaputtes PDF stoppt nicht alles
+                print(f"  {pid}: {type(e).__name__}: {e}", file=sys.stderr)
+                n_bad += 1
+                continue
+            fo.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            if k % 100 == 0:
+                print(f"  {k}/{len(ids)} ({n_new} neu geladen)", file=sys.stderr)
+    print(f"fertig: {len(ids) - n_bad} gelesen, {n_bad} fehlerhaft, {n_new} PDFs neu", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model-dir", required=True, help="Checkout von snow-mapper-v17")
+    ap.add_argument("--start", required=True)
+    ap.add_argument("--end", required=True)
+    ap.add_argument("--cache", default="data/sds")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--max", type=int, help="höchstens so viele Profile (Test)")
+    a = ap.parse_args()
+    fetch_all(datetime.strptime(a.start, "%Y-%m-%d").date(), datetime.strptime(a.end, "%Y-%m-%d").date(),
+              Path(a.cache), Path(a.out), a.model_dir, a.max)

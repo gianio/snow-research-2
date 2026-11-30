@@ -1,0 +1,225 @@
+name: Hindcast gegen SLF-Profile
+
+# Rechnet snow-mapper-v17 / Variant A für einen Winter an den Hängen nach, an denen
+# SLF-Beobachterprofile liegen, und vergleicht Schicht für Schicht
+# (hindcast/sds_profiles.py -> run_model.py -> compare.py).
+#
+# Start: Änderung an hindcast/request.json pushen, oder (sobald auf main) per Hand.
+# Die gelesenen Profile und PDFs bleiben im Actions-Cache; als Artefakt gehen nur
+# Modellprofile und abgeleitete Kennzahlen.
+
+on:
+  push:
+    paths: ["hindcast/request.json"]
+  workflow_dispatch:
+    inputs:
+      season: {description: "Startjahr des Winters (2025 = 2025/26)", default: "2025"}
+      tiles: {description: "Subregionen, z. B. 6 oder 2,3,4,5,6,7,8", default: "6"}
+      max_runs: {description: "höchstens so viele Hänge pro Subregion (leer = alle)", default: ""}
+      max_profiles: {description: "höchstens so viele Profile (leer = alle)", default: ""}
+      model_ref: {description: "Commit/Branch von snow-mapper-v17", default: "6f11e66"}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: profile-hindcast
+  cancel-in-progress: false
+
+env:
+  MODEL_REPO: gianio/snow-mapper-v17
+  SNOWPACK_REF: master
+  PREFIX: ${{ github.workspace }}/snowpack-build/install
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      season: ${{ steps.p.outputs.season }}
+      tiles: ${{ steps.p.outputs.tiles }}
+      max_runs: ${{ steps.p.outputs.max_runs }}
+      max_profiles: ${{ steps.p.outputs.max_profiles }}
+      model_ref: ${{ steps.p.outputs.model_ref }}
+      end: ${{ steps.p.outputs.end }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        env:
+          EVENT: ${{ github.event_name }}
+          I_SEASON: ${{ inputs.season }}
+          I_TILES: ${{ inputs.tiles }}
+          I_MAX_RUNS: ${{ inputs.max_runs }}
+          I_MAX_PROFILES: ${{ inputs.max_profiles }}
+          I_MODEL_REF: ${{ inputs.model_ref }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, datetime as dt
+          if os.environ["EVENT"] == "workflow_dispatch":
+              r = {"season": os.environ["I_SEASON"], "tiles": os.environ["I_TILES"],
+                   "max_runs": os.environ["I_MAX_RUNS"], "max_profiles": os.environ["I_MAX_PROFILES"],
+                   "model_ref": os.environ["I_MODEL_REF"]}
+          else:
+              r = json.load(open("hindcast/request.json"))
+          season = int(r.get("season") or 2025)
+          tiles = [int(t) for t in str(r.get("tiles") or "6").split(",") if t.strip()]
+          end = min(dt.date(season + 1, 7, 1), dt.date.today() - dt.timedelta(days=3))
+          print(f"season={season}")
+          print(f"tiles={json.dumps(tiles)}")
+          print(f"max_runs={r.get('max_runs') or ''}")
+          print(f"max_profiles={r.get('max_profiles') or ''}")
+          print(f"model_ref={r.get('model_ref') or '6f11e66'}")
+          print(f"end={end.isoformat()}")
+          PY
+          cat "$GITHUB_OUTPUT"
+
+  profiles:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ needs.setup.outputs.model_ref }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install numpy requests pdfminer.six
+      - name: PDF-Cache holen
+        uses: actions/cache/restore@v4
+        with:
+          path: data/sds
+          key: sds-pdf-${{ needs.setup.outputs.season }}-${{ github.run_id }}
+          restore-keys: sds-pdf-${{ needs.setup.outputs.season }}-
+      - name: Profile holen und lesen
+        run: |
+          M=""; [ -n "${{ needs.setup.outputs.max_profiles }}" ] && M="--max ${{ needs.setup.outputs.max_profiles }}"
+          python hindcast/sds_profiles.py --model-dir model --start ${{ needs.setup.outputs.season }}-09-01 \
+            --end ${{ needs.setup.outputs.end }} --cache data/sds --out data/profiles.jsonl $M
+          echo "### Profile" >> $GITHUB_STEP_SUMMARY
+          python3 -c "import json,collections as C;R=[json.loads(l) for l in open('data/profiles.jsonl')];print(f'{len(R)} Profile gelesen, {sum(bool(r[\"layers\"]) for r in R)} mit Schichten, {sum(r[\"scaled\"] for r in R)} mit Schichthöhen aus der Zeichnung, {sum(any(l[\"rho\"] for l in r[\"layers\"]) for r in R)} mit gemessener Schichtdichte')" >> $GITHUB_STEP_SUMMARY
+      - name: PDF-Cache sichern
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/sds
+          key: sds-pdf-${{ needs.setup.outputs.season }}-${{ github.run_id }}
+      - name: Gelesene Profile an die nächsten Jobs (Cache, kein Artefakt)
+        uses: actions/cache/save@v4
+        with:
+          path: data/profiles.jsonl
+          key: hindcast-profiles-${{ github.run_id }}
+
+  model:
+    needs: [setup, profiles]
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        tile: ${{ fromJSON(needs.setup.outputs.tiles) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ needs.setup.outputs.model_ref }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+
+      - name: SNOWPACK aus Cache
+        id: spcache
+        uses: actions/cache/restore@v4
+        with:
+          path: snowpack-build/install
+          key: snowpack-${{ runner.os }}-${{ env.SNOWPACK_REF }}-v1
+      - name: MeteoIO + SNOWPACK bauen (wie im Modell-Repo)
+        if: steps.spcache.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          git clone --depth 1 --branch "$SNOWPACK_REF" https://github.com/snowpack-model/snowpack.git snowpack-build/src
+          for m in meteoio snowpack; do
+            cmake -S "snowpack-build/src/Source/$m" -B "snowpack-build/b-$m" \
+              -DCMAKE_BUILD_TYPE=release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+              -DCMAKE_PREFIX_PATH="$PREFIX" -DMETEOIO_ROOT="$PREFIX"
+            cmake --build "snowpack-build/b-$m" -j"$(nproc)"
+            cmake --install "snowpack-build/b-$m"
+          done
+          rm -rf snowpack-build/src snowpack-build/b-*
+      - name: SNOWPACK sichern
+        if: steps.spcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: snowpack-build/install
+          key: snowpack-${{ runner.os }}-${{ env.SNOWPACK_REF }}-v1
+
+      - run: pip install -r model/requirements.txt
+
+      - name: DEM aus Cache
+        id: dem
+        uses: actions/cache/restore@v4
+        with:
+          path: model/variant_a/data/dem
+          key: variant-a-dem-lv03-250m-v1
+      - name: DEM aus Copernicus bauen
+        if: steps.dem.outputs.cache-hit != 'true'
+        working-directory: model
+        run: python tools/make_variant_a_dem.py
+      - name: DEM sichern
+        if: steps.dem.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: model/variant_a/data/dem
+          key: variant-a-dem-lv03-250m-v1
+
+      - name: Profile holen
+        uses: actions/cache/restore@v4
+        with:
+          path: data/profiles.jsonl
+          key: hindcast-profiles-${{ github.run_id }}
+          fail-on-cache-miss: true
+
+      - name: Hindcast Subregion ${{ matrix.tile }}
+        env:
+          SNOWPACK_BIN: ${{ github.workspace }}/snowpack-build/install/bin/snowpack
+          SNOWPACK_LIBS: ${{ github.workspace }}/snowpack-build/install/lib
+        run: |
+          set -o pipefail
+          mkdir -p out
+          M=""; [ -n "${{ needs.setup.outputs.max_runs }}" ] && M="--max-runs ${{ needs.setup.outputs.max_runs }}"
+          python -u hindcast/run_model.py --model-dir model --profiles data/profiles.jsonl \
+            --season ${{ needs.setup.outputs.season }} --end ${{ needs.setup.outputs.end }} \
+            --tile ${{ matrix.tile }} --out out/model_t${{ matrix.tile }}.jsonl $M 2>&1 | tee out/log_t${{ matrix.tile }}.txt
+          { echo "### Subregion ${{ matrix.tile }}"; grep -E "Profile im Zeitraum|Antrieb|SNOWPACK [0-9]+/[0-9]+ Hänge|\[timing\]" out/log_t${{ matrix.tile }}.txt | sed 's/^/    /'; } >> $GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: model-t${{ matrix.tile }}
+          path: out/
+          retention-days: 30
+
+  compare:
+    needs: [setup, profiles, model]
+    if: always() && needs.profiles.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ needs.setup.outputs.model_ref }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install numpy
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/profiles.jsonl
+          key: hindcast-profiles-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@v4
+        with: {pattern: "model-t*", path: out, merge-multiple: true}
+      - name: Vergleich
+        run: |
+          python hindcast/compare.py --model-dir model --profiles data/profiles.jsonl \
+            --model "out/model_t*.jsonl" --out-dir report \
+            --title "Variant A (${{ needs.setup.outputs.model_ref }}) gegen SLF-Profile, Winter ${{ needs.setup.outputs.season }}"
+          cat report/report.md >> $GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: report
+          path: report/
+          retention-days: 90

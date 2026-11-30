@@ -61,5 +61,17 @@ Die DB liegt nur im Actions-Cache.
 ## Modellvergleich (Vorschlag)
 Siehe [docs/pipeline_modellvergleich.md](docs/pipeline_modellvergleich.md).
 
+## Hindcast gegen SLF-Profile (`hindcast/`)
+Rechnet snow-mapper-v17 / Variant A für einen Winter an den Hängen nach, an denen SLF-Beobachterprofile
+liegen, und vergleicht Schicht für Schicht (Kornform, Härte, Korngrösse, Dichte, HS, Schwachschichten,
+Krusten, Oberflächenklasse).
+
+1. `sds_profiles.py`: SLF-Profile eines Zeitraums holen (PDF, Cache) und lesen (Parser des Modells + E, ρ, Nieten)
+2. `run_model.py`: Profile → virtuelle Hänge (`community.match`), Antrieb wie im Modell, ein SNOWPACK-Lauf pro Hang ab 1.9.
+3. `compare.py`: Kennzahlen pro Profil (`rows.csv`) und Bericht (`report.md`)
+
+Start: `hindcast/request.json` ändern und pushen (Workflow *Hindcast gegen SLF-Profile*). Ergebnis in der
+Job-Zusammenfassung und im Artefakt `report`. Profile und PDFs bleiben im Actions-Cache.
+
 ## Tests
 `python -m pytest tests` (offline, ohne Requests an die Seite)
