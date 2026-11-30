@@ -100,3 +100,69 @@ def test_start_offset(tmp_path):
           transport=httpx.MockTransport(make_handler(pages, calls)), sleep=lambda s: None)
     ids = sorted(r[0] for r in sqlite3.connect(db).execute("SELECT id FROM reports"))
     assert ids == [8, 9]
+
+def test_empty_detail_page_stays_open_and_stops(tmp_path):
+    pages = {0: [item(i, "28.11.2026") for i in range(30, 25, -1)]}
+    calls = []
+    base = make_handler(pages, calls)
+    def h(req):
+        if req.url.path.startswith("/verhaeltnisse/") and req.url.path != "/verhaeltnisse/uebersicht":
+            calls.append((req.method, req.url.path))
+            return httpx.Response(200, text="<html><title>Bitte warten</title><body></body></html>")
+        return base(req)
+    db = str(tmp_path / "t.db")
+    g.run(db, transport=httpx.MockTransport(h), sleep=lambda s: None)
+    con = sqlite3.connect(db)
+    # nichts darf als geholt gelten; nach 3 leeren Seiten wird abgebrochen
+    assert con.execute("SELECT COUNT(*) FROM reports WHERE details_fetched=0").fetchone()[0] == 5
+    assert sum(1 for m, p in calls if p.startswith("/verhaeltnisse/") and "uebersicht" not in p) == 3
+
+def test_reset_empty_details(tmp_path):
+    db = str(tmp_path / "t.db")
+    con = g.init_db(db)
+    con.execute("INSERT INTO reports (id, details_fetched) VALUES (1, 1)")
+    con.execute("INSERT INTO reports (id, details_fetched, beschreibung) VALUES (2, 1, 'Pulver')")
+    con.commit()
+    assert g.reset_empty_details(db) == 1
+    assert con.execute("SELECT id FROM reports WHERE details_fetched=0").fetchall() == [(1,)]
+
+LOGINFORM = """<form id="loginform" action="/meta/login" method="POST">
+<input type="hidden" name="dvf_csrf_token" value="ltok"><input type="text" name="email_login">
+<input type="password" name="password_login"><input type="button" name="anmelden" value="Anmelden">
+<input type="hidden" name="dvForm_subm" value="1"></form>"""
+
+def login_handler(pages, calls, good_pw="geheim"):
+    base = make_handler(pages, calls)
+    state = {"in": False}
+    def h(req):
+        if req.url.path == "/meta/login":
+            body = req.content.decode()
+            calls.append(("LOGIN", body))
+            if "email_login" not in body:
+                return httpx.Response(200, text=LOGINFORM)
+            ok = f"password_login={good_pw}" in body and "dvf_csrf_token=ltok" in body
+            state["in"] = ok
+            return httpx.Response(200, text="META OK" if ok else LOGINFORM)
+        if req.url.path.startswith("/verhaeltnisse/") and "uebersicht" not in req.url.path:
+            calls.append(("GET", req.url.path))
+            return httpx.Response(200, text=DETAIL if state["in"] else "<title>Login</title>")
+        return base(req)
+    return h
+
+def test_login_then_details(tmp_path):
+    pages = {0: [item(i, "28.11.2026") for i in range(40, 30, -1)]}
+    calls = []
+    db = str(tmp_path / "t.db")
+    g.run(db, transport=httpx.MockTransport(login_handler(pages, calls)), sleep=lambda s: None,
+          credentials=("a@b.ch", "geheim"))
+    con = sqlite3.connect(db)
+    assert con.execute("SELECT COUNT(*) FROM reports WHERE details_fetched=1").fetchone()[0] == 10
+    assert any(c[0] == "LOGIN" and "email_login=a%40b.ch" in c[1] for c in calls)
+
+def test_wrong_password_fetches_nothing(tmp_path):
+    pages = {0: [item(i, "28.11.2026") for i in range(40, 30, -1)]}
+    calls = []
+    db = str(tmp_path / "t.db")
+    g.run(db, transport=httpx.MockTransport(login_handler(pages, calls)), sleep=lambda s: None,
+          credentials=("a@b.ch", "falsch"))
+    assert not any(c[0] == "GET" for c in calls)     # keine Detailseite ohne Login

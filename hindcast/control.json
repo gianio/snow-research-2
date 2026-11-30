@@ -1,0 +1,12 @@
+{
+  "_hilfe": "Kontrollfile für 'Validierung gegen SLF-Profile'. Ändern und pushen startet den Lauf.",
+  "run": false,
+  "seasons": [2024, 2025],
+  "tiles": [2, 3, 4, 5, 6, 7, 8],
+  "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
+  "step_h": 6,
+  "max_profiles": null,
+  "max_runs": null,
+  "profile_data_file": true,
+  "note": "Vollauf: Winter 2024/25 und 2025/26, alle Subregionen"
+}

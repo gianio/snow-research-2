@@ -1,0 +1,274 @@
+name: Validierung gegen SLF-Profile
+
+# snow-mapper-v17 / Variant A gegen SLF-Beobachterprofile, Schicht für Schicht.
+# Gesteuert durch hindcast/control.json (ändern + pushen startet einen Lauf).
+#
+#   setup ─┬─ profiles (pro Winter, parallel) ── model (pro Winter × Subregion, parallel) ── report
+#
+# Profile und PDFs bleiben im Actions-Cache. Artefakte: Modellprofile, Kennzahlen,
+# Dashboard; die Profildaten-Datei nur verschlüsselt (Secret PROFILE_DATA_KEY).
+# Unterstützte Winter: 2023 bis 2026 (Startjahr).
+
+on:
+  push:
+    paths: ["hindcast/control.json"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: profile-validation
+  cancel-in-progress: false
+
+env:
+  MODEL_REPO: gianio/snow-mapper-v17
+  SNOWPACK_REF: master
+  PREFIX: ${{ github.workspace }}/snowpack-build/install
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.c.outputs.run }}
+      seasons: ${{ steps.c.outputs.seasons }}
+      cells: ${{ steps.c.outputs.cells }}
+      model_ref: ${{ steps.c.outputs.model_ref }}
+      step_h: ${{ steps.c.outputs.step_h }}
+      max_profiles: ${{ steps.c.outputs.max_profiles }}
+      max_runs: ${{ steps.c.outputs.max_runs }}
+      data_file: ${{ steps.c.outputs.data_file }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, datetime as dt
+          c = json.load(open("hindcast/control.json"))
+          today = dt.date.today()
+          seasons = []
+          for s in c.get("seasons") or []:
+              s = int(s)
+              if not 2023 <= s <= 2026:
+                  continue
+              end = min(dt.date(s + 1, 7, 1), today - dt.timedelta(days=3))
+              if end > dt.date(s, 9, 1):
+                  seasons.append({"season": s, "start": f"{s}-09-01", "end": end.isoformat()})
+          cells = [{**s, "tile": int(t)} for s in seasons for t in (c.get("tiles") or [2, 3, 4, 5, 6, 7, 8])]
+          print(f"run={'true' if c.get('run', True) and cells else 'false'}")
+          print(f"seasons={json.dumps(seasons)}")
+          print(f"cells={json.dumps(cells)}")
+          print(f"model_ref={c.get('model_ref') or 'main'}")
+          print(f"step_h={c.get('step_h') or 6}")
+          print(f"max_profiles={c.get('max_profiles') or ''}")
+          print(f"max_runs={c.get('max_runs') or ''}")
+          print(f"data_file={'true' if c.get('profile_data_file', True) else 'false'}")
+          PY
+          cat "$GITHUB_OUTPUT"
+          { echo "### Kontrollfile"; echo '```json'; cat hindcast/control.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  profiles:
+    needs: setup
+    if: needs.setup.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    name: profiles ${{ matrix.season }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.seasons) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ needs.setup.outputs.model_ref }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install numpy requests pdfminer.six cryptography
+      - name: PDF-Cache holen
+        uses: actions/cache/restore@v4
+        with:
+          path: data/sds
+          key: sds-pdf-${{ matrix.season }}-${{ github.run_id }}
+          restore-keys: sds-pdf-${{ matrix.season }}-
+      - name: Profile ${{ matrix.season }} holen und lesen
+        run: |
+          mkdir -p data stats
+          M=""; [ -n "${{ needs.setup.outputs.max_profiles }}" ] && M="--max ${{ needs.setup.outputs.max_profiles }}"
+          python -u hindcast/sds_profiles.py --model-dir model --start ${{ matrix.start }} --end ${{ matrix.end }} \
+            --cache data/sds --out data/profiles_${{ matrix.season }}.jsonl \
+            --layers-csv data/profile_layers_${{ matrix.season }}.csv \
+            --stats stats/profiles_${{ matrix.season }}.json $M
+          { echo "### Profile Winter ${{ matrix.season }}"; echo '```json'; cat stats/profiles_${{ matrix.season }}.json; echo '```'; } >> $GITHUB_STEP_SUMMARY
+      - name: PDF-Cache sichern
+        if: always() && hashFiles('data/sds/**') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: data/sds
+          key: sds-pdf-${{ matrix.season }}-${{ github.run_id }}
+      - name: Gelesene Profile für die Modell-Jobs (Cache)
+        uses: actions/cache/save@v4
+        with:
+          path: data/profiles_${{ matrix.season }}.jsonl
+          key: hindcast-profiles-${{ matrix.season }}-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        with: {name: "stats-profiles-${{ matrix.season }}", path: stats/, retention-days: 90}
+      - name: Profildaten-Datei verschlüsseln
+        id: enc
+        if: needs.setup.outputs.data_file == 'true'
+        env:
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+        run: |
+          if [ -z "$PROFILE_DATA_KEY" ]; then
+            echo "::warning::Secret PROFILE_DATA_KEY fehlt - keine Profildaten-Datei (Daten nur im Cache)"
+            exit 0
+          fi
+          tar -czf schneeprofile_${{ matrix.season }}.tar.gz -C data profiles_${{ matrix.season }}.jsonl profile_layers_${{ matrix.season }}.csv
+          python hindcast/datafile.py encrypt schneeprofile_${{ matrix.season }}.tar.gz schneeprofile_${{ matrix.season }}.tar.gz.enc
+          echo "done=1" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.enc.outputs.done == '1'
+        with:
+          name: schneeprofile-${{ matrix.season }}-verschluesselt
+          path: schneeprofile_${{ matrix.season }}.tar.gz.enc
+          retention-days: 90
+          compression-level: 0
+
+  model:
+    needs: [setup, profiles]
+    if: always() && needs.setup.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    name: model ${{ matrix.season }} t${{ matrix.tile }}
+    strategy:
+      fail-fast: false
+      max-parallel: 14
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.cells) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ needs.setup.outputs.model_ref }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Profile ${{ matrix.season }} holen
+        id: prof
+        uses: actions/cache/restore@v4
+        with:
+          path: data/profiles_${{ matrix.season }}.jsonl
+          key: hindcast-profiles-${{ matrix.season }}-${{ github.run_id }}
+      - name: Ohne Profile kein Lauf
+        if: steps.prof.outputs.cache-hit != 'true'
+        run: |
+          echo "::error::Profile für Winter ${{ matrix.season }} fehlen (Profil-Job fehlgeschlagen?)"
+          exit 1
+
+      - name: SNOWPACK aus Cache
+        id: spcache
+        uses: actions/cache/restore@v4
+        with:
+          path: snowpack-build/install
+          key: snowpack-${{ runner.os }}-${{ env.SNOWPACK_REF }}-v1
+      - name: MeteoIO + SNOWPACK bauen
+        if: steps.spcache.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          git clone --depth 1 --branch "$SNOWPACK_REF" https://github.com/snowpack-model/snowpack.git snowpack-build/src
+          for m in meteoio snowpack; do
+            cmake -S "snowpack-build/src/Source/$m" -B "snowpack-build/b-$m" \
+              -DCMAKE_BUILD_TYPE=release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+              -DCMAKE_PREFIX_PATH="$PREFIX" -DMETEOIO_ROOT="$PREFIX"
+            cmake --build "snowpack-build/b-$m" -j"$(nproc)"
+            cmake --install "snowpack-build/b-$m"
+          done
+          rm -rf snowpack-build/src snowpack-build/b-*
+      - name: SNOWPACK sichern
+        if: steps.spcache.outputs.cache-hit != 'true'
+        continue-on-error: true          # parallele Jobs speichern denselben Schlüssel
+        uses: actions/cache/save@v4
+        with:
+          path: snowpack-build/install
+          key: snowpack-${{ runner.os }}-${{ env.SNOWPACK_REF }}-v1
+
+      - run: pip install -r model/requirements.txt
+
+      - name: DEM aus Cache
+        id: dem
+        uses: actions/cache/restore@v4
+        with:
+          path: model/variant_a/data/dem
+          key: variant-a-dem-lv03-250m-v1
+      - name: DEM aus Copernicus bauen
+        if: steps.dem.outputs.cache-hit != 'true'
+        working-directory: model
+        run: python tools/make_variant_a_dem.py
+      - name: DEM sichern
+        if: steps.dem.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: model/variant_a/data/dem
+          key: variant-a-dem-lv03-250m-v1
+
+      - name: Hindcast Winter ${{ matrix.season }}, Subregion ${{ matrix.tile }}
+        env:
+          SNOWPACK_BIN: ${{ github.workspace }}/snowpack-build/install/bin/snowpack
+          SNOWPACK_LIBS: ${{ github.workspace }}/snowpack-build/install/lib
+        run: |
+          set -o pipefail
+          mkdir -p out stats
+          T=${{ matrix.season }}_t${{ matrix.tile }}
+          M=""; [ -n "${{ needs.setup.outputs.max_runs }}" ] && M="--max-runs ${{ needs.setup.outputs.max_runs }}"
+          python -u hindcast/run_model.py --model-dir model --profiles data/profiles_${{ matrix.season }}.jsonl \
+            --season ${{ matrix.season }} --end ${{ matrix.end }} --tile ${{ matrix.tile }} \
+            --step-h ${{ needs.setup.outputs.step_h }} --out out/model_$T.jsonl --stats stats/model_$T.json $M \
+            2>&1 | tee out/log_$T.txt
+          { echo "### Winter ${{ matrix.season }}, Subregion ${{ matrix.tile }}"; echo '```json'; cat stats/model_$T.json; echo '```'; } >> $GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: model-${{ matrix.season }}-t${{ matrix.tile }}
+          path: |
+            out/
+            stats/
+          retention-days: 90
+
+  report:
+    needs: [setup, profiles, model]
+    if: always() && needs.setup.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ needs.setup.outputs.model_ref }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install numpy && mkdir -p data
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2023.jsonl, key: "hindcast-profiles-2023-${{ github.run_id }}"}
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2024.jsonl, key: "hindcast-profiles-2024-${{ github.run_id }}"}
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2025.jsonl, key: "hindcast-profiles-2025-${{ github.run_id }}"}
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2026.jsonl, key: "hindcast-profiles-2026-${{ github.run_id }}"}
+      - uses: actions/download-artifact@v4
+        with: {pattern: "model-*", path: dl, merge-multiple: true}
+      - uses: actions/download-artifact@v4
+        with: {pattern: "stats-profiles-*", path: dl/stats, merge-multiple: true}
+      - name: Vergleich und Dashboard
+        run: |
+          ls data dl/out dl/stats 2>/dev/null || true
+          python hindcast/compare.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model "dl/out/model_*.jsonl" --out-dir report \
+            --title "snow-mapper-v17 Variant A gegen SLF-Profile"
+          python hindcast/dashboard.py --rows report/rows.csv --stats "dl/stats/*.json" \
+            --tiles model/variant_a/data/subregions/tile_meta.json \
+            --model-ref ${{ needs.setup.outputs.model_ref }} \
+            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --out report/dashboard.html
+          cat report/report.md >> $GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashboard
+          path: report/
+          retention-days: 90

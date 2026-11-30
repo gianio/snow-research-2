@@ -5,3 +5,6 @@
 data/
 __pycache__/
 .pytest_cache/
+
+# vorerst nur lokal (nicht im öffentlichen Repo)
+docs/*.md
