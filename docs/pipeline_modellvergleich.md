@@ -1,191 +1,153 @@
-# Vorschlag: Pipeline Modell ↔ Schneeprofile ↔ gipfelbuch (Winter 2024/25 + 2025/26)
+# Vorschlag: Hindcast-Vergleich snow-mapper-v17 (Variant A) ↔ SLF-Profile ↔ gipfelbuch
 
-Ziel: Die Snowmapper-Modellkette (ERA5 → TopoPyScale → FSM) wird für zwei Winter nachgerechnet und
-Schicht für Schicht verglichen mit
+Ziel: Das eigene Modell **snow-mapper-v17, Variant A** wird für die Winter **2024/25 und 2025/26**
+nachgerechnet und verglichen mit
 
-- **Schneeprofilen** (quantitativ: Dichte, Kornform F, Korngrösse E, Härte, Temperatur über der Höhe)
-- **gipfelbuch-Berichten** (qualitativ: Schnee oben/unten, Freitext)
+- **SLF-Beobachterprofilen** (quantitativ, Schicht für Schicht: Kornform, Korngrösse, Handhärte,
+  Feuchte, Temperatur, HS, Dichte wo gemessen)
+- **gipfelbuch-Berichten** (qualitativ: Oberflächentyp aus "Schnee oben/unten" und Freitext)
 
-Annahme: Die gipfelbuch-Daten (`gipfelbuch.jsonl` aus diesem Scraper) und die Profile liegen schon vor.
-Beides wird **nicht** ins Repo committet, denn das Repo ist öffentlich.
+> Frühere Fassungen dieses Dokuments gingen vom Zentralasien-Snowmapper (ERA5 → TopoPyScale → FSM) aus.
+> Das ist nicht das Modell, um das es geht, und ist hiermit ersetzt.
 
----
+## 1. Was Variant A ist (Stand `snow-mapper-v17@6f11e66`)
 
-## 1. Wichtigster Punkt: Was das Modell überhaupt liefern kann
+- **SNOWPACK** (SLF) an virtuellen Hängen: ca. 135 Wetterpunkte (~15 km) × Höhenbänder 600–3300 m
+  (300 m) × 8 Expositionen × Neigung 0/20/38/45° → ca. 14 000 SNOWPACK-Läufe.
+- **Antrieb**: Open-Meteo, Modelle gespleisst ICON-CH1 → ICON-CH2 → ICON-D2 (für vergangene Daten
+  über die *Historical-Forecast*-API), ERA5-Archiv nur als letzter Rückfall; live zusätzlich das
+  eigene MeteoSchweiz-OGD-Archiv. Temperatur pro Band über das Druckflächenprofil.
+- **Eine Schneedecke pro Saison** ab 1. September; `variant-a-season.yml` baut eine Saison in
+  Monatsschritten nach (`run_variant_a.py --advance-only --season-replay`).
+- **Schon vorhanden und wiederverwendbar**:
+  `variant_a/slf_profiles.py` (Holen und Parsen der SLF-Profile), `variant_a/community.py`
+  (Zuordnung Bericht → virtueller Hang), `variant_a/classify.py` (18+5 Skiqualitäts-Klassen),
+  `variant_a/imis.py` / `drift.py` (HS-Abgleich mit IMIS).
 
-| Grösse | FSM (Snowmapper) | SNOWPACK (SLF) |
-|---|---|---|
-| Schneehöhe HS, SWE | ja | ja |
-| Dichte pro Schicht | ja, aber nur **max. 3 Schichten** (FSM2: `Nsmax`, Default 3) | ja, beliebig viele Schichten |
-| Temperatur, Flüssigwasser pro Schicht | ja | ja |
-| Korngrösse | FSM2 mit `SGRAIN=2` (Kornradius) | ja (E) |
-| **Kornform (ICSSG: PP, DF, RG, FC, DH, SH, MF, IF)** | **nein** | **ja** (F1/F2, Härte, Schwachschichten) |
+## 2. Welche Wetterdaten für den Hindcast?
 
-FSM rechnet also keine Kornformen. Einen echten Vergleich auf Ebene der Kornformen gibt es deshalb nur auf zwei Wegen:
+**Dieselben wie im Live-Betrieb: Open-Meteo Historical Forecast (ICON-CH1/CH2/D2), ERA5 nur für Lücken.**
 
-- **A. FSM + diagnostische Klasse** (billig): Aus FSM-Zustandsgrössen wird regelbasiert eine Klasse abgeleitet:
-  Neuschnee < 72 h → PP/DF; Gradient > 10 K/m über mehrere Tage → FC/DH; LWC > 0 in der Vorgeschichte → MF;
-  Wind > Schwelle während Schneefall → windgepresst (RG, hohe Dichte); sonst RG.
-  Damit wird *Snowmapper so wie es ist* bewertet.
-- **B. SNOWPACK mit demselben TopoPyScale-Forcing** (teurer): Liefert echte ICSSG-Kornformen und ist der
-  Referenzpunkt dafür, was ein Schichtmodell mit diesem Forcing überhaupt erreichen kann.
-  TopoPyScale kann SNOWPACK-SMET direkt exportieren (`topo_export.to_snowpack`).
+Live ist der Antrieb der Vergangenheit eine Kette kurzer ICON-Prognosen, also fast eine Analyse.
+Die Historical-Forecast-API liefert genau diese Art Daten für vergangene Tage. Ein ERA5-Hindcast
+(25 km, glättet orographischen Niederschlag) würde ein anderes Modell-Setup testen als das, was
+die App zeigt.
 
-**Empfehlung:** Beides am gleichen Punkt und mit identischem Forcing rechnen. Dann trennt sich sauber,
-welcher Fehler vom Forcing kommt (zeigt sich in beiden Modellen) und welcher von der Modellphysik
-(zeigt sich nur in FSM). SNOWPACK aus Kostengründen nur an den Profilpunkten, siehe Abschnitt 4.
+Einschränkungen:
+- Ältere Tage sind nicht für jedes Modell verfügbar, deshalb ändert sich der Mix über zwei Jahre.
+  Der Forcing-Log (`model_label`, `notes`) wird pro Punkt mitgeschrieben und im Report nach Quelle
+  aufgeschlüsselt.
+- Für eine kommerzielle App gelten die Open-Meteo-Lizenzbedingungen (siehe
+  `docs/wetterarchiv-meteoschweiz.md` im Modell-Repo). Ein interner Hindcast zur Validierung ist
+  davon getrennt zu sehen.
 
-### Hypothese: "FSM ist schlechter als SNOWPACK an virtuellen Hängen"
+## 3. Beobachtungen
 
-Diese Hypothese lässt sich nur sauber testen, wenn Modell und Antrieb getrennt variiert werden.
-SNOWPACK an IMIS-Stationen (operationell beim SLF, inkl. virtueller Hänge N/O/S/W 38°) wird mit
-*gemessenem* Wetter vor Ort angetrieben, Snowmapper dagegen mit heruntergerechnetem ERA5. Ein
-Unterschied kann also vom Modell **oder** vom Antrieb kommen. Deshalb drei Läufe an denselben Orten:
+### SLF-Profile (getestet)
+- Quelle wie in `slf_profiles.py`: `snow-maps-sds.slf.ch/public/sds/map/SDS7D/v2/<datum>/geojson`
+  (Profile der 7 Tage bis Datum) und `…/profile/v2/<id>/de/pdf`.
+- **Historie reicht mindestens bis Januar 2024 zurück** (getestet: 15.12.2024 → 48, 15.02.2025 → 64,
+  15.01.2024 → 77 Profile pro 7-Tage-Fenster). Erwartet: **ca. 3 000–4 000 Profile** für beide Winter.
+- Nur PDF (ca. 340 kB, mit Textebene). JSON/CAAML gibt es an diesem Endpunkt nicht (404).
+  Der bestehende Parser liest Kopf, Schichten (Kornform aus dem IACS-Symbolfont, Grösse, Härte,
+  Feuchte) und Schichthöhen aus dem Härtepolygon.
+- Dichte ist oft nicht gemessen (`Mittl. Dichte: --`). Hauptgrössen sind deshalb Kornform,
+  Korngrösse, Handhärte, Feuchte, Temperatur und HS.
 
-| Lauf | Modell | Antrieb | beantwortet |
-|---|---|---|---|
-| L1 | FSM | ERA5 → TopoPyScale | Snowmapper wie es ist |
-| L2 | SNOWPACK | ERA5 → TopoPyScale | L1 vs L2 = Unterschied durch das **Modell** |
-| L3 | SNOWPACK | IMIS-Messungen (flach + 4 virtuelle Hänge 38°) | L2 vs L3 = Unterschied durch den **Antrieb** |
+### gipfelbuch
+- Stand der gelieferten DB: 5 280 Skitouren (Okt 2024 – Nov 2026). Detailseiten fehlen bei 5 267
+  (Scraper-Fehler, behoben). Nachholen mit `--reset-empty-details` und dann
+  `--details-only` (ca. 6 h bei 4 s Abstand).
+- Ort: Gipfelname + Höhe → swissNAMES3D; 613 Berichte haben GPS.
+- Klassen aus Text (regelbasiert) in den Kategorien von `community.py`/`slf_profiles.py`:
+  `powder, crust, wet, hard, faceted, thin, none` (+ `drift`, `scoured`).
+- Exposition fehlt meist. Deshalb wird über die 8 Expositionen des Bandes ausgewertet (Treffer an
+  irgendeiner / an der Mehrheit) bzw. aus dem Routentext gelesen ("Nordhang", "Südflanke").
 
-L3 braucht die IMIS-Zeitreihen der zwei Winter. Die öffentliche SLF-API liefert nur 7 Tage, die
-Historie kommt über den SLF-Datenservice (Bestellung). Aufwand L3: ca. 130 Schneestationen × 5 Hänge
-× 2 Winter × 20 s ÷ 4 Kerne ≈ **110 Runner-Minuten**.
-
-## 1b. Was die vorhandenen Profile hergeben (Beispiel Oberalppass, 26.11.2026)
-
-Die Profile liegen als gerenderte SLF-Profilgrafik vor: Kopf mit Ort, Höhe, Exposition/Neigung,
-Koordinaten, HS, Lufttemperatur; pro Schicht Kornform F (z. B. `+(/)` = PP(DF), `□` = FC, `⍝` = FCxr),
-Korngrösse E, Handhärte R, Schwachstellen-Sterne (Nieten), Temperaturprofil, Rammprofil, Rutschblock (RB4@21cm).
-
-- **Dichte fehlt oft** (`Mittl. Dichte: --`). Hauptgrössen für den Vergleich sind deshalb
-  **Kornform, Korngrösse, Handhärte, Temperaturprofil und HS**. Dichte nur, wo gemessen.
-- Härte und Nieten rechnet nur SNOWPACK (Härte, `lemons`/Strukturindex), FSM nicht.
-- Eingabe: bevorzugt CAAML/XML der Profile; PDF mit Textebene ist parsbar; reine Bilder (PNG)
-  nur per Bilderkennung und deutlich fehleranfälliger.
-
-## 2. Forcing: Reanalyse, nicht Forecast
-
-- **ERA5** über Copernicus CDS (Single Levels + Pressure Levels, stündlich), Box Alpen
-  ca. 45.6–48.0 N / 5.8–10.7 E, Zeitraum 2024-08-01 bis 2026-07-31. Das ist dieselbe Quelle wie im
-  Archivteil von Snowmapper. Datenvolumen ca. 1–2 GB, einmal holen und im Actions-Cache ablegen
-  (Repo-Limit 10 GB).
-- DEM: swissALTI3D oder Copernicus DEM 30 m, nur Ausschnitte um die Punkte (Horizont, Sky View Factor).
-- Ein Forecast-Vergleich (IFS) ist ein separates zweites Experiment und nicht Teil dieses Tests.
-
-## 3. Pipeline (Stufen, jede mit Cache, damit wiederholbar und fortsetzbar)
+## 4. Pipeline
 
 ```
- profile/*.caaml|csv ─┐
-                      ├─▶ 1 normalize ─▶ 2 points ─▶ 3 era5 ─▶ 4 downscale ─▶ 5a FSM ──┐
- gipfelbuch.jsonl  ───┘        │           (dedup)     (CDS)   (TopoPyScale)  5b SNOWPACK┤
-                               │                                                        ▼
-                               └──────────────── obs_layers / obs_surface ───────▶ 6 compare ─▶ 7 report
+ A  sds-fetch      SLF-Metadaten + PDFs 2024-09-01..2026-07-01  -> Cache (einmalig)
+ B  parse          PDFs -> obs_profiles.parquet (slf_profiles.parse)
+ C  gb-normalize   gipfelbuch.db -> obs_surface.parquet (Ort, Höhe, Klasse, Konfidenz)
+ D  targets        jede Beobachtung -> (Wetterpunkt, Band, Exposition, Neigung, Zeit)   [community.match]
+ E  replay         pro Winter x Subregion: Season-Replay ab 1.9., nach jedem 30-Tage-Schritt
+                   nur die Ziel-Läufe zu den Ziel-Zeiten aus den .pro ziehen, Rest löschen
+ F  compare        Schicht- und Oberflächenvergleich, Kennzahlen
+ G  report         report.md + CSV (nur Aggregate)
 ```
 
-1. **normalize** (`pipeline/normalize.py`)
-   - Profile → `obs_layers.parquet`: `profile_id, datum, lat, lon, z, aspect, slope, hs,
-     layer_top, layer_bottom, rho, F1, F2, E, hardness, T`.
-     Lesbar sind CAAML v6 (SLF und lawis exportieren das) und eine einfache CSV.
-   - gipfelbuch → `obs_surface.parquet`: Ort = Gipfelkoordinate (Name + Höhe gegen swissNAMES3D;
-     ohne Treffer wird der Bericht verworfen und gezählt), `z_oben = hoehe_m`, `z_unten` = Startpunkt,
-     falls im Text vorhanden, sonst nur die obere Angabe auswerten.
-   - **Text → Klasse** regelbasiert (Wörterbuch + Regex über `schnee_oben`, `schnee_unten`, `beschreibung`),
-     kein LLM. Beispiel-Mapping:
+**Effizienz:**
+- **E1. Nur ein Lauf pro Saison:** Jeder virtuelle Hang wird einmal durchgerechnet. Danach wird zu
+  allen Beobachtungszeiten ausgelesen.
+- **E2. Parallel nach Subregion und Winter:** Die Winter sind unabhängig, weil jeder am 1.9. auf
+  blankem Boden startet. Die Subregionen laufen getrennt (`--only-tile`).
+- **E3. Wenig Speicher:** Die `.pro` werden pro Schritt ausgedünnt (nur Ziel-Hang × Ziel-Zeit).
+  Sonst wären es bei 14 000 Läufen × 600 Tagen mehrere zehn GB.
+- **E4. Nur Hänge mit Beobachtung (optional):** Hänge ohne Beobachtung werden weggelassen. Das
+  spart etwa 50–70 % SNOWPACK-Zeit, aber dann gibt es für diese Hänge keine Karte.
 
-     | gipfelbuch | Klasse | ICSSG-Nähe |
-     |---|---|---|
-     | Pulver, Powder | `trocken_neu` | PP/DF, ρ < 150 |
-     | Pressschnee, Triebschnee, windgepresst | `windgepresst` | RG, ρ 250–400 |
-     | Harsch, Bruchharsch, Deckel | `kruste` | MF-cr / IF an der Oberfläche |
-     | Firn, Sulz | `firn_nass_oberfl` | MF, LWC > 0 tagsüber |
-     | nass, faul, sumpfig | `nass` | MF, durchfeuchtet |
-     | Schwimmschnee, zuckrig | `kantig` | FC/DH |
-     | Eis, vereist | `eis` | IF |
+**Vergleich (F):**
+- Profil ↔ Modell-Schichten:
+  - Profile werden per DTW auf die relative Höhe ausgerichtet (Herla et al. 2021), weil HS nie exakt
+    passt.
+  - Gemessen werden: HS-Bias/MAE; Kornform-Übereinstimmung mit ICSSG-Ähnlichkeitsmatrix
+    (Lehning et al. 2001); Handhärte-Fehler pro Schicht; Treffer/Fehlalarm für persistente
+    Schwachschichten (FC/DH/SH) und Krusten (MF-cr/IF); Feuchte; Dichte, wo gemessen.
+  - Auswertung getrennt nach Monat, Höhenband, Exposition und Antriebsquelle.
+- Oberfläche (Profile **und** gipfelbuch):
+  - Konfusionsmatrix und Trefferquote pro Kategorie, Cohen's κ.
+  - Baseline ist die Klimatologie (häufigste Klasse je Monat und Höhe). Das Modell muss besser sein.
 
-     Jede Zuordnung erhält einen Konfidenzwert. Unklare Berichte werden als `unklar` geführt und nicht verworfen.
+## 5. Ausführung und Daten
 
-2. **points**: Hier wird der grösste Teil der Rechenzeit gespart. Simuliert wird nicht pro Beobachtung,
-   sondern **einmal pro Ort über beide Winter am Stück**. Danach wird an jedem Beobachtungsdatum ausgelesen.
-   - Profile: exakter Ort, Exposition und Neigung (Messfelder wiederholen sich → Dedup über 50 m / 50 Hm).
-   - gipfelbuch: Gipfel werden gebinnt auf (ERA5-Zelle × 100-m-Höhenband) × 4 Expositionen (N/O/S/W, 30°).
-     Die Exposition ist im Bericht nicht angegeben. Deshalb laufen alle 4 Expositionen, und im
-     Vergleich wird die Klasse jeder Exposition und die beste Übereinstimmung ausgewiesen.
-3. **era5**: CDS-Request asynchron. Ein Job schickt den Request ab, ein späterer Job holt die Daten.
-   So kostet die Warteschlange keine Runner-Minuten. Danach Cache.
-4. **downscale**: TopoPyScale im Punktmodus (`sampling: method: points`). Ausgabe: FSM-Forcing und SMET für SNOWPACK.
-5. **models**: Matrix-Jobs über Punkt-Chunks (je ca. 300 Punkte), jeweils 4 Prozesse pro Runner.
-   - 5a FSM2 (dieselbe Physik-Konfiguration wie Snowmapper), stündlich, Ausgabe täglich 12 UTC: Schichten, HS, LWC, T.
-   - 5b SNOWPACK, 15-min-Schritt, `.pro`-Ausgabe nur an Beobachtungsdaten (`PROF_DAYS_BETWEEN` / Zeitliste)
-     → wenig I/O.
-6. **compare** (`pipeline/compare.py`)
-   - **Profile ↔ Modell, Schichten:** Modell- und Messprofil werden mit Dynamic Time Warping auf die
-     relative Höhe ausgerichtet (Ansatz von Herla et al. 2021, *snowprofile alignment*), weil HS nie exakt
-     übereinstimmt.
-     Kennzahlen: HS-Bias/RMSE; Dichte-RMSE pro ausgerichteter Schicht; Kornform-Übereinstimmung mit
-     ICSSG-Ähnlichkeitsmatrix (Lehning et al. 2001); Treffer/Fehlalarm für persistente Schwachschichten
-     (FC/DH/SH) und Krusten (MF/IF); Korngrösse E.
-     Für FSM nur auf 3 Schichten plus diagnostische Klasse.
-   - **gipfelbuch ↔ Modell, Oberfläche:** Klasse der obersten ~10 cm im Modell am Berichtsdatum (Mittag)
-     gegen die Textklasse. Ausgabe: Konfusionsmatrix, Cohen's κ, getrennt nach Monat, Höhenband und
-     oben/unten. Als Baseline dient die Klimatologie (häufigste Klasse je Monat und Höhe). Das Modell
-     muss besser sein als diese Baseline.
-7. **report**: `report.md` + CSV der Kennzahlen als Workflow-Artefakt. Nur aggregierte Zahlen, keine
-   Rohberichte, weil das Repo öffentlich ist.
+- Workflow in **diesem** Repo (`snow-research-2`), der `gianio/snow-mapper-v17` auf einem festen
+  Commit auscheckt (öffentlich, kein Token nötig) und dessen SNOWPACK-Build-Cache-Schritt übernimmt.
+- Die gipfelbuch-DB liegt bereits im Actions-Cache dieses Repos (`gipfelbuch-db-*`, Scrape-Workflow).
+  Die SLF-PDFs kommen ebenfalls in den Cache (ca. 1–1.5 GB) oder nach R2.
+- Rohdaten (Berichte, Profile) werden nie als Artefakt hochgeladen, nur Kennzahlen. Artefakte
+  öffentlicher Repos sind für alle eingeloggten GitHub-Nutzer lesbar.
 
-## 4. Rechenaufwand (GitHub Actions, `ubuntu-latest` = 4 vCPU)
+## 6. Compute-Minuten (GitHub `ubuntu-latest`, 4 vCPU)
 
-**Status der Zahlen:** Die Laufzeiten pro Punkt sind **nicht gemessen**. Ein Build von FSM2 und SNOWPACK
-war in der Session, in der dieser Vorschlag entstand, nicht möglich. Es sind Erfahrungswerte:
-FSM ≈ 1 s pro Punkt für 2 Jahre stündlich, SNOWPACK ≈ 20 s pro Punkt und Winter bei 15-min-Schritt
-(Spannweite ×0.5 bis ×2), TopoPyScale ≈ 2 s pro Punkt für 2 Jahre. Der Pilot misst sie und ersetzt diese Annahmen.
+Basis: Die Kommentarzeile in `variant-a-season.yml` nennt **ca. 50 s SNOWPACK pro simulierten Tag
+für die nationale Matrix**. Ich habe sie nicht selbst gemessen (der verlinkte Run war von hier aus
+nicht lesbar). Eine Saison 1.9.–30.6. ≈ 303 Tage.
 
-Mengengerüst (Annahme, bitte mit deinen Zahlen ersetzen):
-2 000 Profile → ca. 1 600 Profilorte; ca. 10 000 gipfelbuch-Skitouren → ca. 800 Gipfel-Bins × 4 Expositionen
-= 3 200 Punkte, plus ca. 800 Punkte für "unten" → **ca. 5 600 Simulationspunkte**.
-
-### Pilot (der "Test"): Region Davos/Mittelbünden, Winter 2025/26
-ca. 150 Profile + 300 gipfelbuch-Berichte → ca. 250 Punkte, FSM + SNOWPACK an allen Punkten.
-
-| Schritt | Runner-Minuten |
+### Test (Pilot): 1 Winter (2025/26), 1 Subregion (z. B. Mittelbünden/Davos)
+| Schritt | Runner-Min. |
 |---|---|
-| Setup + Build MeteoIO/SNOWPACK/FSM2 (danach gecacht) | 20 |
-| ERA5 kleine Box, 1 Winter (asynchron; nur Download) | 10–30 |
-| TopoPyScale 250 Punkte + DEM-Ausschnitte | 10 |
-| FSM2 250 Punkte | 2 |
-| SNOWPACK 250 × 20 s ÷ 4 Kerne | 21 |
-| normalize + compare + report | 10 |
-| **Summe Pilot** | **≈ 75–95 Runner-Minuten**, 1 Workflow-Lauf, ca. 1 h Laufzeit |
+| Setup (SNOWPACK aus Cache, DEM, pip) | 5 |
+| Forcing ca. 20 Wetterpunkte, 10 Monate | 5–10 |
+| SNOWPACK: 50 s/Tag × 20/135 Punkte × 303 Tage | ≈ 37 |
+| SLF-Profile der Region (ca. 300–500 PDFs, 1 s Abstand) + Parsen | 10–15 |
+| gipfelbuch-Normalisierung + Matching + Vergleich + Report | 5–10 |
+| **Summe** | **≈ 60–75** (ein Lauf, ca. 1 h) |
 
 ### Vollauf: 2 Winter, ganze Schweiz
+| Schritt | Runner-Min. |
+|---|---|
+| SNOWPACK: 2 × 303 Tage × 50 s | ≈ 505 |
+| Forcing 135 Punkte × 2 Winter | 40–80 |
+| Setup, 14 Jobs (7 Subregionen × 2 Winter) à ca. 5 | 70 |
+| SLF-PDFs ca. 3 500 (einmalig) + Parsen | 90–150 |
+| Matching, Vergleich, Report | 20 |
+| **Summe** | **≈ 750–850** (Spanne 600–1 100); mit E4 ca. 450 |
 
-| Variante | FSM | SNOWPACK | Summe Runner-Minuten |
-|---|---|---|---|
-| nur FSM (diagnostische Klassen) | 5 600 Punkte | – | **≈ 300** |
-| **empfohlen:** FSM überall, SNOWPACK an Profilorten | 5 600 | 1 600 | **≈ 600** (300–900) |
-| SNOWPACK überall | 5 600 | 5 600 | **≈ 1 250** (700–2 300) |
+Laufzeit: Bei 14 parallelen Jobs dauert der Vollauf ca. 1–1.5 h. Ohne Aufteilen nach Subregion
+wäre es ein Job pro Winter mit ca. 4.5 h, knapp unter dem 6-h-Limit.
 
-Aufschlüsselung der empfohlenen Variante: Setup 75 (20 Matrix-Jobs à ~3 min + Build), ERA5 ~90 (einmalig),
-TopoPyScale ~70, FSM ~25, SNOWPACK 1 600 × 40 s ÷ 4 ≈ 270, compare/report ~30.
+**Kosten:** Beide Repos sind öffentlich. Standard-Runner sind dort kostenlos. Limits: 6 h/Job,
+20 parallele Jobs, 10 GB Cache. Bei einem privaten Repo (Free-Plan 2 000 Min./Monat) bräuchte der
+Pilot ca. 3–4 % des Kontingents und der Vollauf ca. 40 %.
 
-**Kosten:** Das Repo ist **öffentlich**. Auf Standard-Runnern sind Actions-Minuten für öffentliche Repos
-kostenlos und nicht kontingentiert. Relevant sind nur die Limits: 6 h pro Job, 20 parallele Jobs
-(Free-Plan) und 10 GB Cache. Wäre das Repo privat (Free-Plan: 2 000 min/Monat), würde der Pilot ca. 5 %
-davon brauchen und der empfohlene Vollauf ca. 30 %.
+**Zusätzlich:** Das Nachholen der gipfelbuch-Details (ca. 6 h) läuft über den bestehenden
+Scrape-Workflow, in Tagesbudgets oder lokal.
 
-## 5. Daten in Actions, ohne sie öffentlich zu machen
+## 7. Offene Punkte
 
-- Eingaben (gipfelbuch-DB, Profile) nicht ins Repo und nicht als Artefakt hochladen.
-  Optionen: (a) gipfelbuch-DB kommt aus dem bestehenden Scrape-Cache (`gipfelbuch-db-*`), Profile
-  verschlüsselt als Release-Asset bzw. Download mit Secret-Token; (b) privates Daten-Repo und Checkout mit Deploy-Key.
-- Workflow-Artefakte eines öffentlichen Repos sind für alle eingeloggten GitHub-User lesbar.
-  Deshalb nur aggregierte Kennzahlen hochladen.
-- Secrets: `CDSAPI_KEY` (Copernicus), ggf. `PROFILE_DATA_TOKEN`.
-
-## 6. Nächste Schritte
-
-1. Format deiner Profildaten festlegen (CAAML oder CSV, welche Felder).
-2. CDS-Key als Secret anlegen.
-3. Pilot-Workflow `.github/workflows/model-compare.yml` (`workflow_dispatch`, Inputs: Region, Winter,
-   `snowpack: true/false`) plus `pipeline/`-Module bauen.
-4. Pilot laufen lassen → gemessene Zeiten pro Punkt in Abschnitt 4 eintragen und dann über den Vollauf entscheiden.
+1. Die Zahl "50 s pro Tag" mit dem `[timing]`-Output eines echten Season-Replays bestätigen.
+2. `--only-tile` filtert im Live-/Replay-Pfad bereits die Wetterpunkte (`run_variant_a.py:320`). Neu im
+   Modell-Repo braucht es nur das Ausdünnen der `.pro` auf Ziel-Hang × Ziel-Zeit (E3).
+3. Wie weit zurück die Historical-Forecast-API ICON-CH1/CH2 liefert, im Pilot pro Monat ausweisen.
+4. gipfelbuch-Details nachholen (siehe oben).
