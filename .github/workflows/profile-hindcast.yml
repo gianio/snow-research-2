@@ -267,6 +267,7 @@ jobs:
             --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
             --out report/dashboard.html
           cat report/report.md >> $GITHUB_STEP_SUMMARY
+          cat report/report.md
       - uses: actions/upload-artifact@v4
         with:
           name: dashboard
