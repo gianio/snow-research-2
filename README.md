@@ -30,6 +30,28 @@ python gipfelbuch_scraper.py --reset-empty-details
 python gipfelbuch_scraper.py --export gipfelbuch.jsonl
 ```
 
+## Lokal mit Login (volle Detailseiten)
+Ohne Anmeldung zeigt gipfelbuch nur ca. 5 Detailseiten, danach eine Login-Seite. Mit `--login`
+meldet sich der Scraper mit deinem eigenen Konto an. Das Passwort wird abgefragt (nicht in der
+Shell-History) oder aus `GIPFELBUCH_PASSWORD` gelesen. Drosselung und Budgets bleiben gleich.
+
+```bash
+pip install -r requirements.txt
+export GIPFELBUCH_CONTACT="deine@mail.ch"     # für den User-Agent
+export GIPFELBUCH_EMAIL="deine@mail.ch"       # Login
+
+# leere Detailseiten aus früheren Läufen wieder öffnen
+python gipfelbuch_scraper.py --db data/gipfelbuch.db --reset-empty-details
+
+# Details angemeldet nachholen (fortsetzbar, ca. 6 h für ~5300 Berichte bei 4 s)
+python gipfelbuch_scraper.py --db data/gipfelbuch.db --login --details-only --max-minutes 480
+
+python gipfelbuch_scraper.py --db data/gipfelbuch.db --export data/gipfelbuch.jsonl
+```
+Kommt trotz Login eine leere Seite, meldet er sich einmal neu an. Nach 3 leeren Seiten in Folge
+bricht er ab (nichts wird als geholt markiert). Bitte vorher klären, ob gipfelbuch.ch mit dem
+automatisierten Abruf über ein Konto einverstanden ist.
+
 ## GitHub Action
 `.github/workflows/scrape.yml` läuft täglich um 02:17 UTC (60 min Budget, holt nur Neues und
 arbeitet offene Detailseiten ab). Manuell über *Actions → gipfelbuch scrape → Run workflow*
