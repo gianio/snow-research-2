@@ -294,7 +294,10 @@ def parse_detail(html_text):
                        g.get_text("\n", strip=True).replace(key, "", 1).strip())
     quick, extra = parse_quickinfo(s)
     title = s.title.get_text() if s.title else ""
+    # Echte Berichtsseite? (Sperr-/Fehlerseiten kommen teils mit HTTP 200 ohne Inhalt)
+    valid = bool(s.select_one(".quickinfo-bar") or fields or "Verhältnisse" in title)
     return {
+        "_valid": valid,
         **quick,
         "quick_extra": json.dumps(extra, ensure_ascii=False) if extra else None,
         "beschreibung": fields.get("Verhältnis-Beschreibung"),
@@ -314,11 +317,20 @@ def fetch_details(rl, db, since=None, max_details=None):
     q += " ORDER BY id DESC"
     if max_details:
         q += f" LIMIT {int(max_details)}"
-    done = 0
+    done, invalid_streak = 0, 0
     for rid, url in db.execute(q, args).fetchall():
         r = rl.request("GET", url.replace(BASE, ""), ok=(200, 404, 410))
         if r.status_code == 200:
             d = parse_detail(r.text)
+            if not d.pop("_valid"):
+                # keine Berichtsseite (Sperrseite o. ä.): offen lassen, nach 3x in Folge abbrechen
+                invalid_streak += 1
+                print(f"  Detailseite {rid} ohne Berichtsinhalt (bleibt offen)", file=sys.stderr)
+                if invalid_streak >= 3:
+                    raise ServerSaysStop("3 Detailseiten in Folge ohne Inhalt - vermutlich gesperrt, "
+                                         "Lauf abgebrochen, später mit --details-only fortsetzen")
+                continue
+            invalid_streak = 0
             datum_title = d.pop("_datum_title")
             cols = list(d.keys())
             db.execute(
@@ -391,6 +403,18 @@ def run(db_path, details=True, since=None, max_pages=None, type_id=TYPE_SKITOUR,
     return new_total
 
 
+def reset_empty_details(db_path):
+    """Setzt Berichte, die als geholt markiert sind, aber keinerlei Detailinhalt haben,
+    wieder auf offen (Folge von Sperrseiten mit HTTP 200 in älteren Läufen)."""
+    db = init_db(db_path)
+    n = db.execute(
+        "UPDATE reports SET details_fetched=0 WHERE details_fetched=1 AND beschreibung IS NULL "
+        "AND gruppe IS NULL AND ziel IS NULL AND bewertung_n IS NULL AND schnee_oben IS NULL "
+        "AND schnee_unten IS NULL").rowcount
+    db.commit()
+    return n
+
+
 def export_jsonl(db_path, out):
     db = sqlite3.connect(db_path)
     db.row_factory = sqlite3.Row
@@ -417,10 +441,14 @@ if __name__ == "__main__":
     ap.add_argument("--start-offset", type=int, default=0,
                     help="Liste ab diesem Offset beginnen (Backfill nach Abbruch fortsetzen)")
     ap.add_argument("--export", help="DB als JSONL exportieren und beenden")
+    ap.add_argument("--reset-empty-details", action="store_true",
+                    help="als geholt markierte, aber leere Detailseiten wieder auf offen setzen und beenden")
     a = ap.parse_args()
     if a.delay < 1.0:
         sys.exit("--delay unter 1 s ist nicht vorgesehen")
-    if a.export:
+    if a.reset_empty_details:
+        print(f"{reset_empty_details(a.db)} Berichte wieder offen", file=sys.stderr)
+    elif a.export:
         export_jsonl(a.db, a.export)
     else:
         run(a.db, details=not a.no_details, since=a.since, max_pages=a.max_pages,

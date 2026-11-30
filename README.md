@@ -23,6 +23,9 @@ python gipfelbuch_scraper.py --since 2024-11-01 --no-details
 # 2) Detailseiten (Schnee oben/unten, Volltext) - Nachtlauf, beliebig oft fortsetzbar
 python gipfelbuch_scraper.py --details-only --max-minutes 480
 
+# falls ältere Läufe Sperrseiten als "geholt" markiert haben: wieder öffnen, dann 2) erneut
+python gipfelbuch_scraper.py --reset-empty-details
+
 # 3) Export
 python gipfelbuch_scraper.py --export gipfelbuch.jsonl
 ```

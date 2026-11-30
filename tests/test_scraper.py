@@ -100,3 +100,28 @@ def test_start_offset(tmp_path):
           transport=httpx.MockTransport(make_handler(pages, calls)), sleep=lambda s: None)
     ids = sorted(r[0] for r in sqlite3.connect(db).execute("SELECT id FROM reports"))
     assert ids == [8, 9]
+
+def test_empty_detail_page_stays_open_and_stops(tmp_path):
+    pages = {0: [item(i, "28.11.2026") for i in range(30, 25, -1)]}
+    calls = []
+    base = make_handler(pages, calls)
+    def h(req):
+        if req.url.path.startswith("/verhaeltnisse/") and req.url.path != "/verhaeltnisse/uebersicht":
+            calls.append((req.method, req.url.path))
+            return httpx.Response(200, text="<html><title>Bitte warten</title><body></body></html>")
+        return base(req)
+    db = str(tmp_path / "t.db")
+    g.run(db, transport=httpx.MockTransport(h), sleep=lambda s: None)
+    con = sqlite3.connect(db)
+    # nichts darf als geholt gelten; nach 3 leeren Seiten wird abgebrochen
+    assert con.execute("SELECT COUNT(*) FROM reports WHERE details_fetched=0").fetchone()[0] == 5
+    assert sum(1 for m, p in calls if p.startswith("/verhaeltnisse/") and "uebersicht" not in p) == 3
+
+def test_reset_empty_details(tmp_path):
+    db = str(tmp_path / "t.db")
+    con = g.init_db(db)
+    con.execute("INSERT INTO reports (id, details_fetched) VALUES (1, 1)")
+    con.execute("INSERT INTO reports (id, details_fetched, beschreibung) VALUES (2, 1, 'Pulver')")
+    con.commit()
+    assert g.reset_empty_details(db) == 1
+    assert con.execute("SELECT id FROM reports WHERE details_fetched=0").fetchall() == [(1,)]
