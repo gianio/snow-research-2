@@ -33,5 +33,8 @@ arbeitet offene Detailseiten ab). Manuell über *Actions → gipfelbuch scrape �
 mit `since` für einen Backfill. Secret `GIPFELBUCH_CONTACT` mit deiner Mail anlegen.
 Die DB liegt nur im Actions-Cache.
 
+## Modellvergleich (Vorschlag)
+Siehe [docs/pipeline_modellvergleich.md](docs/pipeline_modellvergleich.md).
+
 ## Tests
 `python -m pytest tests` (offline, ohne Requests an die Seite)
