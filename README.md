@@ -61,17 +61,32 @@ Die DB liegt nur im Actions-Cache.
 ## Modellvergleich (Vorschlag)
 Siehe [docs/pipeline_modellvergleich.md](docs/pipeline_modellvergleich.md).
 
-## Hindcast gegen SLF-Profile (`hindcast/`)
-Rechnet snow-mapper-v17 / Variant A für einen Winter an den Hängen nach, an denen SLF-Beobachterprofile
-liegen, und vergleicht Schicht für Schicht (Kornform, Härte, Korngrösse, Dichte, HS, Schwachschichten,
-Krusten, Oberflächenklasse).
+## Validierung gegen SLF-Profile (`hindcast/`)
+Rechnet snow-mapper-v17 / Variant A für die Winter 2024/25 und 2025/26 an den Hängen nach, an denen
+SLF-Beobachterprofile liegen, und vergleicht Schicht für Schicht: Kornform, Handhärte, Korngrösse,
+Dichte, Schneehöhe, Schwachschichten, Krusten, Oberflächenklasse.
 
-1. `sds_profiles.py`: SLF-Profile eines Zeitraums holen (PDF, Cache) und lesen (Parser des Modells + E, ρ, Nieten)
-2. `run_model.py`: Profile → virtuelle Hänge (`community.match`), Antrieb wie im Modell, ein SNOWPACK-Lauf pro Hang ab 1.9.
-3. `compare.py`: Kennzahlen pro Profil (`rows.csv`) und Bericht (`report.md`)
+| Datei | Aufgabe |
+|---|---|
+| `hindcast/control.json` | **Kontrollfile**: Winter, Subregionen, Modell-Commit, Limits. Ändern + pushen startet den Lauf |
+| `sds_profiles.py` | SLF-Profile holen (PDF, Cache) und lesen; schreibt Profile (JSONL), Schichttabelle (CSV), Kontrollzahlen |
+| `run_model.py` | Profile → virtuelle Hänge, Antrieb wie im Modell, ein SNOWPACK-Lauf pro Hang ab 1.9. |
+| `compare.py` | Kennzahlen pro Profil (`rows.csv`) und Bericht (`report.md`) |
+| `dashboard.py` | Dashboard (`dashboard.html`) mit Filtern, Diagrammen und Kontrollteil |
+| `datafile.py` | Profildaten-Datei ver-/entschlüsseln |
 
-Start: `hindcast/request.json` ändern und pushen (Workflow *Hindcast gegen SLF-Profile*). Ergebnis in der
-Job-Zusammenfassung und im Artefakt `report`. Profile und PDFs bleiben im Actions-Cache.
+Workflow *Validierung gegen SLF-Profile*: Profile pro Winter parallel, dann Modell pro Winter × Subregion
+parallel (14 Jobs), dann Bericht + Dashboard (Artefakt `dashboard`).
+
+**Profildaten-Datei**: Mit dem Repo-Secret `PROFILE_DATA_KEY` (beliebiges langes Passwort) legt jeder
+Profil-Job das Artefakt `schneeprofile-<winter>-verschluesselt` ab (JSONL + Schicht-CSV). Entschlüsseln:
+```bash
+pip install cryptography
+python hindcast/datafile.py decrypt schneeprofile_2025.tar.gz.enc schneeprofile_2025.tar.gz
+tar -xzf schneeprofile_2025.tar.gz
+```
+Ohne Secret bleiben die Profildaten nur im Actions-Cache. Lokal geht es auch direkt:
+`python hindcast/sds_profiles.py --model-dir ../snow-mapper-v17 --start 2025-09-01 --end 2026-07-01 --out profiles.jsonl --layers-csv profile_layers.csv`
 
 ## Tests
 `python -m pytest tests` (offline, ohne Requests an die Seite)

@@ -91,7 +91,9 @@ def compare_one(sp, p, m):
     ol = sorted(p["layers"], key=lambda L: L["bottom"])
     ml = model_layers(m["model"])
     ohs, mhs = p.get("hs") or (ol[-1]["top"] if ol else None), m["model"]["hs"]
-    row = {"profile_id": p["id"], "t": p["t"], "month": p["t"][:7], "elev": p.get("elev"),
+    y, mo = int(p["t"][:4]), int(p["t"][5:7])
+    sy = y if mo >= 9 else y - 1
+    row = {"profile_id": p["id"], "season": f"{sy}/{(sy + 1) % 100:02d}", "t": p["t"], "month": p["t"][:7], "elev": p.get("elev"),
            "aspect": p.get("aspect"), "slope": p.get("slope"), "kind": p.get("kind"),
            "scaled": p.get("scaled"), "run": m["run"], "wp": m["wp"], "tile": m["tile"],
            "forcing": m.get("forcing"), "obs_hs": ohs, "mod_hs": mhs,
@@ -170,6 +172,7 @@ def report(rows, out: Path, title):
         L.append("")
 
     block("Gesamt", lambda r: "alle")
+    block("Winter", lambda r: r["season"])
     block("Monat", lambda r: r["month"])
     block("Höhe", lambda r: f"{int((r['elev'] or 0) // 500 * 500)}–{int((r['elev'] or 0) // 500 * 500 + 500)} m")
     block("Exposition", lambda r: "flach" if not r["slope"] or r["slope"] < 10 or r["aspect"] is None
@@ -199,9 +202,10 @@ def main(a):
     sys.path.insert(0, str(Path(a.model_dir).resolve()))
     from variant_a import slf_profiles as sp
     profs = {}
-    for line in open(a.profiles, encoding="utf-8"):
-        p = json.loads(line)
-        profs[p["id"]] = p
+    for f in sorted({x for pat in a.profiles for x in glob.glob(pat)}):
+        for line in open(f, encoding="utf-8"):
+            p = json.loads(line)
+            profs[p["id"]] = p
     rows = []
     for f in sorted({x for pat in a.model for x in glob.glob(pat)}):
         for line in open(f, encoding="utf-8"):
@@ -223,7 +227,7 @@ def main(a):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--model-dir", required=True)
-    ap.add_argument("--profiles", required=True)
+    ap.add_argument("--profiles", nargs="+", required=True, help="Profil-JSONL (Glob erlaubt)")
     ap.add_argument("--model", nargs="+", required=True, help="Ausgaben von run_model.py (Glob erlaubt)")
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--title", default="Variant A gegen SLF-Profile")

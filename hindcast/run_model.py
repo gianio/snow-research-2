@@ -156,8 +156,12 @@ def main(a):
     wps_sel = [w for w in wps if w["id"] in sel_wp]
     print(f"{n_prof} Profile im Zeitraum, {n_prof - n_unmatched} einem Hang zugeordnet -> "
           f"{len(sel)} Hänge an {len(wps_sel)} Wetterpunkten (von {len(runs)} Hängen gesamt)", flush=True)
+    st = {"season": a.season, "tile": a.tile, "profiles_in_period": n_prof,
+          "profiles_matched": n_prof - n_unmatched, "slopes": len(sel), "weather_points": len(wps_sel),
+          "slopes_total_matrix": len(runs)}
     if not sel:
         Path(a.out).write_text("")
+        _stats(a, st)
         return
 
     # Antrieb: ab Saisonstart (since) bis Saisonende
@@ -182,7 +186,7 @@ def main(a):
                      str(runs_dir / r["id"]), want))
 
     ts = time.time()
-    n_ok, fails = 0, []
+    n_ok, fails, n_written = 0, [], 0
     by_id = {r["id"]: r for r in sel}
     with open(a.out, "w", encoding="utf-8") as fo, \
             ProcessPoolExecutor(max_workers=a.workers or os.cpu_count() or 4) as ex:
@@ -198,7 +202,8 @@ def main(a):
                 prof = res.get(t.isoformat())
                 if prof is None:
                     continue
-                fo.write(json.dumps({"profile_id": pid, "run": rid, "wp": r["wp"], "tile": r["tile"],
+                n_written += 1
+                fo.write(json.dumps({"profile_id": pid, "season": a.season, "run": rid, "wp": r["wp"], "tile": r["tile"],
                                      "run_elev": r["elev"], "run_slope": r["slope"], "run_aspect": r["aspect"],
                                      "forcing": used.get(r["wp"]), "model": prof}) + "\n")
             if k % 25 == 0 or k == len(jobs):
@@ -212,8 +217,20 @@ def main(a):
           f"({a.workers or os.cpu_count()} Prozesse)")
     for rid, e in fails[:5]:
         print("  FAIL", rid, (e or "").strip()[:200])
+    st.update({"forcing_ok": len(used), "forcing_sources": _count(used.values()), "runs": len(jobs),
+               "runs_ok": n_ok, "runs_failed": len(fails), "fail_examples": [f"{r}: {(e or '')[:160]}" for r, e in fails[:5]],
+               "profiles_with_model": n_written, "days": days, "t_forcing_s": round(t_forcing),
+               "t_snowpack_s": round(t_snow), "t_total_s": round(time.time() - t0),
+               "ms_per_slope_day": round(t_snow / max(1, len(jobs)) / max(1, days) * 1000, 2),
+               "workers": a.workers or os.cpu_count()})
+    _stats(a, st)
     print(f"[timing] forcing={t_forcing:.0f}s snowpack={t_snow:.0f}s total={time.time() - t0:.0f}s "
           f"runs={len(jobs)} days={days}")
+
+
+def _stats(a, st):
+    if a.stats:
+        Path(a.stats).write_text(json.dumps(st, indent=1))
 
 
 def _count(xs):
@@ -234,4 +251,5 @@ if __name__ == "__main__":
     ap.add_argument("--max-runs", type=int, help="höchstens so viele Hänge (Test)")
     ap.add_argument("--workers", type=int)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--stats", help="Kontrollzahlen als JSON")
     main(ap.parse_args())

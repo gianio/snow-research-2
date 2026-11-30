@@ -97,7 +97,40 @@ def read_profile(sp, data, pid, meta=None):
             "swe": ex["swe"], "surface": cat, "powder_cm": pw, "layers": layers}
 
 
-def fetch_all(start, end, cache: Path, out: Path, model_dir, max_n=None):
+LAYER_COLS = ["id", "t", "lat", "lon", "elev", "aspect", "slope", "hs", "kind", "place", "scaled",
+              "mean_density", "swe", "surface", "layer", "bottom", "top", "form", "form2", "crust",
+              "hardness", "wet", "e_mm", "rho", "nieten"]
+
+
+def write_layers_csv(recs, path):
+    """Eine Zeile pro Schicht (unten -> oben), Kopfdaten des Profils wiederholt."""
+    import csv
+    with open(path, "w", newline="", encoding="utf-8") as fo:
+        w = csv.DictWriter(fo, fieldnames=LAYER_COLS)
+        w.writeheader()
+        for r in recs:
+            head = {k: r.get(k) for k in LAYER_COLS if k in r}
+            for i, L in enumerate(r["layers"] or [{}]):
+                w.writerow({**head, "layer": i if r["layers"] else None, **L})
+
+
+def stats(recs, n_listed, n_bad, n_new):
+    from collections import Counter
+    n = len(recs)
+    return {"listed": n_listed, "read": n, "failed": n_bad, "pdf_downloaded": n_new,
+            "with_layers": sum(bool(r["layers"]) for r in recs),
+            "heights_from_drawing": sum(bool(r["scaled"]) for r in recs),
+            "with_layer_density": sum(any(L.get("rho") for L in r["layers"]) for r in recs),
+            "with_mean_density": sum(r.get("mean_density") is not None for r in recs),
+            "with_grain_size": sum(any(L.get("e_mm") for L in r["layers"]) for r in recs),
+            "with_aspect": sum(r.get("aspect") is not None for r in recs),
+            "layers_total": sum(len(r["layers"]) for r in recs),
+            "kind": dict(Counter(r.get("kind") or "?" for r in recs)),
+            "surface": dict(Counter(r.get("surface") or "?" for r in recs)),
+            "month": dict(sorted(Counter((r.get("t") or "?")[:7] for r in recs).items()))}
+
+
+def fetch_all(start, end, cache: Path, out: Path, model_dir, max_n=None, layers_csv=None, stats_out=None):
     import requests
     sp = _sp(model_dir)
     cache.mkdir(parents=True, exist_ok=True)
@@ -127,6 +160,7 @@ def fetch_all(start, end, cache: Path, out: Path, model_dir, max_n=None):
         ids = ids[:max_n]
     print(f"{len(ids)} Profile {start}..{end}", file=sys.stderr)
     n_new = n_bad = 0
+    recs = []
     with open(out, "w", encoding="utf-8") as fo:
         for k, pid in enumerate(ids, 1):
             f = cache / f"{pid}.pdf"
@@ -148,9 +182,14 @@ def fetch_all(start, end, cache: Path, out: Path, model_dir, max_n=None):
                 n_bad += 1
                 continue
             fo.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            recs.append(rec)
             if k % 100 == 0:
                 print(f"  {k}/{len(ids)} ({n_new} neu geladen)", file=sys.stderr)
     print(f"fertig: {len(ids) - n_bad} gelesen, {n_bad} fehlerhaft, {n_new} PDFs neu", file=sys.stderr)
+    if layers_csv:
+        write_layers_csv(recs, layers_csv)
+    if stats_out:
+        Path(stats_out).write_text(json.dumps(stats(recs, len(ids), n_bad, n_new), indent=1))
 
 
 if __name__ == "__main__":
@@ -161,6 +200,8 @@ if __name__ == "__main__":
     ap.add_argument("--cache", default="data/sds")
     ap.add_argument("--out", required=True)
     ap.add_argument("--max", type=int, help="höchstens so viele Profile (Test)")
+    ap.add_argument("--layers-csv", help="zusätzlich eine Zeile pro Schicht als CSV")
+    ap.add_argument("--stats", help="Kontrollzahlen als JSON")
     a = ap.parse_args()
     fetch_all(datetime.strptime(a.start, "%Y-%m-%d").date(), datetime.strptime(a.end, "%Y-%m-%d").date(),
-              Path(a.cache), Path(a.out), a.model_dir, a.max)
+              Path(a.cache), Path(a.out), a.model_dir, a.max, a.layers_csv, a.stats)
