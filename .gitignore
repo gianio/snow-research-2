@@ -5,3 +5,9 @@
 data/
 __pycache__/
 .pytest_cache/
+
+# vorerst nur lokal (nicht im öffentlichen Repo)
+gipfelbuch_scraper.py
+tests/test_scraper.py
+README.md
+docs/*.md
