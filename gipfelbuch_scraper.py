@@ -488,6 +488,11 @@ if __name__ == "__main__":
     a = ap.parse_args()
     if a.delay < 1.0:
         sys.exit("--delay unter 1 s ist nicht vorgesehen")
+    if (a.details_only or a.reset_empty_details or a.export) and not os.path.exists(a.db):
+        sys.exit(f"Datenbank {a.db} nicht gefunden - Pfad mit --db angeben "
+                 f"(z. B. --db gipfelbuch.db) oder zuerst die Liste holen")
+    if os.path.dirname(a.db):
+        os.makedirs(os.path.dirname(a.db), exist_ok=True)
     if a.reset_empty_details:
         print(f"{reset_empty_details(a.db)} Berichte wieder offen", file=sys.stderr)
     elif a.export:
