@@ -1,0 +1,87 @@
+name: ML-Pilot Kornform
+
+# Random Forest und Gradient Boosting: aus SNOWPACK-Schichten die beobachtete Kornform und
+# die Oberflächenklasse lernen (hindcast/ml_pilot.py). Gesteuert durch hindcast/ml_control.json.
+# Daten: Modellprofile eines früheren Validierungslaufs (Artefakte) + SLF-Profile (PDF-Cache).
+# Als Artefakt nur Kennzahlen und Bericht, keine Profildaten.
+
+on:
+  push:
+    paths: ["hindcast/ml_control.json"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          c = json.load(open("hindcast/ml_control.json"))
+          print(f"run={'true' if c.get('run', True) else 'false'}")
+          print(f"source_run={c['source_run']}")
+          print(f"experiment={c.get('experiment', 'baseline')}")
+          print(f"seasons={' '.join(str(s) for s in c['seasons'])}")
+          print(f"train={c['train']}")
+          print(f"test={c['test']}")
+          print(f"model_ref={c['model_ref']}")
+          PY
+          cat "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.c.outputs.run == 'true'
+        with: {repository: gianio/snow-mapper-v17, ref: "${{ steps.c.outputs.model_ref }}", path: model}
+      - uses: actions/setup-python@v5
+        if: steps.c.outputs.run == 'true'
+        with: {python-version: "3.12"}
+      - if: steps.c.outputs.run == 'true'
+        run: pip install numpy pandas scikit-learn lightgbm requests pdfminer.six
+
+      - name: PDF-Cache 2024
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2024')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2024-none", restore-keys: "sds-pdf-2024-"}
+      - name: Profile 2024 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2024')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2024-09-01 --end 2025-07-01 \
+            --cache data/sds --out data/profiles_2024.jsonl
+          rm -rf data/sds
+      - name: PDF-Cache 2025
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2025')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2025-none", restore-keys: "sds-pdf-2025-"}
+      - name: Profile 2025 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2025')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2025-09-01 --end 2026-07-01 \
+            --cache data/sds --out data/profiles_2025.jsonl
+          rm -rf data/sds
+
+      - name: Modellprofile aus Lauf ${{ steps.c.outputs.source_run }}
+        if: steps.c.outputs.run == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "model-${{ steps.c.outputs.experiment }}-*"
+          path: dl
+          merge-multiple: true
+          run-id: ${{ steps.c.outputs.source_run }}
+          github-token: ${{ github.token }}
+
+      - name: Random Forest und Gradient Boosting
+        if: steps.c.outputs.run == 'true'
+        run: |
+          ls dl/out | head
+          python -u hindcast/ml_pilot.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" \
+            --train "${{ steps.c.outputs.train }}" --test "${{ steps.c.outputs.test }}" --out ml
+          cat ml/ml_report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: steps.c.outputs.run == 'true'
+        with: {name: ml-pilot, path: ml/, retention-days: 90}

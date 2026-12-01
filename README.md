@@ -112,5 +112,12 @@ tar -xzf schneeprofile_2025.tar.gz
 Ohne Secret bleiben die Profildaten nur im Actions-Cache. Lokal geht es auch direkt:
 `python hindcast/sds_profiles.py --model-dir ../snow-mapper-v17 --start 2025-09-01 --end 2026-07-01 --out profiles.jsonl --layers-csv profile_layers.csv`
 
+## ML-Pilot (`hindcast/ml_pilot.py`, Workflow *ML-Pilot Kornform*)
+Lernt aus SNOWPACK-Schichten die beobachtete Kornform (pro Schicht, über die Schicht-Ausrichtung
+zugeordnet) und die Oberflächenklasse (pro Profil). Verfahren: Random Forest (scikit-learn) und
+Gradient Boosting (LightGBM). Training auf einem Winter, Test auf dem anderen; Messlatten sind
+SNOWPACK allein und die Klimatologie. Gesteuert durch `hindcast/ml_control.json` (Quelllauf der
+Modellprofile, Winter, Training/Test). Ergebnis: Job-Zusammenfassung und Artefakt `ml-pilot`.
+
 ## Tests
 `python -m pytest tests` (offline, ohne Requests an die Seite)

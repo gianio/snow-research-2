@@ -27,8 +27,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 # .pro-Codes, die der Vergleich braucht
-PRO_CODES = {"0501": "heights", "0502": "density", "0503": "temp", "0506": "lw",
-             "0512": "rg", "0513": "grain", "0534": "hardness"}
+PRO_CODES = {"0501": "heights", "0502": "density", "0503": "temp", "0505": "age", "0506": "lw",
+             "0508": "dd", "0509": "sp", "0512": "rg", "0513": "grain", "0534": "hardness"}
 
 
 def read_pro_at(path, times):
@@ -89,7 +89,7 @@ def read_pro_at(path, times):
             layers.append({"bottom": round(prev, 1), "top": round(h[i], 1),
                            "density": g_("density"), "temp": g_("temp"), "lw": g_("lw"),
                            "rg_mm": g_("rg"), "grain": int(g_("grain")) if g_("grain") is not None else None,
-                           "hardness": g_("hardness")})
+                           "hardness": g_("hardness"), "age_d": g_("age"), "dd": g_("dd"), "sp": g_("sp")})
             prev = h[i]
         out[t] = {"dt": rec["dt"].isoformat(), "hs": round(h[-1], 1) if snow else 0.0, "layers": layers}
     return out

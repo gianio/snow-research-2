@@ -1,0 +1,11 @@
+{
+  "_hilfe": "Kontrollfile für den ML-Pilot (Random Forest / Gradient Boosting). Ändern + pushen startet ihn.",
+  "run": true,
+  "source_run": 46692334156,
+  "experiment": "baseline",
+  "seasons": [2024, 2025],
+  "train": "2024/25",
+  "test": "2025/26",
+  "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
+  "note": "Modellprofile aus dem Experiment-Lauf (baseline, beide Winter); SLF-Profile aus dem PDF-Cache neu gelesen"
+}
