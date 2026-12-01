@@ -29,6 +29,8 @@ def apply(model_dir, experiment, extra=()):
     exps = json.load(open(HERE / "experiments.json"))
     if experiment not in exps:
         sys.exit(f"unbekanntes Experiment {experiment!r}; bekannt: {', '.join(exps)}")
+    skip = set(exps[experiment].get("skip", []))          # z. B. forcing_era5 ohne no_era5
+    extra = [p for p in extra if p not in skip]
     parts = ALWAYS + list(extra) + [p for p in exps[experiment]["parts"] if p not in ALWAYS and p not in extra]
     for p in parts:
         for rel, old, new in load(p).EDITS:

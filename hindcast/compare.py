@@ -34,7 +34,7 @@ _SIM = {("PP", "DF"): .8, ("DF", "RG"): .5, ("RG", "FCxr"): .5, ("FC", "FCxr"): 
         ("FCxr", "DH"): .5, ("FC", "RG"): .2, ("MF", "IF"): .5, ("MF", "RG"): .2, ("SH", "FC"): .5,
         ("SH", "DH"): .5, ("PP", "SH"): .2}
 NZ = 40
-TOP_CM = 30          # oberste Schicht, absolut ab Oberfläche (Skifahrer-relevant)
+TOP_CM = 50          # oberste Schicht, absolut ab Oberfläche (Oberfläche = 0)
 TOP_DZ = 2
 CODE = {"PP": "a", "DF": "b", "RG": "c", "FC": "d", "DH": "e", "SH": "f", "MF": "g", "IF": "h", "FCxr": "i"}
 DECODE = {v: k for k, v in CODE.items()}
@@ -86,6 +86,57 @@ def at_depth(layers, hs, d):
 
 def _c(L):
     return CODE.get(L["form"], "-") if L else "-"
+
+
+DTW_DZ = 3.0         # cm zwischen Stützstellen für die Schicht-Ausrichtung
+
+
+def _seq(layers, hs, dz=DTW_DZ):
+    """Stützstellen von der Oberfläche zum Boden: (Kornform, Härte)."""
+    out, d = [], dz / 2
+    while d < hs:
+        L = at_depth(layers, hs, d)
+        out.append((L["form"], L.get("hardness")) if L else (None, None))
+        d += dz
+    return out
+
+
+def dtw_align(obs, mod):
+    """Dynamic Time Warping zwischen zwei Schichtfolgen (Oberfläche -> Boden).
+
+    Kosten je Paar: 1 - Kornform-Ähnlichkeit + 0.1 x Härteunterschied (Stufen); ein
+    Korridor (Sakoe-Chiba) verhindert, dass eine Schicht über das halbe Profil gezogen wird.
+    Oberfläche und Boden werden immer einander zugeordnet. Rückgabe: Pfad [(i, j), ...]."""
+    import numpy as np
+    n, m = len(obs), len(mod)
+    if not n or not m:
+        return []
+    c = np.empty((n, m))
+    for i, (fo, ho) in enumerate(obs):
+        for j, (fm, hm) in enumerate(mod):
+            s_ = sim(fo, fm)
+            c[i, j] = (1.0 - (s_ if s_ is not None else 0.0)) + \
+                (0.1 * abs(ho - hm) if ho is not None and hm is not None else 0.0)
+    w = max(4, int(0.3 * max(n, m)) + abs(n - m))
+    ii, jj = np.indices((n, m))
+    c[np.abs(ii * (m - 1) / max(1, n - 1) - jj) > w] += 10.0
+    D = np.empty((n, m))
+    D[0] = np.cumsum(c[0])
+    for i in range(1, n):
+        t = np.minimum(D[i - 1], np.concatenate(([np.inf], D[i - 1][:-1])))
+        C = np.cumsum(c[i])
+        D[i] = C + np.minimum.accumulate(t - (C - c[i]))
+    i, j, path = n - 1, m - 1, [(n - 1, m - 1)]
+    while i or j:
+        if i == 0:
+            j -= 1
+        elif j == 0:
+            i -= 1
+        else:
+            k = int(np.argmin((D[i - 1, j - 1], D[i - 1, j], D[i, j - 1])))
+            i, j = (i - 1, j - 1) if k == 0 else (i - 1, j) if k == 1 else (i, j - 1)
+        path.append((i, j))
+    return path[::-1]
 
 
 def has(layers, hs, pred):
@@ -144,6 +195,25 @@ def compare_one(sp, p, m):
                 q = at(ml, mhs, ((L["bottom"] + L["top"]) / 2) / ohs)
                 if q and q.get("rho"):
                     rhos.append(q["rho"] - L["rho"])
+    # ganzes Profil mit Schicht-Ausrichtung (DTW), Oberfläche und Boden fest
+    dp, dsims, dhds = [], [], []
+    if ol and ml and ohs and mhs:
+        so, sm = _seq(ol, ohs), _seq(ml, mhs)
+        path = dtw_align(so, sm)
+        for i, j in path:
+            (fo, ho), (fm, hm) = so[i], sm[j]
+            s_ = sim(fo, fm)
+            if s_ is not None:
+                dsims.append(s_)
+            if ho is not None and hm is not None:
+                dhds.append(hm - ho)
+        for k in range(NZ):                                  # 40 Paare gleichmässig über den Pfad
+            if path:
+                i, j = path[int((k + 0.5) * len(path) / NZ)]
+                dp.append(CODE.get(so[i][0], "-") + CODE.get(sm[j][0], "-"))
+    row["dtw_grain_sim"] = round(sum(dsims) / len(dsims), 3) if dsims else None
+    row["dtw_hard_mae"] = round(sum(map(abs, dhds)) / len(dhds), 2) if dhds else None
+    row["dpairs"] = "".join(dp)
     row["grain_sim"] = round(sum(sims) / len(sims), 3) if sims else None
     row["top_grain_sim"] = round(sum(tsims) / len(tsims), 3) if tsims else None
     row["top_hard_bias"] = round(sum(thds) / len(thds), 2) if thds else None
@@ -235,14 +305,15 @@ def report(rows, out: Path, title):
             g[key(r)].append(r)
         L.append(f"## nach {name}")
         L.append("")
-        L.append("| Gruppe | n | HS-Bias cm | HS-MAE cm | Kornform-Ähnl. | Klimatologie | oberste 30 cm | Klimatol. 30 cm | "
-                 "Härte-Bias Stufen | Härte-MAE | Härte-Bias 30 cm | E-Bias mm | ρ Schicht-Bias | ρ mittel-Bias | Oberfläche Treffer |")
-        L.append("|---" * 15 + "|")
+        L.append("| Gruppe | n | HS-Bias cm | HS-MAE cm | Kornform (Schicht-Ausrichtung) | Kornform rel. Höhe | Klimatologie | oberste 50 cm | Klimatol. 50 cm | "
+                 "Härte-Bias Stufen | Härte-MAE | Härte-Bias 50 cm | E-Bias mm | ρ Schicht-Bias | ρ mittel-Bias | Oberfläche Treffer |")
+        L.append("|---" * 16 + "|")
         for k in sorted(g, key=lambda x: str(x)):
             rs = g[k]
             hs = [r["hs_err"] for r in rs if r["hs_err"] is not None]
             surf = [r for r in rs if r["obs_surface"] and r["mod_surface"]]
             L.append(f"| {k} | {len(rs)} | {_fmt(_mean(hs))} | {_fmt(_mean([abs(x) for x in hs]))} | "
+                     f"{_fmt(_mean([r['dtw_grain_sim'] for r in rs]), 2)} | "
                      f"{_fmt(_mean([r['grain_sim'] for r in rs]), 2)} | {_fmt(_mean([r['grain_sim_base'] for r in rs]), 2)} | "
                      f"{_fmt(_mean([r['top_grain_sim'] for r in rs]), 2)} | {_fmt(_mean([r['top_grain_sim_base'] for r in rs]), 2)} | "
                      f"{_fmt(_mean([r['hard_bias'] for r in rs]), 2)} | "
@@ -267,7 +338,8 @@ def report(rows, out: Path, title):
     L += ["Alle Profile je Experiment (Anzahl unterschiedlich, weil unterschiedlich viele SNOWPACK-Läufe gelingen):", ""]
     block("Experiment", lambda r: r["experiment"])
     for e in exps:
-        for field, what in (("gpairs", "ganzes Profil, relative Höhe"), ("tpairs", "oberste 30 cm")):
+        for field, what in (("dpairs", "ganzes Profil, Schicht-Ausrichtung"), ("tpairs", "oberste 50 cm ab Oberfläche"),
+                            ("gpairs", "ganzes Profil, relative Höhe (alt)")):
             c = confusion([r for r in rows if r["experiment"] == e and r["profile_id"] in common], field)
             L += [f"## Kornformen {e}: {what} (Zeilen beobachtet, Spalten Modell, % je Zeile; gemeinsame Profile)", "",
                   "| beob. \\ Modell | " + " | ".join(FORMS) + " | n |", "|---" * (len(FORMS) + 2) + "|"]

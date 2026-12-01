@@ -88,6 +88,11 @@ denselben, einmal geholten Wetterdaten (Job `forcing`, Cache) und werden im Dash
 | `ilwr_cloud` | Langwellige Einstrahlung aus der Bewölkung des Wettermodells statt aus der Sonnenstrahlung geschätzt |
 | `wind_high` | über 2000 m Wind für SNOWPACK teilweise aus dem 700-hPa-Wind |
 | `ilwr_wind` | beides |
+| `ilwr_damped` | wie `ilwr_cloud`, Wolkenwirkung auf 60 % gedämpft |
+| `hn_pahaut` | Neuschnee-Dichte nach Pahaut statt LEHNING_NEW (dichter) |
+| `soil_flux_off` | ohne Bodenwärmestrom |
+| `forcing_d2` | Antrieb nur ICON-D2 (holt eigene Wetterdaten) |
+| `forcing_era5` | Antrieb nur ERA5 (holt eigene Wetterdaten) |
 
 Was sich bewährt, wird als normaler Commit ins Modell-Repo übernommen.
 

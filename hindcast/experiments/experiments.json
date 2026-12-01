@@ -1,6 +1,61 @@
 {
-  "baseline":   {"parts": [], "beschreibung": "Modell unverändert"},
-  "ilwr_cloud": {"parts": ["ilwr_cloud"], "beschreibung": "Langwellige Einstrahlung aus Bewölkung (cloud_cover) statt aus der Sonnenstrahlung geschätzt"},
-  "wind_high":  {"parts": ["wind_high"], "beschreibung": "Über 2000 m Wind für SNOWPACK teilweise aus dem 700-hPa-Wind"},
-  "ilwr_wind":  {"parts": ["ilwr_cloud", "wind_high"], "beschreibung": "Beides kombiniert"}
+ "baseline": {
+  "parts": [],
+  "beschreibung": "Modell unverändert"
+ },
+ "ilwr_cloud": {
+  "parts": [
+   "ilwr_cloud"
+  ],
+  "beschreibung": "Langwellige Einstrahlung aus Bewölkung (cloud_cover) statt aus der Sonnenstrahlung geschätzt"
+ },
+ "wind_high": {
+  "parts": [
+   "wind_high"
+  ],
+  "beschreibung": "Über 2000 m Wind für SNOWPACK teilweise aus dem 700-hPa-Wind"
+ },
+ "ilwr_wind": {
+  "parts": [
+   "ilwr_cloud",
+   "wind_high"
+  ],
+  "beschreibung": "Beides kombiniert"
+ },
+ "ilwr_damped": {
+  "parts": [
+   "ilwr_cloud",
+   "ilwr_damped"
+  ],
+  "beschreibung": "Langwelle aus Bewölkung, Wolkenwirkung auf 60 % gedämpft"
+ },
+ "hn_pahaut": {
+  "parts": [
+   "hn_pahaut"
+  ],
+  "beschreibung": "Neuschnee-Dichte nach Pahaut (dichter) statt LEHNING_NEW"
+ },
+ "soil_flux_off": {
+  "parts": [
+   "soil_flux_off"
+  ],
+  "beschreibung": "ohne Bodenwärmestrom"
+ },
+ "forcing_d2": {
+  "parts": [
+   "forcing_d2"
+  ],
+  "own_forcing": true,
+  "beschreibung": "Antrieb nur ICON-D2 (2 km)"
+ },
+ "forcing_era5": {
+  "parts": [
+   "forcing_era5"
+  ],
+  "own_forcing": true,
+  "skip": [
+   "no_era5"
+  ],
+  "beschreibung": "Antrieb nur ERA5 (25 km)"
+ }
 }

@@ -3,9 +3,16 @@
   "run": true,
   "experiments": [
     "baseline",
-    "ilwr_cloud"
+    "ilwr_cloud",
+    "ilwr_damped",
+    "hn_pahaut",
+    "soil_flux_off",
+    "forcing_d2",
+    "forcing_era5"
   ],
-  "seasons": "auto",
+  "seasons": [
+    2025
+  ],
   "season_range": [
     2016,
     2025
@@ -25,5 +32,5 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Alle Winter, für die Open-Meteo ICON-D2 liefert (automatisch geprüft); kein ERA5-Rückfall"
+  "note": "Versuchsrunde nur Winter 2025/26: Langwelle (voll/gedämpft), Neuschnee-Dichte Pahaut, ohne Bodenwärme, Antrieb ICON-D2 bzw. ERA5 statt ICON-CH1"
 }

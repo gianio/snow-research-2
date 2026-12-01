@@ -17,8 +17,8 @@ from pathlib import Path
 
 NUM = {"elev", "aspect", "slope", "tile", "obs_hs", "mod_hs", "hs_err", "grain_sim", "hard_bias", "hard_mae",
        "e_bias_mm", "rho_layer_bias", "rho_mean_bias", "top_grain_sim", "grain_sim_base", "top_grain_sim_base",
-       "top_hard_bias"}
-KEEP = ["profile_id", "experiment", "top_grain_sim", "grain_sim_base", "top_grain_sim_base", "top_hard_bias", "gpairs", "tpairs",
+       "top_hard_bias", "dtw_grain_sim", "dtw_hard_mae"}
+KEEP = ["profile_id", "experiment", "dtw_grain_sim", "dtw_hard_mae", "dpairs", "top_grain_sim", "grain_sim_base", "top_grain_sim_base", "top_hard_bias", "gpairs", "tpairs",
         "season", "month", "elev", "aspect", "slope", "kind", "tile", "forcing", "obs_hs", "mod_hs", "hs_err",
         "grain_sim", "hard_bias", "hard_mae", "e_bias_mm", "rho_layer_bias", "rho_mean_bias", "pwl", "crust",
         "obs_surface", "mod_surface", "t"]
@@ -133,7 +133,7 @@ footer{margin-top:28px;color:var(--text-secondary);font-size:12px}
 </div>
 <section class="card"><h2>Experimente im Vergleich</h2><p class="note">Gleiche Profile, gleiche Filter (Winter, Subregion, Profiltyp); Klimatologie = häufigste beobachtete Kornform je Monat, Höhe und Schichthöhe</p><p class="note" id="expNote"></p><div class="scroll"><table id="tExp"></table></div></section>
 <section class="card"><h2>Kornformen: beobachtet gegen Modell</h2><p class="note">Anteil je beobachteter Kornform (Zeile), welche Kornform das Modell dort hat (Spalte)</p>
- <div class="filters" style="margin:6px 0"><label>Bereich<select id="fZone"><option value="tpairs">oberste 30 cm (absolut)</option><option value="gpairs">ganzes Profil (relative Höhe)</option></select></label></div>
+ <div class="filters" style="margin:6px 0"><label>Bereich<select id="fZone"><option value="tpairs">oberste 50 cm (Oberfläche = 0)</option><option value="dpairs">ganzes Profil (Schicht-Ausrichtung)</option><option value="gpairs">ganzes Profil (relative Höhe, alt)</option></select></label></div>
  <div id="cGConf"></div></section>
 <section class="card"><h2>Nach Subregion</h2><div class="scroll"><table id="tTile"></table></div></section>
 <section class="card"><h2>Nach Monat</h2><div class="scroll"><table id="tMonth"></table></div></section>
@@ -178,11 +178,13 @@ function kpis(R){
  const det=k=>{const h=R.filter(r=>r[k]==="hit").length,m=R.filter(r=>r[k]==="miss").length;return h+m?100*h/(h+m):null};
  const sf=R.filter(r=>r.obs_surface&&r.mod_surface);
  const K=[["Profile verglichen",R.length,0],["Schneehöhe MAE (cm)",mean(hs.map(Math.abs)),1],["Schneehöhe Bias (cm)",mean(hs),1],
-  ["Kornform-Ähnlichkeit",mean(R.map(r=>r.grain_sim)),2],["… Klimatologie",mean(R.map(r=>r.grain_sim_base)),2],
-  ["Kornform oberste 30 cm",mean(R.map(r=>r.top_grain_sim)),2],["… Klimatologie 30 cm",mean(R.map(r=>r.top_grain_sim_base)),2],["Härte MAE (Stufen)",mean(R.map(r=>r.hard_mae)),2],
+  ["Kornform oberste 50 cm",mean(R.map(r=>r.top_grain_sim)),2],["… Klimatologie 50 cm",mean(R.map(r=>r.top_grain_sim_base)),2],
+  ["Kornform ganzes Profil (Schicht-Ausrichtung)",mean(R.map(r=>r.dtw_grain_sim)),2],["… relative Höhe / Klimatologie",null,2],["Härte MAE (Stufen)",mean(R.map(r=>r.hard_mae)),2],
   ["Dichte-Bias Schicht (kg/m³)",mean(R.map(r=>r.rho_layer_bias)),0],["Schwachschicht erkannt (%)",det("pwl"),0],
   ["Kruste erkannt (%)",det("crust"),0],["Oberfläche richtig (%)",sf.length?100*sf.filter(r=>r.obs_surface===r.mod_surface).length/sf.length:null,0]];
- $("kpis").innerHTML=K.map(([l,v,d])=>`<div class="kpi"><div class="v">${fmt(v,d)}</div><div class="l">${l}</div></div>`).join("")}
+ K.find(k=>k[0].startsWith("… relative"))[1]=null;
+ const rel=mean(R.map(r=>r.grain_sim)),cl=mean(R.map(r=>r.grain_sim_base));
+ $("kpis").innerHTML=K.map(([l,v,d])=>`<div class="kpi"><div class="v">${l.startsWith("… relative")?fmt(rel,2)+" / "+fmt(cl,2):fmt(v,d)}</div><div class="l">${l}</div></div>`).join("")}
 
 function scatter(R){
  const W=520,H=360,m={l:44,r:12,t:10,b:34};const s=svg($("cScatter"),W,H);
@@ -284,9 +286,9 @@ function expTable(){
  const A0=rowsAllExp();const ids={};for(const r of A0){(ids[r.experiment||"baseline"]=ids[r.experiment||"baseline"]||new Set()).add(r.profile_id)}
  const sets=Object.values(ids);const common=new Set(sets.length?[...sets[0]].filter(x=>sets.every(s=>s.has(x))):[]);
  const A=A0.filter(r=>common.has(r.profile_id));$("expNote").textContent=`nur Profile, die in allen Experimenten gerechnet wurden: ${common.size}`;const det=(rs,k)=>{const h=rs.filter(r=>r[k]==="hit").length,m=rs.filter(r=>r[k]==="miss").length,f=rs.filter(r=>r[k]==="false_alarm").length,c=rs.filter(r=>r[k]==="correct_neg").length;return[h+m?100*h/(h+m):null,f+c?100*f/(f+c):null]};
- $("tExp").innerHTML=`<tr><th>Experiment</th><th>n</th><th>HS-MAE cm</th><th>Kornform</th><th>Klimatol.</th><th>Kornform 30 cm</th><th>Klimatol. 30 cm</th><th>Härte-Bias</th><th>Härte-Bias 30 cm</th><th>ρ Schicht-Bias</th><th>Schwachschicht erkannt / Fehlalarm %</th><th>Kruste erkannt / Fehlalarm %</th><th>Oberfläche %</th></tr>`+
+ $("tExp").innerHTML=`<tr><th>Experiment</th><th>n</th><th>HS-MAE cm</th><th>Kornform 50 cm</th><th>Klimatol. 50 cm</th><th>Kornform Schicht-Ausr.</th><th>Kornform rel. Höhe</th><th>Klimatol.</th><th>Härte-Bias</th><th>Härte-Bias 50 cm</th><th>ρ Schicht-Bias</th><th>Schwachschicht erkannt / Fehlalarm %</th><th>Kruste erkannt / Fehlalarm %</th><th>Oberfläche %</th></tr>`+
  exps.map(e=>{const rs=A.filter(r=>(r.experiment||"baseline")===e);const sf=rs.filter(r=>r.obs_surface&&r.mod_surface);const pw=det(rs,"pwl"),cr=det(rs,"crust");
-  return`<tr><td>${e}</td><td>${rs.length}</td><td>${fmt(mean(rs.map(r=>r.hs_err==null?null:Math.abs(r.hs_err))))}</td><td>${fmt(mean(rs.map(r=>r.grain_sim)),3)}</td><td>${fmt(mean(rs.map(r=>r.grain_sim_base)),3)}</td><td>${fmt(mean(rs.map(r=>r.top_grain_sim)),3)}</td><td>${fmt(mean(rs.map(r=>r.top_grain_sim_base)),3)}</td><td>${fmt(mean(rs.map(r=>r.hard_bias)),2)}</td><td>${fmt(mean(rs.map(r=>r.top_hard_bias)),2)}</td><td>${fmt(mean(rs.map(r=>r.rho_layer_bias)),0)}</td><td>${fmt(pw[0],0)} / ${fmt(pw[1],0)}</td><td>${fmt(cr[0],0)} / ${fmt(cr[1],0)}</td><td>${sf.length?fmt(100*sf.filter(r=>r.obs_surface===r.mod_surface).length/sf.length,0):"–"}</td></tr>`}).join("")}
+  return`<tr><td>${e}</td><td>${rs.length}</td><td>${fmt(mean(rs.map(r=>r.hs_err==null?null:Math.abs(r.hs_err))))}</td><td>${fmt(mean(rs.map(r=>r.top_grain_sim)),3)}</td><td>${fmt(mean(rs.map(r=>r.top_grain_sim_base)),3)}</td><td>${fmt(mean(rs.map(r=>r.dtw_grain_sim)),3)}</td><td>${fmt(mean(rs.map(r=>r.grain_sim)),3)}</td><td>${fmt(mean(rs.map(r=>r.grain_sim_base)),3)}</td><td>${fmt(mean(rs.map(r=>r.hard_bias)),2)}</td><td>${fmt(mean(rs.map(r=>r.top_hard_bias)),2)}</td><td>${fmt(mean(rs.map(r=>r.rho_layer_bias)),0)}</td><td>${fmt(pw[0],0)} / ${fmt(pw[1],0)}</td><td>${fmt(cr[0],0)} / ${fmt(cr[1],0)}</td><td>${sf.length?fmt(100*sf.filter(r=>r.obs_surface===r.mod_surface).length/sf.length,0):"–"}</td></tr>`}).join("")}
 function render(){const R=rows();try{localStorage.setItem("hc-filter",JSON.stringify({fExp:$("fExp").value,fSeason:$("fSeason").value,fTile:$("fTile").value,fFlat:$("fFlat").value,fZone:$("fZone").value}))}catch(e){}
  kpis(R);scatter(R);grainLine(R);biasBars("cHsElev",R,"hs_err","cm",1);biasBars("cHardElev",R,"hard_bias","Stufen",2);detect(R);confusion(R);
  grainConf(R);expTable();table("tTile",R,r=>String(r.tile),"Subregion",k=>tileName(+k));table("tMonth",R,r=>r.month||"–","Monat")}

@@ -90,7 +90,7 @@ jobs:
           cells = [{**s, "tile": int(t)} for s in seasons for t in (c.get("tiles") or [2, 3, 4, 5, 6, 7, 8])]
           known = json.load(open("hindcast/experiments/experiments.json"))
           exps = [e for e in (c.get("experiments") or ["baseline"]) if e in known] or ["baseline"]
-          mcells = [{**x, "experiment": e} for e in exps for x in cells]
+          mcells = [{**x, "experiment": e, "own_forcing": bool(known[e].get("own_forcing"))} for e in exps for x in cells]
           print(f"run={'true' if c.get('run', True) and cells else 'false'}")
           print(f"seasons={json.dumps(seasons)}")
           print(f"cells={json.dumps(cells)}")
@@ -259,6 +259,7 @@ jobs:
       - name: Experiment ${{ matrix.experiment }} anwenden
         run: python hindcast/experiments/apply.py model ${{ matrix.experiment }} --also "${{ needs.setup.outputs.also }}"
       - name: Wetterdaten aus Cache (vom forcing-Job)
+        if: ${{ !matrix.own_forcing }}
         uses: actions/cache/restore@v4
         with:
           path: model/data/variant_a_cache/work/meteo
