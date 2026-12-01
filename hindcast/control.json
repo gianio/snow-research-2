@@ -3,14 +3,12 @@
   "run": true,
   "experiments": [
     "baseline",
-    "ilwr_cloud",
-    "ilwr_damped",
-    "hn_pahaut",
     "soil_flux_off",
-    "forcing_d2",
-    "forcing_era5"
+    "ilwr_cloud",
+    "ilwr_damped"
   ],
   "seasons": [
+    2024,
     2025
   ],
   "season_range": [
@@ -32,5 +30,5 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Versuchsrunde nur Winter 2025/26: Langwelle (voll/gedämpft), Neuschnee-Dichte Pahaut, ohne Bodenwärme, Antrieb ICON-D2 bzw. ERA5 statt ICON-CH1"
+  "note": "Runde 3: Bodenwärme im Hindcast korrigiert (Wert 1.12. statt 1.9.), Grenzprofile nur einmal, Schichtmerkmale Alter/dd/sp; Trainings- und Testwinter für ML"
 }

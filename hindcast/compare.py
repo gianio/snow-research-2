@@ -384,12 +384,14 @@ def main(a):
         for line in open(f, encoding="utf-8"):
             p = json.loads(line)
             profs[p["id"]] = p
-    rows = []
+    rows, seen = [], set()
     for f in sorted({x for pat in a.model for x in glob.glob(pat)}):
         for line in open(f, encoding="utf-8"):
             m = json.loads(line)
             p = profs.get(m["profile_id"])
-            if p:
+            key = (m.get("experiment") or "baseline", m["profile_id"])
+            if p and key not in seen:            # ältere Läufe: Profil an Subregionsgrenze doppelt
+                seen.add(key)
                 rows.append(compare_one(sp, p, m))
     out = Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)

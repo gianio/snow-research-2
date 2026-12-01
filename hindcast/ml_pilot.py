@@ -81,6 +81,7 @@ def build(profiles, model_rows):
     """Beispiele (Schichten) und Profil-Beispiele (Oberfläche)."""
     X, y, meta = [], [], []
     S, sy, smeta = [], [], []
+    T, ty, tmeta = [], [], []              # oberste 50 cm, feste Tiefe ab Oberfläche
     for m in model_rows:
         p = profiles.get(m["profile_id"])
         if not p or not p.get("layers") or not m["model"]["layers"]:
@@ -109,6 +110,16 @@ def build(profiles, model_rows):
             meta.append({"season": season, "profile": p["id"], "month": p["t"][5:7],
                          "band": int((p.get("elev") or 0) // 500 * 500), "dbin": min(5, int(d // 20)),
                          "snowpack": GROUP.get(q["form"])})
+        for d in range(1, C.TOP_CM, 2):
+            o, q = C.at_depth(ol, ohs, d), C.at_depth(ml, mhs, d)
+            if not o or not q or GROUP.get(o["form"]) is None:
+                continue
+            k = idx[id(q)]
+            T.append(features(q, ml[k - 1] if k > 0 else None, ml[k + 1] if k + 1 < len(ml) else None,
+                              d, mhs, p, m))
+            ty.append(GROUP[o["form"]])
+            tmeta.append({"season": season, "month": p["t"][5:7], "band": int((p.get("elev") or 0) // 500 * 500),
+                          "dbin": min(4, d // 10), "snowpack": GROUP.get(q["form"])})
         # Oberfläche: oberste Modellschicht + Zusammenfassung der obersten 10 cm
         if p.get("surface"):
             top = ml[-1]
@@ -125,7 +136,7 @@ def build(profiles, model_rows):
                            for L in mp]
             smeta.append({"season": season, "month": p["t"][5:7], "band": int((p.get("elev") or 0) // 500 * 500),
                           "snowpack": SP.observed(prof)[0]})
-    return X, y, meta, S, sy, smeta
+    return X, y, meta, S, sy, smeta, T, ty, tmeta
 
 
 def _depths(hs, dz=C.DTW_DZ):
@@ -232,18 +243,26 @@ def main(a):
         for line in open(f, encoding="utf-8"):
             p = json.loads(line)
             profiles[p["id"]] = p
-    rows = []
+    rows, seen = [], set()
     for f in sorted({x for pat in a.model_out for x in glob.glob(pat)}):
         for line in open(f, encoding="utf-8"):
-            rows.append(json.loads(line))
-    X, y, meta, S, sy, smeta = build(profiles, rows)
+            m = json.loads(line)
+            if m["profile_id"] not in seen:          # Profil an Subregionsgrenze nur einmal
+                seen.add(m["profile_id"])
+                rows.append(m)
+    X, y, meta, S, sy, smeta, T, ty, tmeta = build(profiles, rows)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     L = ["# ML-Pilot: Kornform und Oberfläche aus SNOWPACK-Schichten", "",
          f"{len(profiles)} Profile, {len(rows)} Modellprofile, {len(X)} Schicht-Beispiele, {len(S)} Oberflächen-Beispiele.",
          f"Seasons: " + ", ".join(f"{k} {v}" for k, v in sorted(Counter(m['season'] for m in meta).items())), ""]
-    run_task(f"Kornform pro Schicht (Training {a.train}, Test {a.test})", X, y, meta, a.train, a.test, CLASSES,
+    L += ["_Hinweis: Die Schicht-Ausrichtung ordnet nach Kornform zu und begünstigt damit SNOWPACK allein "
+          "gegenüber der Klimatologie. Fair ist der Vergleich in fester Tiefe (oberste 50 cm)._", ""]
+    run_task(f"Kornform pro Schicht, Schicht-Ausrichtung (Training {a.train}, Test {a.test})", X, y, meta, a.train, a.test, CLASSES,
              lambda mt: (mt["month"], mt["band"], mt["dbin"]), L, out, "layer")
+    run_task(f"Kornform oberste 50 cm, feste Tiefe ab Oberfläche (fairer Vergleich mit der Klimatologie; "
+             f"Training {a.train}, Test {a.test})", T, ty, tmeta, a.train, a.test, CLASSES,
+             lambda mt: (mt["month"], mt["band"], mt["dbin"]), L, out, "top50")
     run_task(f"Oberflächenklasse pro Profil (Training {a.train}, Test {a.test})", S, sy, smeta, a.train, a.test,
              ["powder", "crust", "wet", "hard", "faceted", "thin", "none"],
              lambda mt: (mt["month"], mt["band"]), L, out, "surface")

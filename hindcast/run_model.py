@@ -123,13 +123,16 @@ def main(a):
     s1 = datetime.strptime(a.end, "%Y-%m-%d") if a.end else datetime(a.season + 1, 7, 1)
     t0 = time.time()
     grid = subregions.load_national_grid()
-    wps = matrix.weather_points(grid)
-    if a.tile:
-        wps = [w for w in wps if w["tile"] == a.tile]
-    runs = matrix.matrix_runs(wps)
+    wps_all = matrix.weather_points(grid)
+    runs_all = matrix.matrix_runs(wps_all)
     by_wp = {}
-    for r in runs:
+    for r in runs_all:
         by_wp.setdefault(r["wp"], []).append(r)
+    # Zuordnung gegen ALLE Wetterpunkte (wie live), danach nur die dieser Subregion behalten:
+    # ein Profil an einer Subregionsgrenze landet so genau in einer Subregion
+    wps = [w for w in wps_all if not a.tile or w["tile"] == a.tile]
+    tile_wp = {w["id"] for w in wps}
+    runs = [r for r in runs_all if r["wp"] in tile_wp]
 
     # Profile -> Hänge
     targets, n_prof, n_unmatched = {}, 0, 0
@@ -143,11 +146,14 @@ def main(a):
         n_prof += 1
         o = Obs(rid=p["id"], uid="slf", kind="profile", lat=p["lat"], lon=p["lon"], t=t,
                 elev=p.get("elev"), aspect=p.get("aspect"), slope=p.get("slope"))
-        m = match(o, wps, by_wp)
+        m = match(o, wps_all, by_wp)
         if m is None:
             n_unmatched += 1
             continue
         w, run = m
+        if w["id"] not in tile_wp:            # gehört zu einer anderen Subregion
+            n_prof -= 1
+            continue
         targets.setdefault(run["id"], []).append((p["id"], t))
     sel = [r for r in runs if r["id"] in targets]
     if a.max_runs:
@@ -178,6 +184,9 @@ def main(a):
     print(f"Antrieb {len(used)}/{len(wps_sel)} Wetterpunkte in {t_forcing:.0f}s: "
           + ", ".join(f"{k}:{v}" for k, v in sorted(_count(used.values()).items())), flush=True)
 
+    gh_day = datetime(a.season, *map(int, a.ground_heat_day.split("-")))
+    print(f"Bodenwärme (GEO_HEAT) für den ganzen Lauf: {snowpack_runner.ground_heat(gh_day)} W/m2 "
+          f"(Stand {gh_day:%d.%m.%Y})", flush=True)
     base = config.WORK_DIR / "hindcast"
     sno_dir, ini_dir, runs_dir = base / "sno", base / "ini", base / "runs"
     for d in (sno_dir, ini_dir, runs_dir):
@@ -186,7 +195,10 @@ def main(a):
     jobs = []
     for r in sel:
         snowpack_runner.write_sno(r, sno_dir, s0.date().isoformat(), bare=True)
-        snowpack_runner.write_ini(r, ini_dir, sno_dir, meteo_dir, runs_dir, 0.0, a.step_h, day=s0)
+        # Live schreibt jeder Zyklus GEO_HEAT neu (Herbst ~12 W/m2, Winter ~2-3). Ein Hindcast-Lauf
+        # über die ganze Saison hat nur EINEN Wert: der vom ground_heat_day (Default 1.12., ~3.3 W/m2),
+        # nicht der vom Saisonstart (12 W/m2 den ganzen Winter wäre viel zu viel).
+        snowpack_runner.write_ini(r, ini_dir, sno_dir, meteo_dir, runs_dir, 0.0, a.step_h, day=gh_day)
         want = sorted({t.isoformat() for _, t in targets[r["id"]]})
         jobs.append((model_dir, str(ini_dir / f"{r['id']}.ini"), s1.strftime("%Y-%m-%dT%H:%M"),
                      str(runs_dir / r["id"]), want))
@@ -259,5 +271,6 @@ if __name__ == "__main__":
     ap.add_argument("--out", required=True)
     ap.add_argument("--stats", help="Kontrollzahlen als JSON")
     ap.add_argument("--experiment", default="baseline", help="Name des Experiments (nur zur Kennzeichnung)")
+    ap.add_argument("--ground-heat-day", default="12-01", help="MM-DD: Datum, dessen GEO_HEAT für den ganzen Lauf gilt")
     ap.add_argument("--forcing-only", action="store_true", help="nur Antrieb holen (Cache füllen), kein SNOWPACK")
     main(ap.parse_args())
