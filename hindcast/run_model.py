@@ -119,7 +119,7 @@ def main(a):
     from variant_a import config, subregions, matrix, forcing, snowpack_runner
     from variant_a.community import Obs, match
 
-    s0 = datetime(a.season, 9, 1)
+    s0 = datetime.strptime(a.start, "%Y-%m-%d") if a.start else datetime(a.season, 9, 1)
     s1 = datetime.strptime(a.end, "%Y-%m-%d") if a.end else datetime(a.season + 1, 7, 1)
     t0 = time.time()
     grid = subregions.load_national_grid()
@@ -263,6 +263,7 @@ if __name__ == "__main__":
     ap.add_argument("--model-dir", required=True)
     ap.add_argument("--profiles", required=True)
     ap.add_argument("--season", type=int, required=True, help="Startjahr, 2025 = Winter 2025/26")
+    ap.add_argument("--start", help="Laufbeginn (YYYY-MM-DD), Default 1.9.; später, wenn das Wettermodell erst später im Archiv liegt")
     ap.add_argument("--end", help="Ende (YYYY-MM-DD), Default 1.7. des Folgejahres")
     ap.add_argument("--tile", type=int, help="nur diese Subregion (2-8)")
     ap.add_argument("--step-h", type=float, default=6.0, help="Stunden zwischen Modellprofilen")

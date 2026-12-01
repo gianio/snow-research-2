@@ -85,8 +85,20 @@ jobs:
               if need and not avail[s].get(need):
                   continue
               end = min(dt.date(s + 1, 7, 1), today - dt.timedelta(days=3))
+              # Laufbeginn: 1.9., oder der erste Tag, an dem min_forcing im Archiv liegt (Binärsuche bis 15.12.)
+              run_start = dt.date(s, 9, 1)
+              if need and not has_model(need, run_start.isoformat(), (run_start + dt.timedelta(days=1)).isoformat()):
+                  lo_d, hi_d = run_start, dt.date(s, 12, 15)
+                  while (hi_d - lo_d).days > 1:
+                      mid = lo_d + (hi_d - lo_d) / 2
+                      if has_model(need, mid.isoformat(), (mid + dt.timedelta(days=1)).isoformat()):
+                          hi_d = mid
+                      else:
+                          lo_d = mid
+                  run_start = hi_d + dt.timedelta(days=2)   # kleiner Puffer
+                  print(f"  {s}: {need} erst ab {hi_d}, Lauf beginnt {run_start}", file=sys.stderr)
               if end > dt.date(s, 9, 1):
-                  seasons.append({"season": s, "start": f"{s}-09-01", "end": end.isoformat()})
+                  seasons.append({"season": s, "start": f"{s}-09-01", "run_start": run_start.isoformat(), "end": end.isoformat()})
           cells = [{**s, "tile": int(t)} for s in seasons for t in (c.get("tiles") or [2, 3, 4, 5, 6, 7, 8])]
           known = json.load(open("hindcast/experiments/experiments.json"))
           exps = [e for e in (c.get("experiments") or ["baseline"]) if e in known] or ["baseline"]
@@ -196,7 +208,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: model/data/variant_a_cache/work/meteo
-          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-v2
+          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-${{ matrix.run_start }}-v3
       - name: Profile ${{ matrix.season }} holen
         if: steps.fc.outputs.cache-hit != 'true'
         id: prof
@@ -230,14 +242,14 @@ jobs:
         run: |
           mkdir -p stats
           python -u hindcast/run_model.py --model-dir model --profiles data/profiles_${{ matrix.season }}.jsonl \
-            --season ${{ matrix.season }} --end ${{ matrix.end }} --tile ${{ matrix.tile }} --forcing-only \
+            --season ${{ matrix.season }} --start ${{ matrix.run_start }} --end ${{ matrix.end }} --tile ${{ matrix.tile }} --forcing-only \
             --out /dev/null --stats stats/forcing_${{ matrix.season }}_t${{ matrix.tile }}.json
       - name: Wetterdaten sichern
         if: steps.fc.outputs.cache-hit != 'true' && hashFiles('model/data/variant_a_cache/work/meteo/*.json') != ''
         uses: actions/cache/save@v4
         with:
           path: model/data/variant_a_cache/work/meteo
-          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-v2
+          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-${{ matrix.run_start }}-v3
 
   model:
     needs: [setup, profiles, forcing]
@@ -263,7 +275,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: model/data/variant_a_cache/work/meteo
-          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-v2
+          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-${{ matrix.run_start }}-v3
       - name: Profile ${{ matrix.season }} holen
         id: prof
         uses: actions/cache/restore@v4
@@ -333,7 +345,7 @@ jobs:
           T=${{ matrix.experiment }}_${{ matrix.season }}_t${{ matrix.tile }}
           M=""; [ -n "${{ needs.setup.outputs.max_runs }}" ] && M="--max-runs ${{ needs.setup.outputs.max_runs }}"
           python -u hindcast/run_model.py --model-dir model --profiles data/profiles_${{ matrix.season }}.jsonl \
-            --season ${{ matrix.season }} --end ${{ matrix.end }} --tile ${{ matrix.tile }} \
+            --season ${{ matrix.season }} --start ${{ matrix.run_start }} --end ${{ matrix.end }} --tile ${{ matrix.tile }} \
             --step-h ${{ needs.setup.outputs.step_h }} --experiment ${{ matrix.experiment }} \
             --out out/model_$T.jsonl --stats stats/model_$T.json $M \
             2>&1 | tee out/log_$T.txt
