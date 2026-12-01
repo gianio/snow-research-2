@@ -253,19 +253,29 @@ def report(rows, out: Path, title):
         L.append("")
 
     exps = sorted({r["experiment"] for r in rows})
+    by_exp = defaultdict(set)
+    for r in rows:
+        by_exp[r["experiment"]].add(r["profile_id"])
+    common = set.intersection(*by_exp.values()) if by_exp else set()
+    rows_all = rows
+    rows = [r for r in rows_all if r["profile_id"] in common]
+    L += [f"Fairer Vergleich: {len(common)} Profile, die in allen {len(exps)} Experimenten gerechnet wurden "
+          f"(je Experiment insgesamt: " + ", ".join(f"{e} {len(by_exp[e])}" for e in exps) + ").", ""]
+    block("Experiment (nur gemeinsame Profile)", lambda r: r["experiment"])
+    block("Experiment und Winter (nur gemeinsame Profile)", lambda r: f"{r['experiment']} · {r['season']}")
+    rows = rows_all
+    L += ["Alle Profile je Experiment (Anzahl unterschiedlich, weil unterschiedlich viele SNOWPACK-Läufe gelingen):", ""]
     block("Experiment", lambda r: r["experiment"])
-    block("Experiment und Winter", lambda r: f"{r['experiment']} · {r['season']}")
     for e in exps:
         for field, what in (("gpairs", "ganzes Profil, relative Höhe"), ("tpairs", "oberste 30 cm")):
-            c = confusion([r for r in rows if r["experiment"] == e], field)
-            L += [f"## Kornformen {e}: {what} (Zeilen beobachtet, Spalten Modell, % je Zeile)", "",
+            c = confusion([r for r in rows if r["experiment"] == e and r["profile_id"] in common], field)
+            L += [f"## Kornformen {e}: {what} (Zeilen beobachtet, Spalten Modell, % je Zeile; gemeinsame Profile)", "",
                   "| beob. \\ Modell | " + " | ".join(FORMS) + " | n |", "|---" * (len(FORMS) + 2) + "|"]
             for o in FORMS:
                 n = sum(c[o].values())
                 if n:
                     L.append(f"| {o} | " + " | ".join(f"{100 * c[o][m] / n:.0f}" for m in FORMS) + f" | {n} |")
             L.append("")
-    rows_all = rows
     rows = [r for r in rows_all if r["experiment"] == ("baseline" if "baseline" in exps else exps[0])]
     L += [f"_Die folgenden Abschnitte: Experiment {rows[0]['experiment'] if rows else '–'}._", ""]
     block("Winter", lambda r: r["season"])

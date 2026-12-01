@@ -18,7 +18,7 @@ from pathlib import Path
 NUM = {"elev", "aspect", "slope", "tile", "obs_hs", "mod_hs", "hs_err", "grain_sim", "hard_bias", "hard_mae",
        "e_bias_mm", "rho_layer_bias", "rho_mean_bias", "top_grain_sim", "grain_sim_base", "top_grain_sim_base",
        "top_hard_bias"}
-KEEP = ["experiment", "top_grain_sim", "grain_sim_base", "top_grain_sim_base", "top_hard_bias", "gpairs", "tpairs",
+KEEP = ["profile_id", "experiment", "top_grain_sim", "grain_sim_base", "top_grain_sim_base", "top_hard_bias", "gpairs", "tpairs",
         "season", "month", "elev", "aspect", "slope", "kind", "tile", "forcing", "obs_hs", "mod_hs", "hs_err",
         "grain_sim", "hard_bias", "hard_mae", "e_bias_mm", "rho_layer_bias", "rho_mean_bias", "pwl", "crust",
         "obs_surface", "mod_surface", "t"]
@@ -131,7 +131,7 @@ footer{margin-top:28px;color:var(--text-secondary);font-size:12px}
  <div class="card"><h2>Schwachschichten und Krusten</h2><p class="note">Anteile der Profile</p><div id="cDetect"></div><div class="legend" id="lDetect"></div></div>
  <div class="card"><h2>Oberflächenklasse</h2><p class="note">Zeilen beobachtet, Spalten Modell; Zahl = Profile</p><div id="cConf"></div></div>
 </div>
-<section class="card"><h2>Experimente im Vergleich</h2><p class="note">Gleiche Profile, gleiche Filter (Winter, Subregion, Profiltyp); Klimatologie = häufigste beobachtete Kornform je Monat, Höhe und Schichthöhe</p><div class="scroll"><table id="tExp"></table></div></section>
+<section class="card"><h2>Experimente im Vergleich</h2><p class="note">Gleiche Profile, gleiche Filter (Winter, Subregion, Profiltyp); Klimatologie = häufigste beobachtete Kornform je Monat, Höhe und Schichthöhe</p><p class="note" id="expNote"></p><div class="scroll"><table id="tExp"></table></div></section>
 <section class="card"><h2>Kornformen: beobachtet gegen Modell</h2><p class="note">Anteil je beobachteter Kornform (Zeile), welche Kornform das Modell dort hat (Spalte)</p>
  <div class="filters" style="margin:6px 0"><label>Bereich<select id="fZone"><option value="tpairs">oberste 30 cm (absolut)</option><option value="gpairs">ganzes Profil (relative Höhe)</option></select></label></div>
  <div id="cGConf"></div></section>
@@ -281,7 +281,9 @@ function grainConf(R){
    r.addEventListener("mousemove",e=>showTip(e,`beobachtet <b>${o}</b> → Modell <b>${q}</b><br>${fmt(100*pc,0)} % (${n} Stützstellen)`));r.addEventListener("mouseleave",hideTip);
    if(pc>=0.05)el("text",{x:m.l+cw*j+cw/2,y:m.t+ch*i+ch/2+4,"text-anchor":"middle",style:`fill:${pc*1.6>0.55?"#fff":"var(--text-primary)"}`},s).textContent=fmt(100*pc,0)})})}
 function expTable(){
- const A=rowsAllExp();const det=(rs,k)=>{const h=rs.filter(r=>r[k]==="hit").length,m=rs.filter(r=>r[k]==="miss").length,f=rs.filter(r=>r[k]==="false_alarm").length,c=rs.filter(r=>r[k]==="correct_neg").length;return[h+m?100*h/(h+m):null,f+c?100*f/(f+c):null]};
+ const A0=rowsAllExp();const ids={};for(const r of A0){(ids[r.experiment||"baseline"]=ids[r.experiment||"baseline"]||new Set()).add(r.profile_id)}
+ const sets=Object.values(ids);const common=new Set(sets.length?[...sets[0]].filter(x=>sets.every(s=>s.has(x))):[]);
+ const A=A0.filter(r=>common.has(r.profile_id));$("expNote").textContent=`nur Profile, die in allen Experimenten gerechnet wurden: ${common.size}`;const det=(rs,k)=>{const h=rs.filter(r=>r[k]==="hit").length,m=rs.filter(r=>r[k]==="miss").length,f=rs.filter(r=>r[k]==="false_alarm").length,c=rs.filter(r=>r[k]==="correct_neg").length;return[h+m?100*h/(h+m):null,f+c?100*f/(f+c):null]};
  $("tExp").innerHTML=`<tr><th>Experiment</th><th>n</th><th>HS-MAE cm</th><th>Kornform</th><th>Klimatol.</th><th>Kornform 30 cm</th><th>Klimatol. 30 cm</th><th>Härte-Bias</th><th>Härte-Bias 30 cm</th><th>ρ Schicht-Bias</th><th>Schwachschicht erkannt / Fehlalarm %</th><th>Kruste erkannt / Fehlalarm %</th><th>Oberfläche %</th></tr>`+
  exps.map(e=>{const rs=A.filter(r=>(r.experiment||"baseline")===e);const sf=rs.filter(r=>r.obs_surface&&r.mod_surface);const pw=det(rs,"pwl"),cr=det(rs,"crust");
   return`<tr><td>${e}</td><td>${rs.length}</td><td>${fmt(mean(rs.map(r=>r.hs_err==null?null:Math.abs(r.hs_err))))}</td><td>${fmt(mean(rs.map(r=>r.grain_sim)),3)}</td><td>${fmt(mean(rs.map(r=>r.grain_sim_base)),3)}</td><td>${fmt(mean(rs.map(r=>r.top_grain_sim)),3)}</td><td>${fmt(mean(rs.map(r=>r.top_grain_sim_base)),3)}</td><td>${fmt(mean(rs.map(r=>r.hard_bias)),2)}</td><td>${fmt(mean(rs.map(r=>r.top_hard_bias)),2)}</td><td>${fmt(mean(rs.map(r=>r.rho_layer_bias)),0)}</td><td>${fmt(pw[0],0)} / ${fmt(pw[1],0)}</td><td>${fmt(cr[0],0)} / ${fmt(cr[1],0)}</td><td>${sf.length?fmt(100*sf.filter(r=>r.obs_surface===r.mod_surface).length/sf.length,0):"–"}</td></tr>`}).join("")}
