@@ -7,7 +7,7 @@ sonst bricht es ab (das Modell hat sich geändert -> Baustein anpassen, nicht ra
 Der Baustein "fetch_cloud_cover" wird immer angewendet: er holt nur eine Variable mehr,
 damit alle Experimente dieselben zwischengespeicherten Wetterdaten nutzen können.
 
-  python hindcast/experiments/apply.py model ilwr_cloud
+  python hindcast/experiments/apply.py model ilwr_cloud [--also no_era5]
 """
 import importlib.util
 import json
@@ -25,11 +25,11 @@ def load(name):
     return m
 
 
-def apply(model_dir, experiment):
+def apply(model_dir, experiment, extra=()):
     exps = json.load(open(HERE / "experiments.json"))
     if experiment not in exps:
         sys.exit(f"unbekanntes Experiment {experiment!r}; bekannt: {', '.join(exps)}")
-    parts = ALWAYS + [p for p in exps[experiment]["parts"] if p not in ALWAYS]
+    parts = ALWAYS + list(extra) + [p for p in exps[experiment]["parts"] if p not in ALWAYS and p not in extra]
     for p in parts:
         for rel, old, new in load(p).EDITS:
             f = Path(model_dir) / rel
@@ -43,4 +43,6 @@ def apply(model_dir, experiment):
 
 
 if __name__ == "__main__":
-    apply(sys.argv[1], sys.argv[2])
+    # weitere Bausteine für alle Experimente: python apply.py model baseline --also no_era5
+    extra = sys.argv[sys.argv.index("--also") + 1].split(",") if "--also" in sys.argv else []
+    apply(sys.argv[1], sys.argv[2], [e for e in extra if e])

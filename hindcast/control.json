@@ -3,14 +3,14 @@
   "run": true,
   "experiments": [
     "baseline",
-    "ilwr_cloud",
-    "wind_high",
-    "ilwr_wind"
+    "ilwr_cloud"
   ],
-  "seasons": [
-    2024,
+  "seasons": "auto",
+  "season_range": [
+    2016,
     2025
   ],
+  "min_forcing": "icon_d2",
   "tiles": [
     2,
     3,
@@ -25,5 +25,5 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Experimente gegen baseline: Bewölkung -> Langwelle, Höhenwind, beides (Bausteine in hindcast/experiments/)"
+  "note": "Alle Winter, für die Open-Meteo ICON-D2 liefert (automatisch geprüft); kein ERA5-Rückfall"
 }

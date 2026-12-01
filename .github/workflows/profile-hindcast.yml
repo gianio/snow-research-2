@@ -9,7 +9,8 @@ name: Validierung gegen SLF-Profile
 #
 # Profile und PDFs bleiben im Actions-Cache. Artefakte: Modellprofile, Kennzahlen,
 # Dashboard; die Profildaten-Datei nur verschlüsselt (Secret PROFILE_DATA_KEY).
-# Unterstützte Winter: 2023 bis 2026 (Startjahr).
+# Winter: Liste oder "auto" (alle im season_range, für die min_forcing im Archiv liegt).
+# Profile im Bericht: Winter 2016 bis 2026 (Startjahr).
 
 on:
   push:
@@ -41,18 +42,47 @@ jobs:
       max_profiles: ${{ steps.c.outputs.max_profiles }}
       max_runs: ${{ steps.c.outputs.max_runs }}
       data_file: ${{ steps.c.outputs.data_file }}
+      also: ${{ steps.c.outputs.also }}
     steps:
       - uses: actions/checkout@v4
       - id: c
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, datetime as dt
+          import sys, urllib.request, urllib.parse
           c = json.load(open("hindcast/control.json"))
           today = dt.date.today()
-          seasons = []
-          for s in c.get("seasons") or []:
+          need = c.get("min_forcing")
+
+          def has_model(model, d0, d1):
+              """Liefert die Historical-Forecast-API dieses Modell für Davos in [d0, d1]?"""
+              q = urllib.parse.urlencode({"latitude": 46.80, "longitude": 9.83, "hourly": "temperature_2m",
+                                          "models": model, "start_date": d0, "end_date": d1, "timezone": "UTC"})
+              try:
+                  with urllib.request.urlopen("https://historical-forecast-api.open-meteo.com/v1/forecast?" + q, timeout=60) as r:
+                      v = json.load(r).get("hourly", {}).get("temperature_2m") or []
+                  return len(v) > 0 and sum(x is not None for x in v) >= 0.9 * len(v)
+              except Exception as e:
+                  print(f"  {model} {d0}: {type(e).__name__}", file=sys.stderr)
+                  return False
+
+          cand = c.get("seasons")
+          if cand == "auto":
+              lo, hi = (c.get("season_range") or [2016, today.year - 1])
+              cand = list(range(int(lo), int(hi) + 1))
+          avail = {}
+          for s in cand:
               s = int(s)
-              if not 2023 <= s <= 2026:
+              avail[s] = {m: has_model(m, f"{s}-12-15", f"{s}-12-16") and has_model(m, f"{s + 1}-02-15", f"{s + 1}-02-16")
+                          for m in ("icon_d2", "meteoswiss_icon_ch2", "meteoswiss_icon_ch1")}
+          print("Verfügbarkeit (Dez/Feb, Davos):", json.dumps(avail), file=sys.stderr)
+          open("availability.json", "w").write(json.dumps(avail, indent=1))
+          seasons = []
+          for s in cand:
+              s = int(s)
+              if not 2000 <= s <= 2026:
+                  continue
+              if need and not avail[s].get(need):
                   continue
               end = min(dt.date(s + 1, 7, 1), today - dt.timedelta(days=3))
               if end > dt.date(s, 9, 1):
@@ -70,9 +100,11 @@ jobs:
           print(f"max_profiles={c.get('max_profiles') or ''}")
           print(f"max_runs={c.get('max_runs') or ''}")
           print(f"data_file={'true' if c.get('profile_data_file', True) else 'false'}")
+          print(f"also={'no_era5' if need else ''}")
           PY
           cat "$GITHUB_OUTPUT"
-          { echo "### Kontrollfile"; echo '```json'; cat hindcast/control.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### Kontrollfile"; echo '```json'; cat hindcast/control.json; echo '```';
+            echo "### Wettermodelle im Archiv (Dez/Feb, Davos)"; echo '```json'; cat availability.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   profiles:
     needs: setup
@@ -158,13 +190,13 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - name: Baustein fetch_cloud_cover (wie in allen Experimenten)
-        run: python hindcast/experiments/apply.py model baseline
+        run: python hindcast/experiments/apply.py model baseline --also "${{ needs.setup.outputs.also }}"
       - name: Wetterdaten aus Cache
         id: fc
         uses: actions/cache/restore@v4
         with:
           path: model/data/variant_a_cache/work/meteo
-          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-v1
+          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-v1
       - name: Profile ${{ matrix.season }} holen
         if: steps.fc.outputs.cache-hit != 'true'
         id: prof
@@ -205,7 +237,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: model/data/variant_a_cache/work/meteo
-          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-v1
+          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-v1
 
   model:
     needs: [setup, profiles, forcing]
@@ -225,12 +257,12 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - name: Experiment ${{ matrix.experiment }} anwenden
-        run: python hindcast/experiments/apply.py model ${{ matrix.experiment }}
+        run: python hindcast/experiments/apply.py model ${{ matrix.experiment }} --also "${{ needs.setup.outputs.also }}"
       - name: Wetterdaten aus Cache (vom forcing-Job)
         uses: actions/cache/restore@v4
         with:
           path: model/data/variant_a_cache/work/meteo
-          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-v1
+          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-v1
       - name: Profile ${{ matrix.season }} holen
         id: prof
         uses: actions/cache/restore@v4
@@ -325,6 +357,20 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install numpy && mkdir -p data
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2016.jsonl, key: "hindcast-profiles-2016-${{ github.run_id }}"}
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2017.jsonl, key: "hindcast-profiles-2017-${{ github.run_id }}"}
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2018.jsonl, key: "hindcast-profiles-2018-${{ github.run_id }}"}
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2019.jsonl, key: "hindcast-profiles-2019-${{ github.run_id }}"}
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2020.jsonl, key: "hindcast-profiles-2020-${{ github.run_id }}"}
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2021.jsonl, key: "hindcast-profiles-2021-${{ github.run_id }}"}
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2022.jsonl, key: "hindcast-profiles-2022-${{ github.run_id }}"}
       - uses: actions/cache/restore@v4
         with: {path: data/profiles_2023.jsonl, key: "hindcast-profiles-2023-${{ github.run_id }}"}
       - uses: actions/cache/restore@v4

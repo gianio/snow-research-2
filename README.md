@@ -91,6 +91,12 @@ denselben, einmal geholten Wetterdaten (Job `forcing`, Cache) und werden im Dash
 
 Was sich bewährt, wird als normaler Commit ins Modell-Repo übernommen.
 
+**Welche Winter:** `"seasons": "auto"` prüft für jeden Winter im `season_range`, ob das Open-Meteo-Archiv
+das Wettermodell aus `min_forcing` (z. B. `icon_d2`) im Dezember und Februar liefert, und rechnet nur
+diese. Mit `min_forcing` ist der ERA5-Rückfall abgeschaltet (Baustein `no_era5`): Wetterpunkte ohne
+ICON-Daten fallen weg, statt mit 25-km-Daten gerechnet zu werden. Die Prüfung steht in der
+Job-Zusammenfassung des Setup-Jobs.
+
 **Profildaten-Datei**: Mit dem Repo-Secret `PROFILE_DATA_KEY` (beliebiges langes Passwort) legt jeder
 Profil-Job das Artefakt `schneeprofile-<winter>-verschluesselt` ab (JSONL + Schicht-CSV). Entschlüsseln:
 ```bash
