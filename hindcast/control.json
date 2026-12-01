@@ -5,7 +5,10 @@
     "ilwr_damped"
   ],
   "seasons": [
-    2023
+    2022,
+    2023,
+    2024,
+    2025
   ],
   "season_range": [
     2016,
@@ -13,12 +16,17 @@
   ],
   "min_forcing": "icon_d2",
   "tiles": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
     8
   ],
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
   "step_h": 6,
   "max_profiles": null,
   "max_runs": null,
-  "profile_data_file": true,
-  "note": "Diagnose 2023/24"
+  "profile_data_file": true
 }

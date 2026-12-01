@@ -208,7 +208,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: model/data/variant_a_cache/work/meteo
-          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-${{ matrix.run_start }}-v3
+          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-${{ matrix.run_start }}-v4
       - name: Profile ${{ matrix.season }} holen
         if: steps.fc.outputs.cache-hit != 'true'
         id: prof
@@ -249,7 +249,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: model/data/variant_a_cache/work/meteo
-          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-${{ matrix.run_start }}-v3
+          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-${{ matrix.run_start }}-v4
 
   model:
     needs: [setup, profiles, forcing]
@@ -275,7 +275,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: model/data/variant_a_cache/work/meteo
-          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-${{ matrix.run_start }}-v3
+          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-${{ matrix.run_start }}-v4
       - name: Profile ${{ matrix.season }} holen
         id: prof
         uses: actions/cache/restore@v4

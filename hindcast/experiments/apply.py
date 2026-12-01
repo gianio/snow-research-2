@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ALWAYS = ["fetch_cloud_cover"]
+ALWAYS = ["fetch_cloud_cover", "gap_fill"]
 
 
 def load(name):
