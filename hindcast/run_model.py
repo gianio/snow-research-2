@@ -31,7 +31,7 @@ PRO_CODES = {"0501": "heights", "0502": "density", "0503": "temp", "0505": "age"
              "0508": "dd", "0509": "sp", "0512": "rg", "0513": "grain", "0534": "hardness"}
 
 
-def read_pro_at(path, times):
+def read_pro_at(path, times, diag=None):
     """{gewünschte Zeit: Schichten} -- nimmt pro gewünschter Zeit den nächstgelegenen Profilzeitpunkt.
     Liest die Datei einmal und behält nur die Zeitpunkte, die einem Wunsch am nächsten liegen."""
     if not times:
@@ -39,9 +39,14 @@ def read_pro_at(path, times):
     best = {t: (None, None) for t in times}          # t -> (abstand_s, record)
     cur, in_data = None, False
 
+    n_rec, n_0500, span, bad = [0], [0], [None, None], []
+
     def offer(rec):
         if not rec or "heights" not in rec:
             return
+        n_rec[0] += 1
+        span[0] = span[0] or rec["dt"]
+        span[1] = rec["dt"]
         for t in times:
             d = abs((rec["dt"] - t).total_seconds())
             if best[t][0] is None or d < best[t][0]:
@@ -55,6 +60,7 @@ def read_pro_at(path, times):
             parts = line.rstrip("\n").split(",")
             code = parts[0].strip()
             if code == "0500":
+                n_0500[0] += 1
                 offer(cur)
                 try:
                     cur = {"dt": datetime.strptime(parts[1].strip(), "%d.%m.%Y %H:%M:%S")}
@@ -64,9 +70,17 @@ def read_pro_at(path, times):
                 try:
                     n = int(parts[1])
                     cur[PRO_CODES[code]] = [float(x) for x in parts[2:2 + n]]
-                except (ValueError, IndexError):
-                    pass
+                except (ValueError, IndexError) as e:
+                    if len(bad) < 3:
+                        bad.append(f"{code} @ {cur.get('dt')}: {type(e).__name__} {str(e)[:80]}")
     offer(cur)
+    if diag is not None:
+        diag["n_rec"] = n_rec[0]
+        diag["first"], diag["last"] = (span[0].isoformat() if span[0] else None), (span[1].isoformat() if span[1] else None)
+        diag["n_0500"] = n_0500[0]
+        diag["miss"] = [(t.isoformat(), None if d is None else round(d / 3600, 1)) for t, (d, _) in best.items()
+                        if d is None or d > 18 * 3600][:5]
+        diag["bad_lines"] = bad[:3]
     out = {}
     for t, (d, rec) in best.items():
         if rec is None or d > 18 * 3600:              # nichts in der Nähe: keine Aussage
@@ -149,7 +163,10 @@ def _run(args):
         pros = list(Path(run_dir).glob("*.pro"))
         if pros:
             try:
-                res = read_pro_at(pros[0], [datetime.fromisoformat(t) for t in want])
+                diag = {}
+                res = read_pro_at(pros[0], [datetime.fromisoformat(t) for t in want], diag)
+                if diag.get("miss"):
+                    err = (err or "") + f" MISSING {json.dumps(diag)}"
             except Exception as e:
                 rc, err = -2, f"read failed: {type(e).__name__}: {e}"
             # Diagnose: wo endet die .pro? (früher Abbruch ohne Fehlercode)
@@ -270,7 +287,7 @@ def main(a):
                 fails.append((rid, err))
                 continue
             n_ok += 1
-            if err and err.startswith("EARLY_END"):
+            if err and ("EARLY_END" in err or "MISSING" in err):
                 early_end.append((rid, err))
             r = by_id[rid]
             for pid, t in targets[rid]:
@@ -294,7 +311,7 @@ def main(a):
         print("  FAIL", rid, (e or "").strip()[:200])
     early = [(rid, e) for rid, e in early_end]
     if early:
-        print(f"  EARLY_END: {len(early)} Läufe enden vor dem Saisonende; Beispiele:")
+        print(f"  DIAGNOSE: {len(early)} Läufe mit frühem Ende oder fehlenden Zeitpunkten; Beispiele:")
         for rid, e in early[:3]:
             print("   ", rid, e.replace("\n", " / ")[:1500])
     st.update({"forcing_ok": len(used), "forcing_sources": _count(used.values()), "runs": len(jobs),
