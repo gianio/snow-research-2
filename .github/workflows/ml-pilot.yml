@@ -26,7 +26,8 @@ jobs:
           import json
           c = json.load(open("hindcast/ml_control.json"))
           print(f"run={'true' if c.get('run', True) else 'false'}")
-          print(f"source_run={c['source_run']}")
+          runs = c.get("source_runs") or [c["source_run"]]
+          print(f"source_runs={' '.join(str(r) for r in runs)}")
           print(f"experiment={c.get('experiment', 'baseline')}")
           print(f"seasons={' '.join(str(s) for s in c['seasons'])}")
           print(f"train={c['train']}")
@@ -43,6 +44,26 @@ jobs:
       - if: steps.c.outputs.run == 'true'
         run: pip install numpy pandas scikit-learn lightgbm requests pdfminer.six
 
+      - name: PDF-Cache 2022
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2022')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2022-none", restore-keys: "sds-pdf-2022-"}
+      - name: Profile 2022 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2022')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2022-09-01 --end 2023-07-01 \
+            --cache data/sds --out data/profiles_2022.jsonl
+          rm -rf data/sds
+      - name: PDF-Cache 2023
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2023')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2023-none", restore-keys: "sds-pdf-2023-"}
+      - name: Profile 2023 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2023')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2023-09-01 --end 2024-07-01 \
+            --cache data/sds --out data/profiles_2023.jsonl
+          rm -rf data/sds
       - name: PDF-Cache 2024
         if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2024')
         uses: actions/cache/restore@v4
@@ -63,16 +84,17 @@ jobs:
           python -u hindcast/sds_profiles.py --model-dir model --start 2025-09-01 --end 2026-07-01 \
             --cache data/sds --out data/profiles_2025.jsonl
           rm -rf data/sds
-
-      - name: Modellprofile aus Lauf ${{ steps.c.outputs.source_run }}
+      - name: Modellprofile aus den Läufen ${{ steps.c.outputs.source_runs }}
         if: steps.c.outputs.run == 'true'
-        uses: actions/download-artifact@v4
-        with:
-          pattern: "model-${{ steps.c.outputs.experiment }}-*"
-          path: dl
-          merge-multiple: true
-          run-id: ${{ steps.c.outputs.source_run }}
-          github-token: ${{ github.token }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dl/out
+          for R in ${{ steps.c.outputs.source_runs }}; do
+            gh run download "$R" -R "${{ github.repository }}" -p "model-${{ steps.c.outputs.experiment }}-*" -D "dl/r$R"
+            find "dl/r$R" -name "model_*.jsonl" -exec cp {} dl/out/ \;
+          done
+          ls dl/out | wc -l
 
       - name: Random Forest und Gradient Boosting
         if: steps.c.outputs.run == 'true'

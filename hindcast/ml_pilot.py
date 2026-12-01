@@ -72,9 +72,17 @@ def features(L, below, above, depth, hs, p, m):
         "asp_sin": math.sin(math.radians(asp)) if asp is not None else 0.0,
         "asp_cos": math.cos(math.radians(asp)) if asp is not None else 0.0,
         "flat": int(not p.get("slope") or p["slope"] < 10),
+        "forcing_km": _forcing_km(m.get("forcing")),
         "month_sin": math.sin(2 * math.pi * mo / 12), "month_cos": math.cos(2 * math.pi * mo / 12),
     }
     return v
+
+
+def _forcing_km(label):
+    """Auflösung des Wettermodells, das den Hang antrieb (Label aus forcing.py)."""
+    s = (label or "").lower()
+    return 1.0 if "icon_ch1" in s else 2.1 if "icon_ch2" in s else 2.2 if "icon_d2" in s else \
+        25.0 if "archive" in s else None
 
 
 def build(profiles, model_rows):
@@ -166,24 +174,26 @@ def climatology(meta_tr, y_tr, meta_te, keyf):
     return [c[keyf(mt)].most_common(1)[0][0] if c.get(keyf(mt)) else overall for mt in meta_te]
 
 
-def run_task(title, X, y, meta, train, test, labels, keyf, L, outdir, tag):
+def run_task(title, X, y, meta, train, test, labels, keyf, L, outdir, tag, detail=True):
     import numpy as np
     import pandas as pd
     from sklearn.ensemble import RandomForestClassifier
     from sklearn.inspection import permutation_importance
     import lightgbm as lgb
 
-    tr = [i for i, mt in enumerate(meta) if mt["season"] == train]
+    tr = [i for i, mt in enumerate(meta) if mt["season"] in train]
     te = [i for i, mt in enumerate(meta) if mt["season"] == test]
-    L += [f"## {title}", "", f"Training {train}: {len(tr)} Beispiele, Test {test}: {len(te)} Beispiele", ""]
+    if detail:
+        L += [f"## {title}", "", f"Training {', '.join(train)}: {len(tr)} Beispiele, Test {test}: {len(te)} Beispiele", ""]
     if len(tr) < 50 or len(te) < 50:
-        L += ["Zu wenig Daten für diesen Vergleich.", ""]
-        return
+        if detail:
+            L += ["Zu wenig Daten für diesen Vergleich.", ""]
+        return None
     # alle Merkmale als Zahl (fehlende -> NaN); Spalten ohne jeden Wert fallen weg
     df = pd.DataFrame(X).apply(pd.to_numeric, errors="coerce").astype(float)
     empty = [c for c in df.columns if df[c].isna().all()]
     df = df.drop(columns=empty)
-    if empty:
+    if empty and detail:
         L += [f"_Ohne Werte, nicht verwendet: {', '.join(empty)}_", ""]
     Xtr, Xte = df.iloc[tr], df.iloc[te]
     ytr = [y[i] for i in tr]
@@ -201,6 +211,10 @@ def run_task(title, X, y, meta, train, test, labels, keyf, L, outdir, tag):
                             random_state=0, verbose=-1)
     gb.fit(Xtr, ytr)
     res.append(evaluate("Gradient Boosting (LightGBM)", yte, list(gb.predict(Xte)), labels))
+    for r in res:
+        r["n_train"] = len(tr)
+    if not detail:
+        return res
 
     L += ["| Verfahren | n | Treffer | balanc. Treffer | Makro-F1 | Kornform-Ähnl. |", "|---|---|---|---|---|---|"]
     for r in res:
@@ -232,6 +246,7 @@ def run_task(title, X, y, meta, train, test, labels, keyf, L, outdir, tag):
     L += [f"| {Xte.columns[k]} | {pi.importances_mean[k]:.3f} |" for k in order]
     L.append("")
     json.dump(res, open(outdir / f"metrics_{tag}.json", "w"), indent=1)
+    return res
 
 
 def main(a):
@@ -256,16 +271,35 @@ def main(a):
     L = ["# ML-Pilot: Kornform und Oberfläche aus SNOWPACK-Schichten", "",
          f"{len(profiles)} Profile, {len(rows)} Modellprofile, {len(X)} Schicht-Beispiele, {len(S)} Oberflächen-Beispiele.",
          f"Seasons: " + ", ".join(f"{k} {v}" for k, v in sorted(Counter(m['season'] for m in meta).items())), ""]
+    train = [t.strip() for t in a.train.split(",") if t.strip()]
     L += ["_Hinweis: Die Schicht-Ausrichtung ordnet nach Kornform zu und begünstigt damit SNOWPACK allein "
           "gegenüber der Klimatologie. Fair ist der Vergleich in fester Tiefe (oberste 50 cm)._", ""]
-    run_task(f"Kornform pro Schicht, Schicht-Ausrichtung (Training {a.train}, Test {a.test})", X, y, meta, a.train, a.test, CLASSES,
-             lambda mt: (mt["month"], mt["band"], mt["dbin"]), L, out, "layer")
-    run_task(f"Kornform oberste 50 cm, feste Tiefe ab Oberfläche (fairer Vergleich mit der Klimatologie; "
-             f"Training {a.train}, Test {a.test})", T, ty, tmeta, a.train, a.test, CLASSES,
-             lambda mt: (mt["month"], mt["band"], mt["dbin"]), L, out, "top50")
-    run_task(f"Oberflächenklasse pro Profil (Training {a.train}, Test {a.test})", S, sy, smeta, a.train, a.test,
-             ["powder", "crust", "wet", "hard", "faceted", "thin", "none"],
-             lambda mt: (mt["month"], mt["band"]), L, out, "surface")
+    tasks = [
+        ("layer", "Kornform pro Schicht, Schicht-Ausrichtung", X, y, meta, CLASSES,
+         lambda mt: (mt["month"], mt["band"], mt["dbin"])),
+        ("top50", "Kornform oberste 50 cm, feste Tiefe ab Oberfläche (fairer Vergleich mit der Klimatologie)",
+         T, ty, tmeta, CLASSES, lambda mt: (mt["month"], mt["band"], mt["dbin"])),
+        ("surface", "Oberflächenklasse pro Profil", S, sy, smeta,
+         ["powder", "crust", "wet", "hard", "faceted", "thin", "none"], lambda mt: (mt["month"], mt["band"])),
+    ]
+    # Lernkurve: mit den letzten 1, 2, ... Trainingswintern, Test immer derselbe Winter
+    if len(train) > 1:
+        L += ["## Lernkurve (Test immer " + a.test + ")", "",
+              "Trainiert mit den letzten k Wintern vor dem Test. Steigt die Leistung mit k, helfen mehr Daten.", "",
+              "| Aufgabe | Trainingswinter | Beispiele | SNOWPACK allein | Klimatologie | Random Forest | Gradient Boosting |",
+              "|---|---|---|---|---|---|---|"]
+        for tag, title, XX, yy, mm, labels, keyf in tasks:
+            for k in range(1, len(train) + 1):
+                tr_k = train[-k:]
+                res = run_task(title, XX, yy, mm, tr_k, a.test, labels, keyf, L, out, tag, detail=False)
+                if not res:
+                    continue
+                cell = lambda r: f"{r['accuracy']:.3f} / {r['balanced_accuracy']:.3f}"
+                L.append(f"| {tag} | {', '.join(tr_k)} | {res[0]['n_train']} | " + " | ".join(cell(r) for r in res) + " |")
+        L += ["", "_Zellen: Treffer / balancierte Treffer._", ""]
+    for tag, title, XX, yy, mm, labels, keyf in tasks:
+        run_task(f"{title} (Training {', '.join(train)}, Test {a.test})", XX, yy, mm, train, a.test, labels, keyf,
+                 L, out, tag)
     (out / "ml_report.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     print("\n".join(L))
 
@@ -275,7 +309,7 @@ if __name__ == "__main__":
     ap.add_argument("--model-dir", required=True)
     ap.add_argument("--profiles", nargs="+", required=True)
     ap.add_argument("--model-out", nargs="+", required=True)
-    ap.add_argument("--train", default="2024/25")
+    ap.add_argument("--train", default="2024/25", help="Trainingswinter, kommagetrennt, älteste zuerst")
     ap.add_argument("--test", default="2025/26")
     ap.add_argument("--out", default="ml")
     main(ap.parse_args())
