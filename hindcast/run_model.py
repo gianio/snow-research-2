@@ -95,6 +95,49 @@ def read_pro_at(path, times):
     return out
 
 
+def _smet_info(rid):
+    """Zeitraum und grösste Lücke der .smet eines Laufs (Diagnose)."""
+    from variant_a import config
+    f = config.WORK_DIR / "meteo" / f"{rid}.smet"
+    if not f.exists():
+        return f"smet fehlt ({f.name})"
+    ts, in_data, nod = [], False, 0
+    for line in open(f):
+        if not in_data:
+            in_data = line.strip() == "[DATA]"
+            continue
+        parts = line.split()
+        if not parts:
+            continue
+        try:
+            ts.append(datetime.fromisoformat(parts[0]))
+        except ValueError:
+            continue
+        nod += "-999" in parts[1:]
+    if not ts:
+        return "smet leer"
+    gaps = sorted(((b - a).total_seconds() / 3600, a) for a, b in zip(ts, ts[1:]))[-1:]
+    g = f", grösste Lücke {gaps[0][0]:.0f} h ab {gaps[0][1]:%Y-%m-%d %H:%M}" if gaps else ""
+    return f"smet {ts[0]:%Y-%m-%d} .. {ts[-1]:%Y-%m-%d %H:%M}, {len(ts)} Zeilen, {nod} mit -999{g}"
+
+
+_RERUN_DONE = []
+
+
+def _rerun_tail(ini, end):
+    """Einmal pro Prozess: SNOWPACK erneut starten und das Ende der Ausgabe behalten."""
+    if _RERUN_DONE:
+        return ""
+    _RERUN_DONE.append(1)
+    import subprocess
+    from variant_a import config
+    env = dict(os.environ)
+    env["LD_LIBRARY_PATH"] = config.SNOWPACK_LIBS + ":" + env.get("LD_LIBRARY_PATH", "")
+    p = subprocess.run([config.SNOWPACK_BIN, "-c", ini, "-e", end], capture_output=True, text=True,
+                       env=env, cwd=os.path.dirname(ini))
+    return f"rc={p.returncode} stderr: {(p.stderr or '')[-700:]} stdout: {(p.stdout or '')[-700:]}"
+
+
 def _run(args):
     """Ein SNOWPACK-Lauf + Auslesen; läuft im Worker-Prozess."""
     model_dir, ini, end, run_dir, want = args
@@ -109,6 +152,18 @@ def _run(args):
                 res = read_pro_at(pros[0], [datetime.fromisoformat(t) for t in want])
             except Exception as e:
                 rc, err = -2, f"read failed: {type(e).__name__}: {e}"
+            # Diagnose: wo endet die .pro? (früher Abbruch ohne Fehlercode)
+            last = None
+            with open(pros[0]) as f:
+                for line in f:
+                    if line.startswith("0500,"):
+                        last = line.split(",")[1].strip()
+            try:
+                last_dt = datetime.strptime(last, "%d.%m.%Y %H:%M:%S") if last else None
+            except ValueError:
+                last_dt = None
+            if last_dt and last_dt < datetime.fromisoformat(end[:10]) - timedelta(days=2):
+                err = f"EARLY_END {last_dt:%Y-%m-%d %H:%M} | " + _smet_info(Path(ini).stem) + " | " + _rerun_tail(ini, end)
     shutil.rmtree(run_dir, ignore_errors=True)
     return Path(ini).stem, rc, err, {k.isoformat(): v for k, v in res.items()}
 
@@ -204,7 +259,7 @@ def main(a):
                      str(runs_dir / r["id"]), want))
 
     ts = time.time()
-    n_ok, fails, n_written = 0, [], 0
+    n_ok, fails, n_written, early_end = 0, [], 0, []
     by_id = {r["id"]: r for r in sel}
     with open(a.out, "w", encoding="utf-8") as fo, \
             ProcessPoolExecutor(max_workers=a.workers or os.cpu_count() or 4) as ex:
@@ -215,6 +270,8 @@ def main(a):
                 fails.append((rid, err))
                 continue
             n_ok += 1
+            if err and err.startswith("EARLY_END"):
+                early_end.append((rid, err))
             r = by_id[rid]
             for pid, t in targets[rid]:
                 prof = res.get(t.isoformat())
@@ -235,8 +292,13 @@ def main(a):
           f"({a.workers or os.cpu_count()} Prozesse)")
     for rid, e in fails[:5]:
         print("  FAIL", rid, (e or "").strip()[:200])
+    early = [(rid, e) for rid, e in early_end]
+    if early:
+        print(f"  EARLY_END: {len(early)} Läufe enden vor dem Saisonende; Beispiele:")
+        for rid, e in early[:3]:
+            print("   ", rid, e.replace("\n", " / ")[:1500])
     st.update({"forcing_ok": len(used), "forcing_sources": _count(used.values()), "runs": len(jobs),
-               "runs_ok": n_ok, "runs_failed": len(fails), "fail_examples": [f"{r}: {(e or '')[:160]}" for r, e in fails[:5]],
+               "runs_ok": n_ok, "runs_failed": len(fails), "runs_early_end": len(early_end), "fail_examples": [f"{r}: {(e or '')[:160]}" for r, e in fails[:5]],
                "profiles_with_model": n_written, "days": days, "t_forcing_s": round(t_forcing),
                "t_snowpack_s": round(t_snow), "t_total_s": round(time.time() - t0),
                "ms_per_slope_day": round(t_snow / max(1, len(jobs)) / max(1, days) * 1000, 2),
