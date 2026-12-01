@@ -78,6 +78,19 @@ Dichte, Schneehöhe, Schwachschichten, Krusten, Oberflächenklasse.
 Workflow *Validierung gegen SLF-Profile*: Profile pro Winter parallel, dann Modell pro Winter × Subregion
 parallel (14 Jobs), dann Bericht + Dashboard (Artefakt `dashboard`).
 
+**Experimente** (`hindcast/experiments/`): Bausteine, die eine ausgecheckte Kopie des Modells gezielt ändern
+(`apply.py`, Liste in `experiments.json`). Im Kontrollfile unter `"experiments"` auswählen; alle laufen auf
+denselben, einmal geholten Wetterdaten (Job `forcing`, Cache) und werden im Dashboard nebeneinander gezeigt.
+
+| Experiment | Änderung |
+|---|---|
+| `baseline` | Modell unverändert |
+| `ilwr_cloud` | Langwellige Einstrahlung aus der Bewölkung des Wettermodells statt aus der Sonnenstrahlung geschätzt |
+| `wind_high` | über 2000 m Wind für SNOWPACK teilweise aus dem 700-hPa-Wind |
+| `ilwr_wind` | beides |
+
+Was sich bewährt, wird als normaler Commit ins Modell-Repo übernommen.
+
 **Profildaten-Datei**: Mit dem Repo-Secret `PROFILE_DATA_KEY` (beliebiges langes Passwort) legt jeder
 Profil-Job das Artefakt `schneeprofile-<winter>-verschluesselt` ab (JSONL + Schicht-CSV). Entschlüsseln:
 ```bash

@@ -3,7 +3,9 @@ name: Validierung gegen SLF-Profile
 # snow-mapper-v17 / Variant A gegen SLF-Beobachterprofile, Schicht für Schicht.
 # Gesteuert durch hindcast/control.json (ändern + pushen startet einen Lauf).
 #
-#   setup ─┬─ profiles (pro Winter, parallel) ── model (pro Winter × Subregion, parallel) ── report
+#   setup ── profiles (pro Winter) ── forcing (pro Winter × Subregion, Wetterdaten einmal holen)
+#         ── model (pro Experiment × Winter × Subregion, parallel) ── report
+# Experimente: hindcast/experiments/ (Bausteine, die eine Kopie des Modells ändern).
 #
 # Profile und PDFs bleiben im Actions-Cache. Artefakte: Modellprofile, Kennzahlen,
 # Dashboard; die Profildaten-Datei nur verschlüsselt (Secret PROFILE_DATA_KEY).
@@ -33,6 +35,7 @@ jobs:
       run: ${{ steps.c.outputs.run }}
       seasons: ${{ steps.c.outputs.seasons }}
       cells: ${{ steps.c.outputs.cells }}
+      mcells: ${{ steps.c.outputs.mcells }}
       model_ref: ${{ steps.c.outputs.model_ref }}
       step_h: ${{ steps.c.outputs.step_h }}
       max_profiles: ${{ steps.c.outputs.max_profiles }}
@@ -55,9 +58,13 @@ jobs:
               if end > dt.date(s, 9, 1):
                   seasons.append({"season": s, "start": f"{s}-09-01", "end": end.isoformat()})
           cells = [{**s, "tile": int(t)} for s in seasons for t in (c.get("tiles") or [2, 3, 4, 5, 6, 7, 8])]
+          known = json.load(open("hindcast/experiments/experiments.json"))
+          exps = [e for e in (c.get("experiments") or ["baseline"]) if e in known] or ["baseline"]
+          mcells = [{**x, "experiment": e} for e in exps for x in cells]
           print(f"run={'true' if c.get('run', True) and cells else 'false'}")
           print(f"seasons={json.dumps(seasons)}")
           print(f"cells={json.dumps(cells)}")
+          print(f"mcells={json.dumps(mcells)}")
           print(f"model_ref={c.get('model_ref') or 'main'}")
           print(f"step_h={c.get('step_h') or 6}")
           print(f"max_profiles={c.get('max_profiles') or ''}")
@@ -133,12 +140,12 @@ jobs:
           retention-days: 90
           compression-level: 0
 
-  model:
+  forcing:
     needs: [setup, profiles]
     if: always() && needs.setup.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 340
-    name: model ${{ matrix.season }} t${{ matrix.tile }}
+    timeout-minutes: 240
+    name: forcing ${{ matrix.season }} t${{ matrix.tile }}
     strategy:
       fail-fast: false
       max-parallel: 14
@@ -150,6 +157,80 @@ jobs:
         with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ needs.setup.outputs.model_ref }}", path: model}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
+      - name: Baustein fetch_cloud_cover (wie in allen Experimenten)
+        run: python hindcast/experiments/apply.py model baseline
+      - name: Wetterdaten aus Cache
+        id: fc
+        uses: actions/cache/restore@v4
+        with:
+          path: model/data/variant_a_cache/work/meteo
+          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-v1
+      - name: Profile ${{ matrix.season }} holen
+        if: steps.fc.outputs.cache-hit != 'true'
+        id: prof
+        uses: actions/cache/restore@v4
+        with:
+          path: data/profiles_${{ matrix.season }}.jsonl
+          key: hindcast-profiles-${{ matrix.season }}-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - if: steps.fc.outputs.cache-hit != 'true'
+        run: pip install -r model/requirements.txt
+      - name: DEM aus Cache
+        if: steps.fc.outputs.cache-hit != 'true'
+        id: dem
+        uses: actions/cache/restore@v4
+        with:
+          path: model/variant_a/data/dem
+          key: variant-a-dem-lv03-250m-v1
+      - name: DEM aus Copernicus bauen
+        if: steps.fc.outputs.cache-hit != 'true' && steps.dem.outputs.cache-hit != 'true'
+        working-directory: model
+        run: python tools/make_variant_a_dem.py
+      - name: DEM sichern
+        if: steps.fc.outputs.cache-hit != 'true' && steps.dem.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: model/variant_a/data/dem
+          key: variant-a-dem-lv03-250m-v1
+      - name: Wetterdaten holen (einmal für alle Experimente)
+        if: steps.fc.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p stats
+          python -u hindcast/run_model.py --model-dir model --profiles data/profiles_${{ matrix.season }}.jsonl \
+            --season ${{ matrix.season }} --end ${{ matrix.end }} --tile ${{ matrix.tile }} --forcing-only \
+            --out /dev/null --stats stats/forcing_${{ matrix.season }}_t${{ matrix.tile }}.json
+      - name: Wetterdaten sichern
+        if: steps.fc.outputs.cache-hit != 'true' && hashFiles('model/data/variant_a_cache/work/meteo/*.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: model/data/variant_a_cache/work/meteo
+          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-v1
+
+  model:
+    needs: [setup, profiles, forcing]
+    if: always() && needs.setup.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    name: model ${{ matrix.experiment }} ${{ matrix.season }} t${{ matrix.tile }}
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.mcells) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ needs.setup.outputs.model_ref }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Experiment ${{ matrix.experiment }} anwenden
+        run: python hindcast/experiments/apply.py model ${{ matrix.experiment }}
+      - name: Wetterdaten aus Cache (vom forcing-Job)
+        uses: actions/cache/restore@v4
+        with:
+          path: model/data/variant_a_cache/work/meteo
+          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-v1
       - name: Profile ${{ matrix.season }} holen
         id: prof
         uses: actions/cache/restore@v4
@@ -209,31 +290,32 @@ jobs:
           path: model/variant_a/data/dem
           key: variant-a-dem-lv03-250m-v1
 
-      - name: Hindcast Winter ${{ matrix.season }}, Subregion ${{ matrix.tile }}
+      - name: Hindcast ${{ matrix.experiment }}, Winter ${{ matrix.season }}, Subregion ${{ matrix.tile }}
         env:
           SNOWPACK_BIN: ${{ github.workspace }}/snowpack-build/install/bin/snowpack
           SNOWPACK_LIBS: ${{ github.workspace }}/snowpack-build/install/lib
         run: |
           set -o pipefail
           mkdir -p out stats
-          T=${{ matrix.season }}_t${{ matrix.tile }}
+          T=${{ matrix.experiment }}_${{ matrix.season }}_t${{ matrix.tile }}
           M=""; [ -n "${{ needs.setup.outputs.max_runs }}" ] && M="--max-runs ${{ needs.setup.outputs.max_runs }}"
           python -u hindcast/run_model.py --model-dir model --profiles data/profiles_${{ matrix.season }}.jsonl \
             --season ${{ matrix.season }} --end ${{ matrix.end }} --tile ${{ matrix.tile }} \
-            --step-h ${{ needs.setup.outputs.step_h }} --out out/model_$T.jsonl --stats stats/model_$T.json $M \
+            --step-h ${{ needs.setup.outputs.step_h }} --experiment ${{ matrix.experiment }} \
+            --out out/model_$T.jsonl --stats stats/model_$T.json $M \
             2>&1 | tee out/log_$T.txt
-          { echo "### Winter ${{ matrix.season }}, Subregion ${{ matrix.tile }}"; echo '```json'; cat stats/model_$T.json; echo '```'; } >> $GITHUB_STEP_SUMMARY
+          { echo "### ${{ matrix.experiment }}, Winter ${{ matrix.season }}, Subregion ${{ matrix.tile }}"; echo '```json'; cat stats/model_$T.json; echo '```'; } >> $GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: model-${{ matrix.season }}-t${{ matrix.tile }}
+          name: model-${{ matrix.experiment }}-${{ matrix.season }}-t${{ matrix.tile }}
           path: |
             out/
             stats/
           retention-days: 90
 
   report:
-    needs: [setup, profiles, model]
+    needs: [setup, profiles, forcing, model]
     if: always() && needs.setup.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:

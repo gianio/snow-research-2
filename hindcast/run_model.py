@@ -156,7 +156,7 @@ def main(a):
     wps_sel = [w for w in wps if w["id"] in sel_wp]
     print(f"{n_prof} Profile im Zeitraum, {n_prof - n_unmatched} einem Hang zugeordnet -> "
           f"{len(sel)} Hänge an {len(wps_sel)} Wetterpunkten (von {len(runs)} Hängen gesamt)", flush=True)
-    st = {"season": a.season, "tile": a.tile, "profiles_in_period": n_prof,
+    st = {"experiment": a.experiment, "season": a.season, "tile": a.tile, "profiles_in_period": n_prof,
           "profiles_matched": n_prof - n_unmatched, "slopes": len(sel), "weather_points": len(wps_sel),
           "slopes_total_matrix": len(runs)}
     if not sel:
@@ -168,6 +168,12 @@ def main(a):
     tf = time.time()
     used = forcing.build_forcing_matrix(wps_sel, sel, s1.strftime("%Y-%m-%d"), (s1, s1), since=s0)
     t_forcing = time.time() - tf
+    if a.forcing_only:
+        st.update({"forcing_ok": len(used), "forcing_sources": _count(used.values()),
+                   "t_forcing_s": round(t_forcing)})
+        print(f"nur Antrieb: {len(used)}/{len(wps_sel)} Wetterpunkte in {t_forcing:.0f}s")
+        _stats(a, st)
+        return
     sel = [r for r in sel if r["wp"] in used]
     print(f"Antrieb {len(used)}/{len(wps_sel)} Wetterpunkte in {t_forcing:.0f}s: "
           + ", ".join(f"{k}:{v}" for k, v in sorted(_count(used.values()).items())), flush=True)
@@ -203,7 +209,7 @@ def main(a):
                 if prof is None:
                     continue
                 n_written += 1
-                fo.write(json.dumps({"profile_id": pid, "season": a.season, "run": rid, "wp": r["wp"], "tile": r["tile"],
+                fo.write(json.dumps({"profile_id": pid, "experiment": a.experiment, "season": a.season, "run": rid, "wp": r["wp"], "tile": r["tile"],
                                      "run_elev": r["elev"], "run_slope": r["slope"], "run_aspect": r["aspect"],
                                      "forcing": used.get(r["wp"]), "model": prof}) + "\n")
             if k % 25 == 0 or k == len(jobs):
@@ -252,4 +258,6 @@ if __name__ == "__main__":
     ap.add_argument("--workers", type=int)
     ap.add_argument("--out", required=True)
     ap.add_argument("--stats", help="Kontrollzahlen als JSON")
+    ap.add_argument("--experiment", default="baseline", help="Name des Experiments (nur zur Kennzeichnung)")
+    ap.add_argument("--forcing-only", action="store_true", help="nur Antrieb holen (Cache füllen), kein SNOWPACK")
     main(ap.parse_args())

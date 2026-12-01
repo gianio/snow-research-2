@@ -1,0 +1,6 @@
+{
+  "baseline":   {"parts": [], "beschreibung": "Modell unverändert"},
+  "ilwr_cloud": {"parts": ["ilwr_cloud"], "beschreibung": "Langwellige Einstrahlung aus Bewölkung (cloud_cover) statt aus der Sonnenstrahlung geschätzt"},
+  "wind_high":  {"parts": ["wind_high"], "beschreibung": "Über 2000 m Wind für SNOWPACK teilweise aus dem 700-hPa-Wind"},
+  "ilwr_wind":  {"parts": ["ilwr_cloud", "wind_high"], "beschreibung": "Beides kombiniert"}
+}

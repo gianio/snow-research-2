@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Experimente auf eine ausgecheckte Kopie von snow-mapper-v17 anwenden.
+
+Ein Experiment ist eine Liste von Bausteinen (experiments.json). Jeder Baustein ist ein
+Modul hier im Ordner mit EDITS = [(datei, alt, neu), ...]; "alt" muss genau einmal vorkommen,
+sonst bricht es ab (das Modell hat sich geändert -> Baustein anpassen, nicht raten).
+Der Baustein "fetch_cloud_cover" wird immer angewendet: er holt nur eine Variable mehr,
+damit alle Experimente dieselben zwischengespeicherten Wetterdaten nutzen können.
+
+  python hindcast/experiments/apply.py model ilwr_cloud
+"""
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ALWAYS = ["fetch_cloud_cover"]
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def apply(model_dir, experiment):
+    exps = json.load(open(HERE / "experiments.json"))
+    if experiment not in exps:
+        sys.exit(f"unbekanntes Experiment {experiment!r}; bekannt: {', '.join(exps)}")
+    parts = ALWAYS + [p for p in exps[experiment]["parts"] if p not in ALWAYS]
+    for p in parts:
+        for rel, old, new in load(p).EDITS:
+            f = Path(model_dir) / rel
+            s = f.read_text()
+            n = s.count(old)
+            if n != 1:
+                sys.exit(f"{p}: Stelle in {rel} {n}x gefunden (erwartet 1) - Modell geändert?")
+            f.write_text(s.replace(old, new))
+        print(f"  Baustein {p} angewendet")
+    print(f"Experiment {experiment}: {exps[experiment]['beschreibung']}")
+
+
+if __name__ == "__main__":
+    apply(sys.argv[1], sys.argv[2])

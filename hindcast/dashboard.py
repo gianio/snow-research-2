@@ -16,8 +16,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 NUM = {"elev", "aspect", "slope", "tile", "obs_hs", "mod_hs", "hs_err", "grain_sim", "hard_bias", "hard_mae",
-       "e_bias_mm", "rho_layer_bias", "rho_mean_bias"}
-KEEP = ["season", "month", "elev", "aspect", "slope", "kind", "tile", "forcing", "obs_hs", "mod_hs", "hs_err",
+       "e_bias_mm", "rho_layer_bias", "rho_mean_bias", "top_grain_sim", "grain_sim_base", "top_grain_sim_base",
+       "top_hard_bias"}
+KEEP = ["experiment", "top_grain_sim", "grain_sim_base", "top_grain_sim_base", "top_hard_bias", "gpairs", "tpairs",
+        "season", "month", "elev", "aspect", "slope", "kind", "tile", "forcing", "obs_hs", "mod_hs", "hs_err",
         "grain_sim", "hard_bias", "hard_mae", "e_bias_mm", "rho_layer_bias", "rho_mean_bias", "pwl", "crust",
         "obs_surface", "mod_surface", "t"]
 
@@ -115,6 +117,7 @@ footer{margin-top:28px;color:var(--text-secondary);font-size:12px}
 <h1>Modellvalidierung: snow-mapper-v17 (Variant A) gegen SLF-Profile</h1>
 <div class="sub" id="meta"></div>
 <div class="filters">
+ <label>Experiment<select id="fExp"></select></label>
  <label>Winter<select id="fSeason"></select></label>
  <label>Subregion<select id="fTile"></select></label>
  <label>Profiltyp<select id="fFlat"><option value="all">alle</option><option value="flat">Flachfeld</option><option value="slope">Hang</option></select></label>
@@ -128,6 +131,10 @@ footer{margin-top:28px;color:var(--text-secondary);font-size:12px}
  <div class="card"><h2>Schwachschichten und Krusten</h2><p class="note">Anteile der Profile</p><div id="cDetect"></div><div class="legend" id="lDetect"></div></div>
  <div class="card"><h2>Oberflächenklasse</h2><p class="note">Zeilen beobachtet, Spalten Modell; Zahl = Profile</p><div id="cConf"></div></div>
 </div>
+<section class="card"><h2>Experimente im Vergleich</h2><p class="note">Gleiche Profile, gleiche Filter (Winter, Subregion, Profiltyp); Klimatologie = häufigste beobachtete Kornform je Monat, Höhe und Schichthöhe</p><div class="scroll"><table id="tExp"></table></div></section>
+<section class="card"><h2>Kornformen: beobachtet gegen Modell</h2><p class="note">Anteil je beobachteter Kornform (Zeile), welche Kornform das Modell dort hat (Spalte)</p>
+ <div class="filters" style="margin:6px 0"><label>Bereich<select id="fZone"><option value="tpairs">oberste 30 cm (absolut)</option><option value="gpairs">ganzes Profil (relative Höhe)</option></select></label></div>
+ <div id="cGConf"></div></section>
 <section class="card"><h2>Nach Subregion</h2><div class="scroll"><table id="tTile"></table></div></section>
 <section class="card"><h2>Nach Monat</h2><div class="scroll"><table id="tMonth"></table></div></section>
 <section class="card"><h2>Kontrolle</h2><p class="note">Was die Jobs geholt, gelesen, zugeordnet und gerechnet haben</p><div class="scroll"><table id="tProf"></table></div><div class="scroll" style="margin-top:12px"><table id="tModel"></table></div></section>
@@ -143,17 +150,22 @@ function showTip(e,html){tip.innerHTML=html;tip.style.display="block";const x=Ma
 function hideTip(){tip.style.display="none"}
 const fmt=(v,d=1)=>v==null||isNaN(v)?"–":v.toFixed(d);
 const mean=a=>{a=a.filter(v=>v!=null&&!isNaN(v));return a.length?a.reduce((s,v)=>s+v,0)/a.length:null};
+const exps=[...new Set(D.rows.map(r=>r.experiment||"baseline"))].sort((a,b)=>a==="baseline"?-1:b==="baseline"?1:a.localeCompare(b));
 const seasons=[...new Set(D.rows.map(r=>r.season))].sort();
 const SCOL=["--s1","--s2","--s3","--s4"];
 const scol=s=>css(SCOL[seasons.indexOf(s)%4]);
 const tileName=t=>t==null?"–":(D.tiles[t]?`${t} ${D.tiles[t]}`:`${t}`);
 $("meta").textContent=`Stand ${D.built} · Modell-Commit ${String(D.model_ref||"").slice(0,7)} · ${D.rows.length} Profile verglichen`;
+$("fExp").innerHTML=exps.map(e=>`<option>${e}</option>`).join("");
 $("fSeason").innerHTML=`<option value="all">alle</option>`+seasons.map(s=>`<option>${s}</option>`).join("");
 const tiles=[...new Set(D.rows.map(r=>r.tile))].filter(t=>t!=null).sort((a,b)=>a-b);
 $("fTile").innerHTML=`<option value="all">alle</option>`+tiles.map(t=>`<option value="${t}">${tileName(t)}</option>`).join("");
 try{const s=JSON.parse(localStorage.getItem("hc-filter")||"{}");for(const k in s)if($(k))$(k).value=s[k]}catch(e){}
-function rows(){const s=$("fSeason").value,t=$("fTile").value,f=$("fFlat").value;
+function rowsAllExp(){const s=$("fSeason").value,t=$("fTile").value,f=$("fFlat").value;
  return D.rows.filter(r=>(s==="all"||r.season===s)&&(t==="all"||String(r.tile)===t)&&
+ (f==="all"||(f==="flat")===(!r.slope||r.slope<10)))}
+function rows(){const s=$("fSeason").value,t=$("fTile").value,f=$("fFlat").value,x=$("fExp").value;
+ return D.rows.filter(r=>(r.experiment||"baseline")===x&&(s==="all"||r.season===s)&&(t==="all"||String(r.tile)===t)&&
  (f==="all"||(f==="flat")===(!r.slope||r.slope<10)))}
 const NS="http://www.w3.org/2000/svg";
 function el(tag,attrs,parent){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e}
@@ -166,7 +178,8 @@ function kpis(R){
  const det=k=>{const h=R.filter(r=>r[k]==="hit").length,m=R.filter(r=>r[k]==="miss").length;return h+m?100*h/(h+m):null};
  const sf=R.filter(r=>r.obs_surface&&r.mod_surface);
  const K=[["Profile verglichen",R.length,0],["Schneehöhe MAE (cm)",mean(hs.map(Math.abs)),1],["Schneehöhe Bias (cm)",mean(hs),1],
-  ["Kornform-Ähnlichkeit",mean(R.map(r=>r.grain_sim)),2],["Härte MAE (Stufen)",mean(R.map(r=>r.hard_mae)),2],
+  ["Kornform-Ähnlichkeit",mean(R.map(r=>r.grain_sim)),2],["… Klimatologie",mean(R.map(r=>r.grain_sim_base)),2],
+  ["Kornform oberste 30 cm",mean(R.map(r=>r.top_grain_sim)),2],["… Klimatologie 30 cm",mean(R.map(r=>r.top_grain_sim_base)),2],["Härte MAE (Stufen)",mean(R.map(r=>r.hard_mae)),2],
   ["Dichte-Bias Schicht (kg/m³)",mean(R.map(r=>r.rho_layer_bias)),0],["Schwachschicht erkannt (%)",det("pwl"),0],
   ["Kruste erkannt (%)",det("crust"),0],["Oberfläche richtig (%)",sf.length?100*sf.filter(r=>r.obs_surface===r.mod_surface).length/sf.length:null,0]];
  $("kpis").innerHTML=K.map(([l,v,d])=>`<div class="kpi"><div class="v">${fmt(v,d)}</div><div class="l">${l}</div></div>`).join("")}
@@ -250,12 +263,32 @@ function control(){
  $("tProf").innerHTML=`<tr><th>Profile (Datei)</th><th>gelistet</th><th>gelesen</th><th>fehlerhaft</th><th>mit Schichten</th><th>Höhen aus Zeichnung</th><th>mit Schichtdichte</th><th>mit Korngrösse</th><th>Status</th></tr>`+
   P.map(s=>`<tr><td>${s._file}</td><td>${s.listed}</td><td>${s.read}</td><td>${s.failed}</td><td>${s.with_layers}</td><td>${s.heights_from_drawing}</td><td>${s.with_layer_density}</td><td>${s.with_grain_size}</td><td>${badge(s.read>0&&s.failed<=0.05*s.listed,s.read>0)}</td></tr>`).join("");
  $("tModel").innerHTML=`<tr><th>Modell (Winter/Subregion)</th><th>Profile</th><th>zugeordnet</th><th>Hänge</th><th>Antrieb ok</th><th>Läufe ok</th><th>fehlgeschl.</th><th>mit Modellprofil</th><th>Antrieb s</th><th>SNOWPACK s</th><th>ms/Hang/Tag</th><th>Status</th></tr>`+
-  M.sort((a,b)=>(a.season-b.season)||(a.tile-b.tile)).map(s=>`<tr><td>${s.season}/${(s.season+1)%100} · ${tileName(s.tile)}</td><td>${s.profiles_in_period}</td><td>${s.profiles_matched}</td><td>${s.slopes}</td><td>${s.forcing_ok??"–"}/${s.weather_points}</td><td>${s.runs_ok??"–"}</td><td>${s.runs_failed??"–"}</td><td>${s.profiles_with_model??"–"}</td><td>${s.t_forcing_s??"–"}</td><td>${s.t_snowpack_s??"–"}</td><td>${s.ms_per_slope_day??"–"}</td><td>${badge(s.runs!=null&&s.runs_failed<=0.05*s.runs&&s.profiles_with_model>0,s.runs!=null)}</td></tr>`).join("")}
+  M.sort((a,b)=>String(a.experiment).localeCompare(String(b.experiment))||(a.season-b.season)||(a.tile-b.tile)).map(s=>`<tr><td>${s.experiment||"baseline"} · ${s.season}/${(s.season+1)%100} · ${tileName(s.tile)}</td><td>${s.profiles_in_period}</td><td>${s.profiles_matched}</td><td>${s.slopes}</td><td>${s.forcing_ok??"–"}/${s.weather_points}</td><td>${s.runs_ok??"–"}</td><td>${s.runs_failed??"–"}</td><td>${s.profiles_with_model??"–"}</td><td>${s.t_forcing_s??"–"}</td><td>${s.t_snowpack_s??"–"}</td><td>${s.ms_per_slope_day??"–"}</td><td>${badge(s.runs!=null&&s.runs_failed<=0.05*s.runs&&s.profiles_with_model>0,s.runs!=null)}</td></tr>`).join("")}
 
-function render(){const R=rows();try{localStorage.setItem("hc-filter",JSON.stringify({fSeason:$("fSeason").value,fTile:$("fTile").value,fFlat:$("fFlat").value}))}catch(e){}
+const FORMS=["PP","DF","RG","FC","FCxr","DH","SH","MF","IF"],DEC={a:"PP",b:"DF",c:"RG",d:"FC",e:"DH",f:"SH",g:"MF",h:"IF",i:"FCxr"};
+function grainConf(R){
+ const fld=$("fZone").value,cnt={};let tot={};
+ for(const r of R){const x=r[fld]||"";for(let k=0;k<x.length;k+=2){const o=DEC[x[k]],m=DEC[x[k+1]];if(!o||!m)continue;cnt[o+"|"+m]=(cnt[o+"|"+m]||0)+1;tot[o]=(tot[o]||0)+1}}
+ const rowsF=FORMS.filter(f=>tot[f]);const W=980,m={l:56,r:52,t:30,b:6},cw=(W-m.l-m.r)/FORMS.length,ch=30,H=m.t+m.b+ch*rowsF.length;
+ const s=svg($("cGConf"),W,Math.max(H,60));if(!rowsF.length){el("text",{x:10,y:30},s).textContent="keine Daten";return}
+ const mix=(a,b,t)=>{const p=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));const A=p(a),B=p(b);return"rgb("+A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(",")+")"};
+ FORMS.forEach((f,j)=>{el("text",{x:m.l+cw*j+cw/2,y:m.t-10,"text-anchor":"middle"},s).textContent=f});
+ el("text",{x:W-m.r+8,y:m.t-10},s).textContent="n";
+ rowsF.forEach((o,i)=>{el("text",{x:m.l-8,y:m.t+ch*i+ch/2+4,"text-anchor":"end"},s).textContent=o;
+  el("text",{x:W-m.r+8,y:m.t+ch*i+ch/2+4},s).textContent=tot[o];
+  FORMS.forEach((q,j)=>{const n=cnt[o+"|"+q]||0,pc=n/tot[o];const r=el("rect",{x:m.l+cw*j+1,y:m.t+ch*i+1,width:cw-2,height:ch-2,rx:3,
+   fill:n?mix(css("--seq0"),css("--seq1"),Math.min(1,pc*1.6)):css("--surface-0"),stroke:o===q?css("--text-secondary"):"none","stroke-width":o===q?1.5:0},s);
+   r.addEventListener("mousemove",e=>showTip(e,`beobachtet <b>${o}</b> → Modell <b>${q}</b><br>${fmt(100*pc,0)} % (${n} Stützstellen)`));r.addEventListener("mouseleave",hideTip);
+   if(pc>=0.05)el("text",{x:m.l+cw*j+cw/2,y:m.t+ch*i+ch/2+4,"text-anchor":"middle",style:`fill:${pc*1.6>0.55?"#fff":"var(--text-primary)"}`},s).textContent=fmt(100*pc,0)})})}
+function expTable(){
+ const A=rowsAllExp();const det=(rs,k)=>{const h=rs.filter(r=>r[k]==="hit").length,m=rs.filter(r=>r[k]==="miss").length,f=rs.filter(r=>r[k]==="false_alarm").length,c=rs.filter(r=>r[k]==="correct_neg").length;return[h+m?100*h/(h+m):null,f+c?100*f/(f+c):null]};
+ $("tExp").innerHTML=`<tr><th>Experiment</th><th>n</th><th>HS-MAE cm</th><th>Kornform</th><th>Klimatol.</th><th>Kornform 30 cm</th><th>Klimatol. 30 cm</th><th>Härte-Bias</th><th>Härte-Bias 30 cm</th><th>ρ Schicht-Bias</th><th>Schwachschicht erkannt / Fehlalarm %</th><th>Kruste erkannt / Fehlalarm %</th><th>Oberfläche %</th></tr>`+
+ exps.map(e=>{const rs=A.filter(r=>(r.experiment||"baseline")===e);const sf=rs.filter(r=>r.obs_surface&&r.mod_surface);const pw=det(rs,"pwl"),cr=det(rs,"crust");
+  return`<tr><td>${e}</td><td>${rs.length}</td><td>${fmt(mean(rs.map(r=>r.hs_err==null?null:Math.abs(r.hs_err))))}</td><td>${fmt(mean(rs.map(r=>r.grain_sim)),3)}</td><td>${fmt(mean(rs.map(r=>r.grain_sim_base)),3)}</td><td>${fmt(mean(rs.map(r=>r.top_grain_sim)),3)}</td><td>${fmt(mean(rs.map(r=>r.top_grain_sim_base)),3)}</td><td>${fmt(mean(rs.map(r=>r.hard_bias)),2)}</td><td>${fmt(mean(rs.map(r=>r.top_hard_bias)),2)}</td><td>${fmt(mean(rs.map(r=>r.rho_layer_bias)),0)}</td><td>${fmt(pw[0],0)} / ${fmt(pw[1],0)}</td><td>${fmt(cr[0],0)} / ${fmt(cr[1],0)}</td><td>${sf.length?fmt(100*sf.filter(r=>r.obs_surface===r.mod_surface).length/sf.length,0):"–"}</td></tr>`}).join("")}
+function render(){const R=rows();try{localStorage.setItem("hc-filter",JSON.stringify({fExp:$("fExp").value,fSeason:$("fSeason").value,fTile:$("fTile").value,fFlat:$("fFlat").value,fZone:$("fZone").value}))}catch(e){}
  kpis(R);scatter(R);grainLine(R);biasBars("cHsElev",R,"hs_err","cm",1);biasBars("cHardElev",R,"hard_bias","Stufen",2);detect(R);confusion(R);
- table("tTile",R,r=>String(r.tile),"Subregion",k=>tileName(+k));table("tMonth",R,r=>r.month||"–","Monat")}
-["fSeason","fTile","fFlat"].forEach(id=>$(id).addEventListener("change",render));
+ grainConf(R);expTable();table("tTile",R,r=>String(r.tile),"Subregion",k=>tileName(+k));table("tMonth",R,r=>r.month||"–","Monat")}
+["fExp","fSeason","fTile","fFlat","fZone"].forEach(id=>$(id).addEventListener("change",render));
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change",render);
 render();control();
 </script>
