@@ -1,0 +1,6 @@
+{
+  "_hilfe": "Eingefrorenes Oberflächen-Modell. Ändern + pushen holt die Dateien aus dem Artefakt des genannten Laufs und legt sie hier ab (Workflow 'Modell einfrieren').",
+  "source_run": 46963110398,
+  "artifact": "ml-pilot",
+  "files": ["surface_rf_raw.json.gz", "surface_rf_fixed.json.gz", "surface_rf_app.py", "surface_rf_report.md"]
+}
