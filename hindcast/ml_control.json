@@ -11,7 +11,7 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Oberflächen-Korrektur für die App: RF kalibriert, Export",
+  "note": "Oberflächen-Korrektur für die App (2. Versuch)",
   "source_runs": [
     46905869877
   ],

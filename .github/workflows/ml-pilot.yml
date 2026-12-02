@@ -46,7 +46,7 @@ jobs:
         if: steps.c.outputs.run == 'true'
         with: {python-version: "3.12"}
       - if: steps.c.outputs.run == 'true'
-        run: pip install numpy pandas scikit-learn lightgbm requests pdfminer.six
+        run: pip install numpy pandas scikit-learn lightgbm requests pdfminer.six pyyaml
 
       - name: PDF-Cache 2022
         if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2022')
