@@ -26,7 +26,7 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Erste Prüfung des eingefrorenen Oberflächen-Modells auf Winter 2026/27 (nie gesehen)",
+  "note": "Erste Prüfung des eingefrorenen Oberflächen-Modells auf Winter 2026/27 (nie gesehen) (2. Versuch: Vorlauf 2 Tage)",
   "monitor": {
     "experiments": [
       "ilwr_damped"

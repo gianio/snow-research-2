@@ -111,7 +111,9 @@ jobs:
               end = min(dt.date(s + 1, 7, 1), today - dt.timedelta(days=3))
               # Laufbeginn: 1.9., oder der erste Tag, an dem min_forcing im Archiv liegt (Binärsuche bis 15.12.)
               run_start = dt.date(s, 9, 1)
-              if need and not has_any(run_start.isoformat(), (run_start + dt.timedelta(days=1)).isoformat()):
+              # Der Antrieb wird ab 2 Tage vor Laufbeginn geholt -> diesen Tag prüfen
+              pre = run_start - dt.timedelta(days=2)
+              if need and not has_any(pre.isoformat(), (pre + dt.timedelta(days=1)).isoformat()):
                   lo_d, hi_d = run_start, dt.date(s, 12, 15)
                   while (hi_d - lo_d).days > 1:
                       mid = lo_d + (hi_d - lo_d) / 2
