@@ -11,11 +11,11 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Oberflächenregel statt ML (3. Versuch)",
+  "note": "ML v2: Wetter-Merkmale, jeder Winter als Test, Feinschliff, MLP",
   "source_runs": [
-    46770001034,
-    46775044011
+    46905869877
   ],
   "ml": false,
-  "surface_rule": true
+  "surface_rule": false,
+  "ml_v2": true
 }
