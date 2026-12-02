@@ -36,6 +36,7 @@ jobs:
           print(f"ml={'true' if c.get('ml', True) else 'false'}")
           print(f"surface_rule={'true' if c.get('surface_rule') else 'false'}")
           print(f"ml_v2={'true' if c.get('ml_v2') else 'false'}")
+          print(f"surface_rf={'true' if c.get('surface_rf') else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -113,6 +114,13 @@ jobs:
           python -u hindcast/ml_v2.py --model-dir model --profiles "data/profiles_*.jsonl" \
             --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --out ml
           cat ml/ml_v2_report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Oberflächen-Korrektur für die App (Random Forest, kalibriert, Export)
+        if: steps.c.outputs.run == 'true' && steps.c.outputs.surface_rf == 'true'
+        run: |
+          python -u hindcast/surface_rf_train.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --out ml
+          cat ml/surface_rf_report.md >> "$GITHUB_STEP_SUMMARY"
+          cp hindcast/surface_rf_app.py ml/
       - name: Oberflächenregel (ohne ML)
         if: steps.c.outputs.run == 'true' && steps.c.outputs.surface_rule == 'true'
         run: |
