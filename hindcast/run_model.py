@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import shutil
 import sys
@@ -152,6 +153,114 @@ def _rerun_tail(ini, end):
     return f"rc={p.returncode} stderr: {(p.stderr or '')[-700:]} stdout: {(p.stdout or '')[-700:]}"
 
 
+def _read_smet(path):
+    """(Zeiten, {Feld: Werte}) einer SMET; -999 -> None."""
+    fields, ts, cols, in_data = None, [], None, False
+    for line in open(path):
+        if not in_data:
+            if line.strip().startswith("fields"):
+                fields = line.split("=", 1)[1].split()
+            in_data = line.strip() == "[DATA]"
+            if in_data:
+                cols = {f: [] for f in fields[1:]}
+            continue
+        parts = line.split()
+        if len(parts) != len(fields):
+            continue
+        ts.append(datetime.fromisoformat(parts[0]))
+        for f, v in zip(fields[1:], parts[1:]):
+            x = float(v)
+            cols[f].append(None if x <= -998 else x)
+    return ts, cols
+
+
+def _wind_on_slope(vw, dw, aspect, slope):
+    """>0: Wind weht über den Grat in den Hang (Lee, Ablagerung); <0: Luv (Abtrag); 0: flach."""
+    if not slope or aspect is None or dw is None or vw is None:
+        return 0.0
+    return vw * math.cos(math.radians(dw - (aspect + 180.0)))
+
+
+def weather_features(smet_path, wp_hourly, times, aspect, slope):
+    """Wetter der letzten Stunden/Tage vor jedem Profilzeitpunkt, aus der Hang-SMET (höhenkorrigiert)
+    und den Wetterpunktdaten (Bewölkung, Wind auf 700 hPa). {Zeit-ISO: {Merkmal: Wert}}."""
+    import bisect
+    ts, c = _read_smet(smet_path)
+    if not ts:
+        return {}
+    TA, RH, VW, DW = c.get("TA"), c.get("RH"), c.get("VW"), c.get("DW")
+    P, PH, IS, IL = c.get("PSUM"), c.get("PSUM_PH"), c.get("ISWR"), c.get("ILWR")
+    wt = {}
+    cc = v7 = d7 = None
+    if wp_hourly and wp_hourly.get("time"):
+        wt = {datetime.fromisoformat(t): i for i, t in enumerate(wp_hourly["time"])}
+        cc, v7, d7 = (wp_hourly.get(k) for k in ("cloud_cover", "wind_speed_700hPa", "wind_direction_700hPa"))
+
+    def wp(arr, t):
+        i = wt.get(t)
+        return None if arr is None or i is None or i >= len(arr) else arr[i]
+
+    def vals(arr, i0, i1):
+        return [x for x in (arr or [])[max(0, i0):i1] if x is not None]
+
+    def mean(xs):
+        return round(sum(xs) / len(xs), 2) if xs else None
+
+    out = {}
+    for t in times:
+        k = bisect.bisect_right(ts, t)              # Stunden bis und mit t
+        if k == 0:
+            continue
+        f = {}
+        snow = [(P[i] or 0) * (1 - (PH[i] or 0)) if P and PH else 0 for i in range(len(ts))[max(0, k - 720):k]]
+        rain = [(P[i] or 0) * (PH[i] or 0) if P and PH else 0 for i in range(len(ts))[max(0, k - 168):k]]
+        for h in (24, 72, 168):
+            f[f"hn{h}"] = round(sum(snow[-h:]), 1)
+        f["rain72"] = round(sum(rain[-72:]), 1)
+        f["h_since_snow"] = next((j for j, x in enumerate(reversed(snow)) if x >= 0.5), 720)
+        for h in (24, 72):
+            v = vals(VW, k - h, k)
+            f[f"vw_max{h}"] = round(max(v), 1) if v else None
+        f["vw_mean72"] = mean(vals(VW, k - 72, k))
+        f["vw_mean24"] = mean(vals(VW, k - 24, k))
+        lee = [_wind_on_slope(VW[i], DW[i], aspect, slope) for i in range(max(0, k - 72), k)] if VW and DW else []
+        f["lee72"] = mean(lee)
+        f["lee24"] = mean(lee[-24:])
+        ta = [x - 273.15 for x in vals(TA, k - 168, k)]
+        if ta:
+            f["ta_max24"], f["ta_min24"] = round(max(ta[-24:]), 1), round(min(ta[-24:]), 1)
+            f["ta_mean72"] = mean(ta[-72:])
+            f["ta_max168"] = round(max(ta), 1)
+        tall = [None if x is None else x - 273.15 for x in (TA or [])[max(0, k - 720):k]]
+        f["h_since_thaw"] = next((j for j, x in enumerate(reversed(tall)) if x is not None and x > 0.5), 720)
+        f["rh_mean24"] = mean(vals(RH, k - 24, k))
+        sw = vals(IS, k - 72, k)
+        f["iswr_sum24"] = round(sum(sw[-24:]) * 3600 / 1e6, 2) if sw else None
+        f["iswr_sum72"] = round(sum(sw) * 3600 / 1e6, 2) if sw else None
+        f["ilwr_mean24"] = mean(vals(IL, k - 24, k))
+        # Wetterpunkt: Bewölkung (Nacht), Wind auf 700 hPa, Reif-Wetter (klar, ruhig, feucht, Nacht)
+        hrs = ts[max(0, k - 72):k]
+        night_cc, calm_clear, w7, lee7 = [], 0, [], []
+        for j, tt in enumerate(hrs):
+            i = k - len(hrs) + j
+            cv = wp(cc, tt)
+            isw = IS[i] if IS else None
+            if cv is not None and isw is not None and isw < 5:
+                night_cc.append(cv)
+                if cv < 30 and (VW[i] or 9) < 3 and (RH[i] or 0) > 0.7:
+                    calm_clear += 1
+            v, d = wp(v7, tt), wp(d7, tt)
+            if v is not None:
+                w7.append(v)
+                lee7.append(_wind_on_slope(v, d, aspect, slope))
+        f["cloud_night72"] = mean(night_cc)
+        f["hoar_hours72"] = calm_clear if cc else None
+        f["vw700_max72"] = round(max(w7), 1) if w7 else None
+        f["lee700_72"] = mean(lee7)
+        out[t.isoformat()] = f
+    return out
+
+
 def _run(args):
     """Ein SNOWPACK-Lauf + Auslesen; läuft im Worker-Prozess."""
     model_dir, ini, end, run_dir, want = args
@@ -277,6 +386,7 @@ def main(a):
 
     ts = time.time()
     n_ok, fails, n_written, early_end = 0, [], 0, []
+    wp_cache, n_wx_fail = {}, 0
     by_id = {r["id"]: r for r in sel}
     with open(a.out, "w", encoding="utf-8") as fo, \
             ProcessPoolExecutor(max_workers=a.workers or os.cpu_count() or 4) as ex:
@@ -290,6 +400,17 @@ def main(a):
             if err and ("EARLY_END" in err or "MISSING" in err):
                 early_end.append((rid, err))
             r = by_id[rid]
+            try:
+                if r["wp"] not in wp_cache:
+                    wj = meteo_dir / f"{r['wp']}.json"
+                    wp_cache[r["wp"]] = json.loads(wj.read_text()).get("hourly") if wj.exists() else None
+                wx = weather_features(meteo_dir / f"{rid}.smet", wp_cache[r["wp"]], [t for _, t in targets[rid]],
+                                      r.get("aspect"), r.get("slope"))
+            except Exception as e:                       # Wetter-Merkmale sind Zusatz, kein Abbruch
+                n_wx_fail += 1
+                if n_wx_fail <= 3:
+                    print(f"  Wetter-Merkmale {rid}: {type(e).__name__}: {e}", flush=True)
+                wx = {}
             for pid, t in targets[rid]:
                 prof = res.get(t.isoformat())
                 if prof is None:
@@ -297,7 +418,8 @@ def main(a):
                 n_written += 1
                 fo.write(json.dumps({"profile_id": pid, "experiment": a.experiment, "season": a.season, "run": rid, "wp": r["wp"], "tile": r["tile"],
                                      "run_elev": r["elev"], "run_slope": r["slope"], "run_aspect": r["aspect"],
-                                     "forcing": used.get(r["wp"]), "model": prof}) + "\n")
+                                     "forcing": used.get(r["wp"]), "model": prof,
+                                     "wx": wx.get(t.isoformat())}) + "\n")
             if k % 25 == 0 or k == len(jobs):
                 el = time.time() - ts
                 print(f"  SNOWPACK {k}/{len(jobs)} ({n_ok} ok) {el:.0f}s, ~{el / k * (len(jobs) - k):.0f}s übrig",

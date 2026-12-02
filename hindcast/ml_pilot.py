@@ -30,6 +30,7 @@ import compare as C  # noqa: E402
 GROUP = {"PP": "PP", "DF": "DF", "RG": "RG", "FC": "FC", "FCxr": "FC", "DH": "DH", "SH": "SH",
          "MF": "MF", "IF": "MF"}
 CLASSES = ["PP", "DF", "RG", "FC", "DH", "SH", "MF"]
+WX = True                     # Wetter-Merkmale verwenden (ml_v2 schaltet für den Vergleich ab)
 FORM_NUM = {f: i for i, f in enumerate(["PP", "DF", "RG", "FC", "FCxr", "DH", "SH", "MF", "IF"])}
 
 
@@ -75,6 +76,9 @@ def features(L, below, above, depth, hs, p, m):
         "forcing_km": _forcing_km(m.get("forcing")),
         "month_sin": math.sin(2 * math.pi * mo / 12), "month_cos": math.cos(2 * math.pi * mo / 12),
     }
+    if WX:                                   # Wetter der letzten Tage (run_model.weather_features)
+        for k, x in (m.get("wx") or {}).items():
+            v[f"wx_{k}"] = x
     return v
 
 

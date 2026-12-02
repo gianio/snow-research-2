@@ -5,6 +5,9 @@
     "ilwr_damped"
   ],
   "seasons": [
+    2022,
+    2023,
+    2024,
     2025
   ],
   "season_range": [
@@ -25,5 +28,6 @@
   "step_h": 6,
   "max_profiles": null,
   "max_runs": null,
-  "profile_data_file": true
+  "profile_data_file": true,
+  "note": "Wetter-Merkmale (wx) für ML v2"
 }
