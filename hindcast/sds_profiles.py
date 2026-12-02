@@ -159,14 +159,31 @@ def fetch_all(start, end, cache: Path, out: Path, model_dir, max_n=None, layers_
     if max_n:
         ids = ids[:max_n]
     print(f"{len(ids)} Profile {start}..{end}", file=sys.stderr)
-    n_new = n_bad = 0
+    n_new = n_bad = n_down = 0
     recs = []
     with open(out, "w", encoding="utf-8") as fo:
         for k, pid in enumerate(ids, 1):
             f = cache / f"{pid}.pdf"
             if not (f.exists() and f.stat().st_size > 1000):
-                r = s.get(f"{BASE}/profile/v2/{pid}/de/pdf", timeout=90)
+                if n_down >= 5:                          # Server nicht erreichbar: nur noch Cache
+                    n_bad += 1
+                    continue
+                r = None
+                for attempt in range(3):                 # Zeitüberschreitung: nochmals, dann überspringen
+                    try:
+                        r = s.get(f"{BASE}/profile/v2/{pid}/de/pdf", timeout=90)
+                        break
+                    except requests.RequestException as e:
+                        print(f"  {pid}: {type(e).__name__} (Versuch {attempt + 1})", file=sys.stderr)
+                        time.sleep(10 * (attempt + 1))
                 time.sleep(DELAY_S)
+                if r is None:
+                    n_down += 1
+                    n_bad += 1
+                    if n_down == 5:
+                        print("  SLF-Server antwortet nicht: ab hier nur Profile aus dem Cache", file=sys.stderr)
+                    continue
+                n_down = 0
                 if not r.ok or not r.content.startswith(b"%PDF"):
                     n_bad += 1
                     continue
