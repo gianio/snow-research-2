@@ -73,7 +73,7 @@ def classify(sp, case, A, D, B):
         lay.append(sp.Layer(L["bottom"], L["top"], form, L["form2"], L["crust"], hard, L["wet"]))
     mp = sp.Profile(pid="m", t=None, lat=0, lon=0, hs=case["hs"])
     mp.layers = lay
-    return sp.observed(mp)[0]
+    return sp.observed(mp)[0] or "none"
 
 
 def score(y, p):
@@ -95,7 +95,7 @@ def main(a):
         ptr = [classify(sp, c, A, D, B) for c in tr]
         acc, bal = score([c["obs"] for c in tr], ptr)
         res.append((bal, acc, A, D, B))
-    res.sort(reverse=True)
+    res.sort(key=lambda r: (r[0], r[1]), reverse=True)
     base = next(r for r in res if r[2] == 0 and r[4] == 0)
     best = res[0]
     best_a = max((r for r in res if r[4] == 0), key=lambda r: r[0])     # nur A (junge Facetten)
