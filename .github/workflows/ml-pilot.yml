@@ -33,6 +33,8 @@ jobs:
           print(f"train={c['train']}")
           print(f"test={c['test']}")
           print(f"model_ref={c['model_ref']}")
+          print(f"ml={'true' if c.get('ml', True) else 'false'}")
+          print(f"surface_rule={'true' if c.get('surface_rule') else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -97,13 +99,20 @@ jobs:
           ls dl/out | wc -l
 
       - name: Random Forest und Gradient Boosting
-        if: steps.c.outputs.run == 'true'
+        if: steps.c.outputs.run == 'true' && steps.c.outputs.ml == 'true'
         run: |
           ls dl/out | head
           python -u hindcast/ml_pilot.py --model-dir model --profiles "data/profiles_*.jsonl" \
             --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" \
             --train "${{ steps.c.outputs.train }}" --test "${{ steps.c.outputs.test }}" --out ml
           cat ml/ml_report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Oberflächenregel (ohne ML)
+        if: steps.c.outputs.run == 'true' && steps.c.outputs.surface_rule == 'true'
+        run: |
+          python -u hindcast/surface_rule.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" \
+            --train "${{ steps.c.outputs.train }}" --test "${{ steps.c.outputs.test }}" --out ml
+          cat ml/surface_rule.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: steps.c.outputs.run == 'true'
         with: {name: ml-pilot, path: ml/, retention-days: 90}
