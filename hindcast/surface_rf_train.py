@@ -144,12 +144,71 @@ def export(rf, cal, path, meta):
                     full[APP.CLASSES.index(c)] = round(float(v[j]), 5)
                 leaves[str(i)] = full
         trees.append({"l": t.children_left.tolist(), "r": t.children_right.tolist(), "f": t.feature.tolist(),
-                      "t": [round(float(x), 7) if x != -2 else -2 for x in t.threshold], "v": leaves})
+                      "t": [float(x) for x in t.threshold], "v": leaves})
     model = {"version": 1, "features": APP.FEATURES, "classes": APP.CLASSES, "trees": trees,
              "calibration": cal, "meta": meta}
     with gzip.open(path, "wt", encoding="utf-8") as fh:
         json.dump(model, fh, separators=(",", ":"))
     return model
+
+
+DD_GRID = [0.01, 0.1, 0.2, 0.3, 0.5, 0.7]
+DENS_GRID = [150.0, 175.0, 200.0]
+
+
+def app_labels(cl, profiles, rows, dd_min, dens_max):
+    """App-Label mit anderen Pulver-Schwellen (classify.POWDER_DD_MIN / POWDER_DENSITY_MAX)."""
+    old = cl.POWDER_DD_MIN, cl.POWDER_DENSITY_MAX
+    cl.POWDER_DD_MIN, cl.POWDER_DENSITY_MAX = dd_min, dens_max
+    try:
+        out = []
+        for m in rows:
+            p = profiles.get(m["profile_id"])
+            if not p or not p.get("surface") or p["surface"] not in APP.CLASSES:
+                continue
+            ts = make_ts(m["model"], False)
+            q = cl.assess_ski_quality(ts) if ts["n"] else {"label": "no_snow"}
+            out.append(APP.APP_TO_CLASS.get(q.get("label"), "?"))
+        return out
+    finally:
+        cl.POWDER_DD_MIN, cl.POWDER_DENSITY_MAX = old
+
+
+def rule_tuning(cl, profiles, rows, y, seas, L):
+    """Strengere Pulver-Schwellen in der App: jeder Winter Test, Schwellen nur auf den übrigen gewählt."""
+    preds = {(d, r): app_labels(cl, profiles, rows, d, r) for d in DD_GRID for r in DENS_GRID}
+    cur = (cl.POWDER_DD_MIN, cl.POWDER_DENSITY_MAX)
+    if cur not in preds:
+        preds[cur] = app_labels(cl, profiles, rows, *cur)
+    ws = sorted(set(seas))
+    L += ["## Pulver-Schwellen der App nachjustieren (ohne ML)", "",
+          f"Heute: POWDER_DD_MIN = {cur[0]}, POWDER_DENSITY_MAX = {cur[1]:.0f}. Gitter: dd {DD_GRID}, Dichte {DENS_GRID}. "
+          "Je Testwinter die Schwellen mit der besten balanc. Trefferquote auf den übrigen Wintern.", "",
+          "| Testwinter | gewählt (dd, Dichte) | heute: Treffer / balanc. | gewählt: Treffer / balanc. |", "|---|---|---|---|"]
+    ay, a0, a1 = [], [], []
+    for w in ws:
+        tr = [i for i in range(len(y)) if seas[i] != w]
+        te = [i for i in range(len(y)) if seas[i] == w]
+        best = max(preds, key=lambda k: scores([y[i] for i in tr], [preds[k][i] for i in tr])["bal"])
+        yt = [y[i] for i in te]
+        s0 = scores(yt, [preds[cur][i] for i in te])
+        s1 = scores(yt, [preds[best][i] for i in te])
+        L.append(f"| {w} | {best[0]}, {best[1]:.0f} | {s0['acc']:.3f} / {s0['bal']:.3f} | {s1['acc']:.3f} / {s1['bal']:.3f} |")
+        ay += yt
+        a0 += [preds[cur][i] for i in te]
+        a1 += [preds[best][i] for i in te]
+    s0, s1 = scores(ay, a0), scores(ay, a1)
+    L += [f"| **alle** | | {s0['acc']:.3f} / {s0['bal']:.3f} | {s1['acc']:.3f} / {s1['bal']:.3f} |", ""]
+    allbest = max(preds, key=lambda k: scores(y, preds[k])["bal"])
+    L += [f"Auf allen vier Wintern beste Schwellen: dd {allbest[0]}, Dichte {allbest[1]:.0f}", ""]
+    cm = Counter(zip(y, preds[allbest]))
+    L += ["**App-Label mit diesen Schwellen** (Zeilen beobachtet, % je Zeile; Schwellen auf denselben Daten gewählt, leicht optimistisch)", "",
+          "| beob. \\\\ vorhergesagt | " + " | ".join(APP.CLASSES) + " | n |", "|---" * (len(APP.CLASSES) + 2) + "|"]
+    for o in APP.CLASSES:
+        n = sum(cm[(o, q)] for q in APP.CLASSES + ["?"])
+        if n:
+            L.append(f"| {o} | " + " | ".join(str(round(100 * cm[(o, q)] / n)) for q in APP.CLASSES) + f" | {n} |")
+    L.append("")
 
 
 def main(a):
@@ -242,6 +301,8 @@ def main(a):
               f"reines Python vs. scikit-learn: grösste Abweichung {diff:.2e}, gleiche Klasse {100 * agree:.2f} %", ""]
         if diff > 1e-3 or agree < 0.999:
             L += ["**WARNUNG: reines Python weicht ab -- Modell nicht verwenden.**", ""]
+    _, y, _, seas = build(cl, profiles, rows, False)
+    rule_tuning(cl, profiles, rows, y, seas, L)
     (out / "surface_rf_report.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     print("\n".join(L))
 
