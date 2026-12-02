@@ -5,10 +5,7 @@
     "ilwr_damped"
   ],
   "seasons": [
-    2022,
-    2023,
-    2024,
-    2025
+    2026
   ],
   "season_range": [
     2016,
@@ -29,5 +26,10 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Wetter-Merkmale (wx) für ML v2"
+  "note": "Erste Prüfung des eingefrorenen Oberflächen-Modells auf Winter 2026/27 (nie gesehen)",
+  "monitor": {
+    "experiments": [
+      "ilwr_damped"
+    ]
+  }
 }
