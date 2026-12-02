@@ -299,6 +299,9 @@ def main(a):
     sys.path.insert(0, model_dir)
     from variant_a import config, subregions, matrix, forcing, snowpack_runner
     from variant_a.community import Obs, match
+    # Rückrechnung: immer das Archiv der Vorhersagen. Endet der Lauf weniger als 5 Tage vor heute,
+    # nähme die App den Live-Endpunkt, der nur ~3 Monate zurückreicht (laufender Winter ab 1.9. scheitert).
+    forcing._recent = lambda end_iso: False
 
     s0 = datetime.strptime(a.start, "%Y-%m-%d") if a.start else datetime(a.season, 9, 1)
     s1 = datetime.strptime(a.end, "%Y-%m-%d") if a.end else datetime(a.season + 1, 7, 1)
