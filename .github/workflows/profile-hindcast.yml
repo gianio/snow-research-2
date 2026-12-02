@@ -49,7 +49,7 @@ jobs:
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, datetime as dt
-          import sys, urllib.request, urllib.parse
+          import sys, time, urllib.request, urllib.parse
           c = json.load(open("hindcast/control.json"))
           today = dt.date.today()
           need = c.get("min_forcing")
@@ -58,13 +58,23 @@ jobs:
               """Liefert die Historical-Forecast-API dieses Modell für Davos in [d0, d1]?"""
               q = urllib.parse.urlencode({"latitude": 46.80, "longitude": 9.83, "hourly": "temperature_2m",
                                           "models": model, "start_date": d0, "end_date": d1, "timezone": "UTC"})
-              try:
-                  with urllib.request.urlopen("https://historical-forecast-api.open-meteo.com/v1/forecast?" + q, timeout=60) as r:
-                      v = json.load(r).get("hourly", {}).get("temperature_2m") or []
-                  return len(v) > 0 and sum(x is not None for x in v) >= 0.9 * len(v)
-              except Exception as e:
-                  print(f"  {model} {d0}: {type(e).__name__}", file=sys.stderr)
-                  return False
+              for attempt in range(4):                     # Netzwerkfehler nicht als "nicht verfügbar" werten
+                  try:
+                      with urllib.request.urlopen("https://historical-forecast-api.open-meteo.com/v1/forecast?" + q, timeout=60) as r:
+                          v = json.load(r).get("hourly", {}).get("temperature_2m") or []
+                      return len(v) > 0 and sum(x is not None for x in v) >= 0.9 * len(v)
+                  except Exception as e:
+                      print(f"  {model} {d0}: {type(e).__name__} (Versuch {attempt + 1})", file=sys.stderr)
+                      time.sleep(5 * (attempt + 1))
+              return False
+
+          # min_forcing ist eine Mindestauflösung: feinere Modelle zählen auch
+          FINER = {"icon_d2": ["icon_d2", "meteoswiss_icon_ch2", "meteoswiss_icon_ch1"],
+                   "meteoswiss_icon_ch2": ["meteoswiss_icon_ch2", "meteoswiss_icon_ch1"],
+                   "meteoswiss_icon_ch1": ["meteoswiss_icon_ch1"]}
+
+          def has_any(d0, d1):
+              return any(has_model(m, d0, d1) for m in FINER.get(need, [need]))
 
           cand = c.get("seasons")
           if cand == "auto":
@@ -82,16 +92,16 @@ jobs:
               s = int(s)
               if not 2000 <= s <= 2026:
                   continue
-              if need and not avail[s].get(need):
+              if need and not any(avail[s].get(m) for m in FINER.get(need, [need])):
                   continue
               end = min(dt.date(s + 1, 7, 1), today - dt.timedelta(days=3))
               # Laufbeginn: 1.9., oder der erste Tag, an dem min_forcing im Archiv liegt (Binärsuche bis 15.12.)
               run_start = dt.date(s, 9, 1)
-              if need and not has_model(need, run_start.isoformat(), (run_start + dt.timedelta(days=1)).isoformat()):
+              if need and not has_any(run_start.isoformat(), (run_start + dt.timedelta(days=1)).isoformat()):
                   lo_d, hi_d = run_start, dt.date(s, 12, 15)
                   while (hi_d - lo_d).days > 1:
                       mid = lo_d + (hi_d - lo_d) / 2
-                      if has_model(need, mid.isoformat(), (mid + dt.timedelta(days=1)).isoformat()):
+                      if has_any(mid.isoformat(), (mid + dt.timedelta(days=1)).isoformat()):
                           hi_d = mid
                       else:
                           lo_d = mid
