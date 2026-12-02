@@ -147,12 +147,19 @@ def run_task(tag, title, X, y, meta, labels, keyf, L, out, tune=True, max_train=
         if calib:
             classes = list(gb.classes_)
             raw = gb.predict_proba(df.iloc[te])
-            cal = CalibratedClassifierCV(gb_model(cfg), method="isotonic", cv=3).fit(df.iloc[tr], ytr)
+            # Kalibrierung braucht je Klasse ein paar Beispiele in jedem der 3 Teile: seltene Klassen weglassen
+            cnt = Counter(ytr)
+            trc = [i for i in tr if cnt[y[i]] >= 30]
+            cal = CalibratedClassifierCV(gb_model(cfg), method="isotonic", cv=3).fit(df.iloc[trc], [y[i] for i in trc])
             pc = cal.predict_proba(df.iloc[te])
-            order = [list(cal.classes_).index(c) for c in classes]
+            cc = list(cal.classes_)
+            pc_full = np.zeros((len(te), len(classes)))
+            for k, c in enumerate(classes):
+                if c in cc:
+                    pc_full[:, k] = pc[:, cc.index(c)]
             oof_y += yte
             oof_raw += raw.tolist()
-            oof_cal += pc[:, order].tolist()
+            oof_cal += pc_full.tolist()
     # Tabelle: je Verfahren Mittel und Spannweite über die Testwinter
     L += ["| Verfahren | Treffer (Mittel) | balanc. (Mittel) | balanc. min–max | " +
           " | ".join(f"Test {w}" for w, _ in chosen) + " |", "|---|---|---|---|" + "---|" * len(chosen)]
