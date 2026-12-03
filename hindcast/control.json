@@ -2,19 +2,20 @@
   "_hilfe": "Kontrollfile für 'Validierung gegen SLF-Profile'. Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "era5_damped"
+    "ilwr_damped",
+    "dmp_wind",
+    "dmp_erosion",
+    "dmp_erosion_zwart"
   ],
   "seasons": [
-    2018,
-    2019,
-    2020,
-    2021
+    2024,
+    2025
   ],
   "season_range": [
     2016,
     2025
   ],
-  "min_forcing": null,
+  "min_forcing": "icon_d2",
   "tiles": [
     2,
     3,
@@ -29,7 +30,7 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Ältere Winter mit ERA5-Antrieb (für ML-Training, Teil E)",
+  "note": "Winderosion 2. Versuch: SNOW_EROSION = FREE in [SnowpackAdvanced]",
   "monitor": {
     "experiments": [
       "ilwr_damped"
