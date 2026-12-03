@@ -2,21 +2,19 @@
   "_hilfe": "Kontrollfile für 'Validierung gegen SLF-Profile'. Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "ilwr_damped",
-    "dmp_wind",
-    "dmp_erosion",
-    "dmp_zwart",
-    "dmp_erosion_zwart"
+    "era5_damped"
   ],
   "seasons": [
-    2024,
-    2025
+    2018,
+    2019,
+    2020,
+    2021
   ],
   "season_range": [
     2016,
     2025
   ],
-  "min_forcing": "icon_d2",
+  "min_forcing": null,
   "tiles": [
     2,
     3,
@@ -31,7 +29,7 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Physik: Winderosion und Neuschnee-Dichte (Zwart) gegen ilwr_damped",
+  "note": "Ältere Winter mit ERA5-Antrieb (für ML-Training, Teil E)",
   "monitor": {
     "experiments": [
       "ilwr_damped"
