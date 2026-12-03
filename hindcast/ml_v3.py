@@ -377,6 +377,74 @@ def part_e(cl, profiles, by, D, extra_pat, L):
     per_winter(L, "Oberflächenklasse", y, {"nur ICON-Winter": p0, "ICON + ERA5-Winter": p1}, seas, idx)
 
 
+ASP = {"N": 0, "NNE": 22.5, "NE": 45, "ENE": 67.5, "E": 90, "ESE": 112.5, "SE": 135, "SSE": 157.5, "S": 180,
+       "SSW": 202.5, "SW": 225, "WSW": 247.5, "W": 270, "WNW": 292.5, "NW": 315, "NNW": 337.5}
+
+
+def _asp(p):
+    a = p.get("aspect")
+    if isinstance(a, str):
+        return ASP.get(a.strip().upper(), _f(a))
+    return _f(a)
+
+
+def part_f(profiles, L):
+    """Obergrenze: wie oft stimmen zwei Beobachter überein (gleicher Tag, nah, ähnliche Lage)?"""
+    by = defaultdict(list)
+    for p in profiles.values():
+        if p.get("t") and p.get("surface") in C and _f(p.get("lat")) is not None and _f(p.get("lon")) is not None:
+            by[p["t"][:10]].append(p)
+    L += ["## F  Obergrenze: Übereinstimmung zwischen zwei Beobachtern", "",
+          "Paare von SLF-Profilen am selben Tag (bzw. 1 Tag auseinander). Ähnliche Lage: Exposition höchstens "
+          "45° verschieden (oder beide flach, Neigung < 10°). So gut kann kein Modell werden, das nur die Lage kennt.", ""]
+    L += ["| Paare | n | gleiche Oberflächenklasse | Härte ±1 Stufe | gleiche Kornform-Gruppe |", "|---|---|---|---|---|"]
+
+    def stats(name, pairs):
+        if not pairs:
+            L.append(f"| {name} | 0 | – | – | – |")
+            return
+        same = sum(a["surface"] == b["surface"] for a, b in pairs) / len(pairs)
+        hp = [(_top(a), _top(b)) for a, b in pairs]
+        hp = [(x.get("hardness"), y.get("hardness")) for x, y in hp if x and y]
+        hp = [(x, y) for x, y in hp if x is not None and y is not None]
+        gp = [(GRAIN_GROUP.get((_top(a) or {}).get("form") or ""), GRAIN_GROUP.get((_top(b) or {}).get("form") or ""))
+              for a, b in pairs]
+        gp = [(x, y) for x, y in gp if x and y]
+        h = f"{sum(abs(x - y) <= 1 for x, y in hp) / len(hp):.0%}" if hp else "–"
+        g = f"{sum(x == y for x, y in gp) / len(gp):.0%}" if gp else "–"
+        L.append(f"| {name} | {len(pairs)} | {same:.0%} | {h} | {g} |")
+
+    def pairs(max_km, max_dz, similar, lag):
+        out = []
+        days = sorted(by)
+        for d in days:
+            d2 = date.fromordinal(date.fromisoformat(d).toordinal() + lag).isoformat()
+            A, B = by[d], by.get(d2, [])
+            for i, a in enumerate(A):
+                for b in (A[i + 1:] if lag == 0 else B):
+                    km = 111.2 * math.hypot(a["lat"] - b["lat"], (a["lon"] - b["lon"]) * math.cos(math.radians(a["lat"])))
+                    za, zb = _f(a.get("elev")), _f(b.get("elev"))
+                    if km > max_km or (za is not None and zb is not None and abs(za - zb) > max_dz):
+                        continue
+                    if similar:
+                        sa, sb = _f(a.get("slope")) or 0, _f(b.get("slope")) or 0
+                        aa, ab = _asp(a), _asp(b)
+                        flat = sa < 10 and sb < 10
+                        if not flat:
+                            if aa is None or ab is None or sa < 10 or sb < 10:
+                                continue
+                            if abs((aa - ab + 180) % 360 - 180) > 45:
+                                continue
+                    out.append((a, b))
+        return out
+    stats("gleicher Tag, <= 5 km, <= 200 m, ähnliche Lage", pairs(5, 200, True, 0))
+    stats("gleicher Tag, <= 10 km, <= 300 m, ähnliche Lage", pairs(10, 300, True, 0))
+    stats("gleicher Tag, <= 10 km, <= 300 m, beliebige Lage", pairs(10, 300, False, 0))
+    stats("1 Tag später, <= 10 km, <= 300 m, ähnliche Lage", pairs(10, 300, True, 1))
+    stats("gleicher Tag, beliebig weit (Zufall)", pairs(1e9, 1e9, False, 0)[:20000])
+    L += ["", "_Zum Vergleich: Modell + Random Forest 47 % gleiche Klasse; App-Label 45 %._", ""]
+
+
 def main(a):
     sys.path.insert(0, str(Path(a.model_dir).resolve()))
     from variant_a import classify as cl
@@ -401,13 +469,16 @@ def main(a):
         finally:
             (out / "ml_v3_report.md").write_text("\n".join(L) + "\n", encoding="utf-8")
 
-    run("A", lambda: part_a(D, L))
-    XB = run("B", lambda: part_b(D, L))
+    if not a.skip_abc:
+        run("A", lambda: part_a(D, L))
+        XB = run("B", lambda: part_b(D, L))
     if XB is None:
         XB = [D["X"][i] + D["NB"][i] for i in range(len(D["X"]))]
-    run("C", lambda: part_c(D, L, XB))
+    if not a.skip_abc:
+        run("C", lambda: part_c(D, L, XB))
     run("D", lambda: part_d(cl, profiles, by, exps, L))
     run("E", lambda: part_e(cl, profiles, by, D, a.extra, L))
+    run("F", lambda: part_f(profiles, L))
     print("\n".join(L))
 
 
@@ -418,4 +489,5 @@ if __name__ == "__main__":
     ap.add_argument("--exp", action="append", required=True, help="name=muster; das erste ist die Basis")
     ap.add_argument("--extra", default=None, help="Modellprofile älterer Winter (ERA5) für Teil E")
     ap.add_argument("--out", default="ml")
+    ap.add_argument("--skip-abc", action="store_true", help="nur D, E, F")
     main(ap.parse_args())

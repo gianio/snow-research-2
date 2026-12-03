@@ -41,6 +41,7 @@ jobs:
           v3 = c.get("v3_experiments") or [c.get("experiment", "baseline")]
           print("v3_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in v3))
           print(f"v3_extra={c.get('v3_extra') or ''}")
+          print(f"v3_flags={'--skip-abc' if c.get('v3_skip_abc') else ''}")
           PY
           cat "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -197,7 +198,7 @@ jobs:
         run: |
           X="${{ steps.c.outputs.v3_extra }}"
           python -u hindcast/ml_v3.py --model-dir model --profiles "data/profiles_*.jsonl" \
-            ${{ steps.c.outputs.v3_args }} ${X:+--extra "dl/out/model_${X}_*.jsonl"} --out ml
+            ${{ steps.c.outputs.v3_args }} ${X:+--extra "dl/out/model_${X}_*.jsonl"} ${{ steps.c.outputs.v3_flags }} --out ml
           cat ml/ml_v3_report.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: steps.c.outputs.run == 'true'
