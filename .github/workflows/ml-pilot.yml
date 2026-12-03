@@ -37,6 +37,10 @@ jobs:
           print(f"surface_rule={'true' if c.get('surface_rule') else 'false'}")
           print(f"ml_v2={'true' if c.get('ml_v2') else 'false'}")
           print(f"surface_rf={'true' if c.get('surface_rf') else 'false'}")
+          print(f"ml_v3={'true' if c.get('ml_v3') else 'false'}")
+          v3 = c.get("v3_experiments") or [c.get("experiment", "baseline")]
+          print("v3_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in v3))
+          print(f"v3_extra={c.get('v3_extra') or ''}")
           PY
           cat "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -48,6 +52,66 @@ jobs:
       - if: steps.c.outputs.run == 'true'
         run: pip install numpy pandas scikit-learn lightgbm requests pdfminer.six pyyaml
 
+      - name: PDF-Cache 2016
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2016')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2016-none", restore-keys: "sds-pdf-2016-"}
+      - name: Profile 2016 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2016')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2016-09-01 --end 2017-07-01 \
+            --cache data/sds --out data/profiles_2016.jsonl
+          rm -rf data/sds
+      - name: PDF-Cache 2017
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2017')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2017-none", restore-keys: "sds-pdf-2017-"}
+      - name: Profile 2017 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2017')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2017-09-01 --end 2018-07-01 \
+            --cache data/sds --out data/profiles_2017.jsonl
+          rm -rf data/sds
+      - name: PDF-Cache 2018
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2018')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2018-none", restore-keys: "sds-pdf-2018-"}
+      - name: Profile 2018 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2018')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2018-09-01 --end 2019-07-01 \
+            --cache data/sds --out data/profiles_2018.jsonl
+          rm -rf data/sds
+      - name: PDF-Cache 2019
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2019')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2019-none", restore-keys: "sds-pdf-2019-"}
+      - name: Profile 2019 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2019')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2019-09-01 --end 2020-07-01 \
+            --cache data/sds --out data/profiles_2019.jsonl
+          rm -rf data/sds
+      - name: PDF-Cache 2020
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2020')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2020-none", restore-keys: "sds-pdf-2020-"}
+      - name: Profile 2020 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2020')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2020-09-01 --end 2021-07-01 \
+            --cache data/sds --out data/profiles_2020.jsonl
+          rm -rf data/sds
+      - name: PDF-Cache 2021
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2021')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2021-none", restore-keys: "sds-pdf-2021-"}
+      - name: Profile 2021 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2021')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2021-09-01 --end 2022-07-01 \
+            --cache data/sds --out data/profiles_2021.jsonl
+          rm -rf data/sds
       - name: PDF-Cache 2022
         if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2022')
         uses: actions/cache/restore@v4
@@ -95,7 +159,7 @@ jobs:
         run: |
           mkdir -p dl/out
           for R in ${{ steps.c.outputs.source_runs }}; do
-            gh run download "$R" -R "${{ github.repository }}" -p "model-${{ steps.c.outputs.experiment }}-*" -D "dl/r$R"
+            gh run download "$R" -R "${{ github.repository }}" -p "model-*" -D "dl/r$R"
             find "dl/r$R" -name "model_*.jsonl" -exec cp {} dl/out/ \;
           done
           ls dl/out | wc -l
@@ -128,6 +192,13 @@ jobs:
             --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" \
             --train "${{ steps.c.outputs.train }}" --test "${{ steps.c.outputs.test }}" --out ml
           cat ml/surface_rule.md >> "$GITHUB_STEP_SUMMARY"
+      - name: ML v3 (Schwellen, Nachbar-Beobachtungen, Zielgrössen, Physik, ältere Winter)
+        if: steps.c.outputs.run == 'true' && steps.c.outputs.ml_v3 == 'true'
+        run: |
+          X="${{ steps.c.outputs.v3_extra }}"
+          python -u hindcast/ml_v3.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            ${{ steps.c.outputs.v3_args }} ${X:+--extra "dl/out/model_${X}_*.jsonl"} --out ml
+          cat ml/ml_v3_report.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: steps.c.outputs.run == 'true'
         with: {name: ml-pilot, path: ml/, retention-days: 90}

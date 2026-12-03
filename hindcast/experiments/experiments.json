@@ -57,5 +57,53 @@
    "no_era5"
   ],
   "beschreibung": "Antrieb nur ERA5 (25 km)"
+ },
+ "dmp_wind": {
+  "parts": [
+   "ilwr_cloud",
+   "ilwr_damped",
+   "wind_high"
+  ],
+  "beschreibung": "ilwr_damped + Wind über 2000 m teils aus 700 hPa"
+ },
+ "dmp_erosion": {
+  "parts": [
+   "ilwr_cloud",
+   "ilwr_damped",
+   "wind_high",
+   "snow_erosion"
+  ],
+  "beschreibung": "ilwr_damped + Höhenwind + Winderosion (SNOW_EROSION)"
+ },
+ "dmp_zwart": {
+  "parts": [
+   "ilwr_cloud",
+   "ilwr_damped",
+   "wind_high",
+   "hn_zwart"
+  ],
+  "beschreibung": "ilwr_damped + Höhenwind + Neuschnee-Dichte nach Zwart"
+ },
+ "dmp_erosion_zwart": {
+  "parts": [
+   "ilwr_cloud",
+   "ilwr_damped",
+   "wind_high",
+   "snow_erosion",
+   "hn_zwart"
+  ],
+  "beschreibung": "ilwr_damped + Höhenwind + Winderosion + Zwart"
+ },
+ "era5_damped": {
+  "parts": [
+   "forcing_era5",
+   "ilwr_cloud",
+   "ilwr_damped"
+  ],
+  "own_forcing": true,
+  "skip": [
+   "no_era5"
+  ],
+  "beschreibung": "Antrieb nur ERA5 (25 km) + ilwr_damped -- für Winter vor ICON-D2"
  }
 }
