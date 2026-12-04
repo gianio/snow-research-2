@@ -3,6 +3,10 @@
   "run": true,
   "experiment": "ilwr_damped",
   "seasons": [
+    2018,
+    2019,
+    2020,
+    2021,
     2022,
     2023,
     2024,
@@ -12,10 +16,12 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Kleines neuronales Netz (MLP, CNN) gegen alle Verfahren, plus Test 2026/27 (Lauf 2)",
+  "note": "Neuronales Netz gegen alle Verfahren, mit und ohne ERA5-Winter 2018-2021 im Training",
   "source_runs": [
     46905869877,
-    46974905180
+    46974905180,
+    47100908565,
+    47100932203
   ],
   "ml": false,
   "surface_rule": false,

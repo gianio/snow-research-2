@@ -215,9 +215,11 @@ jobs:
         if: steps.c.outputs.run == 'true' && steps.c.outputs.nn == 'true'
         run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu
+          X="${{ steps.c.outputs.v3_extra }}"
           python -u hindcast/nn_surface.py --model-dir model --profiles "data/profiles_*.jsonl" \
-            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --out ml
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" \
+            ${X:+--extra "dl/out/model_${X}_*.jsonl"} --out ml
           cat ml/nn_report.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
-        if: steps.c.outputs.run == 'true'
+        if: always() && steps.c.outputs.run == 'true'
         with: {name: ml-pilot, path: ml/, retention-days: 90}
