@@ -140,7 +140,12 @@ def rf(params=None, kind="rf"):
         elif kind == "brf":
             from imblearn.ensemble import BalancedRandomForestClassifier
             q = {k: v for k, v in prm.items() if k != "class_weight"}
-            m = BalancedRandomForestClassifier(sampling_strategy="all", replacement=True, bootstrap=False, **q)
+            # Untersampling auf die kleinste Klasse mit >= 50 Beispielen (sonst zieht 'none' mit 6 Profilen
+            # jeden Baum auf ~40 Beispiele herunter); kleinere Klassen bleiben ganz.
+            cnt = Counter(y.tolist())
+            n_t = min([v for v in cnt.values() if v >= 50] or [max(cnt.values())])
+            m = BalancedRandomForestClassifier(sampling_strategy={c: min(v, n_t) for c, v in cnt.items()},
+                                               replacement=True, bootstrap=False, **q)
         else:
             m = RandomForestClassifier(**prm)
         m.fit(X, y, sample_weight=w)
@@ -261,7 +266,7 @@ def main(a):
          f"Beobachter-Paare (gleicher Tag, <= 10 km, <= 300 m, ähnliche Lage): {npair}, davon {ndis} uneinig "
          f"({ndis / max(1, npair):.0%}); {nw} Profile erhalten Gewicht 0.5.", ""]
     names = ["0 RF ausgeliefert", "1 RF + Entscheidungsregel", "2 RF + Wetter", "3 Stufenweise",
-             "4a RF Feinschliff (verschachtelt)", "4b ExtraTrees", "4c Balanced RF", "5 RF + Beobachter-Gewichte",
+             "4a RF Feinschliff (verschachtelt)", "4b ExtraTrees", "4c Balanced RF (Untersampling)", "5 RF + Beobachter-Gewichte",
              "K Kombination 2+5+1"]
     if Xw is None:
         names = [n for n in names if not n.startswith(("2", "K"))]
@@ -279,7 +284,7 @@ def main(a):
         out["3 Stufenweise"] = calibrated(hier(), Xb, y, seas, tr, te)[0]
         out["4a RF Feinschliff (verschachtelt)"] = calibrated(rf(tune(Xb, y, seas, tr, log)), Xb, y, seas, tr, te)[0]
         out["4b ExtraTrees"] = calibrated(rf(kind="et"), Xb, y, seas, tr, te)[0]
-        out["4c Balanced RF"] = calibrated(rf(kind="brf"), Xb, y, seas, tr, te)[0]
+        out["4c Balanced RF (Untersampling)"] = calibrated(rf(kind="brf"), Xb, y, seas, tr, te)[0]
         out["5 RF + Beobachter-Gewichte"] = calibrated(rf(), Xb, y, seas, tr, te, w=D["w"])[0]
         if Xw is not None:
             Pk, Ok = calibrated(rf(), Xw, y, seas, tr, te, w=D["w"])
