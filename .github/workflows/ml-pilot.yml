@@ -42,6 +42,7 @@ jobs:
           print("v3_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in v3))
           print(f"v3_extra={c.get('v3_extra') or ''}")
           print(f"v3_flags={'--skip-abc' if c.get('v3_skip_abc') else ''}")
+          print(f"nn={'true' if c.get('nn') else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -153,6 +154,16 @@ jobs:
           python -u hindcast/sds_profiles.py --model-dir model --start 2025-09-01 --end 2026-07-01 \
             --cache data/sds --out data/profiles_2025.jsonl
           rm -rf data/sds
+      - name: PDF-Cache 2026
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2026')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2026-none", restore-keys: "sds-pdf-2026-"}
+      - name: Profile 2026 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2026')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2026-09-01 --end 2027-07-01 \
+            --cache data/sds --out data/profiles_2026.jsonl
+          rm -rf data/sds
       - name: Modellprofile aus den Läufen ${{ steps.c.outputs.source_runs }}
         if: steps.c.outputs.run == 'true'
         env:
@@ -200,6 +211,13 @@ jobs:
           python -u hindcast/ml_v3.py --model-dir model --profiles "data/profiles_*.jsonl" \
             ${{ steps.c.outputs.v3_args }} ${X:+--extra "dl/out/model_${X}_*.jsonl"} ${{ steps.c.outputs.v3_flags }} --out ml
           cat ml/ml_v3_report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Kleines neuronales Netz (MLP, CNN) gegen alle Verfahren
+        if: steps.c.outputs.run == 'true' && steps.c.outputs.nn == 'true'
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -u hindcast/nn_surface.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --out ml
+          cat ml/nn_report.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: steps.c.outputs.run == 'true'
         with: {name: ml-pilot, path: ml/, retention-days: 90}

@@ -3,29 +3,25 @@
   "run": true,
   "experiment": "ilwr_damped",
   "seasons": [
-    2018,
-    2019,
-    2020,
-    2021,
     2022,
     2023,
     2024,
-    2025
+    2025,
+    2026
   ],
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "ML v3 Teil D-F: Physik, ERA5-Winter, Beobachter-Übereinstimmung",
+  "note": "Kleines neuronales Netz (MLP, CNN) gegen alle Verfahren, plus Test 2026/27",
   "source_runs": [
     46905869877,
-    47100908565,
-    47100932203
+    46974905180
   ],
   "ml": false,
   "surface_rule": false,
   "ml_v2": false,
   "surface_rf": false,
-  "ml_v3": true,
+  "ml_v3": false,
   "v3_experiments": [
     "ilwr_damped",
     "dmp_wind",
@@ -34,5 +30,6 @@
     "dmp_erosion_zwart"
   ],
   "v3_extra": "era5_damped",
-  "v3_skip_abc": true
+  "v3_skip_abc": true,
+  "nn": true
 }
