@@ -43,6 +43,7 @@ jobs:
           print(f"v3_extra={c.get('v3_extra') or ''}")
           print(f"v3_flags={'--skip-abc' if c.get('v3_skip_abc') else ''}")
           print(f"nn={'true' if c.get('nn') else 'false'}")
+          print(f"rf_v2={'true' if c.get('rf_v2') else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -52,7 +53,7 @@ jobs:
         if: steps.c.outputs.run == 'true'
         with: {python-version: "3.12"}
       - if: steps.c.outputs.run == 'true'
-        run: pip install numpy pandas scikit-learn lightgbm requests pdfminer.six pyyaml
+        run: pip install numpy pandas scikit-learn lightgbm imbalanced-learn requests pdfminer.six pyyaml
 
       - name: PDF-Cache 2016
         if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2016')
@@ -220,6 +221,12 @@ jobs:
             --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" \
             ${X:+--extra "dl/out/model_${X}_*.jsonl"} --out ml
           cat ml/nn_report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Random Forest anders aufgesetzt (Varianten 1-5)
+        if: steps.c.outputs.run == 'true' && steps.c.outputs.rf_v2 == 'true'
+        run: |
+          python -u hindcast/rf_v2.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --out ml
+          cat ml/rf_v2_report.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always() && steps.c.outputs.run == 'true'
         with: {name: ml-pilot, path: ml/, retention-days: 90}
