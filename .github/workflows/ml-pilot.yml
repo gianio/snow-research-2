@@ -161,7 +161,7 @@ jobs:
       - name: Profile 2026 lesen
         if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2026')
         run: |
-          python -u hindcast/sds_profiles.py --model-dir model --start 2026-09-01 --end 2027-07-01 \
+          python -u hindcast/sds_profiles.py --model-dir model --start 2026-09-01 --end "$(date -u -d yesterday +%F)" \
             --cache data/sds --out data/profiles_2026.jsonl
           rm -rf data/sds
       - name: Modellprofile aus den Läufen ${{ steps.c.outputs.source_runs }}
