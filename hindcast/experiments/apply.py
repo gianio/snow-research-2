@@ -32,8 +32,12 @@ def apply(model_dir, experiment, extra=()):
     skip = set(exps[experiment].get("skip", []))          # z. B. forcing_era5 ohne no_era5
     extra = [p for p in extra if p not in skip]
     parts = ALWAYS + list(extra) + [p for p in exps[experiment]["parts"] if p not in ALWAYS and p not in extra]
+    params = exps[experiment].get("params", {})
     for p in parts:
-        for rel, old, new in load(p).EDITS:
+        mod = load(p)
+        # Bausteine mit Stellgrösse: edits(params) statt fester EDITS (Teil C, Parametersuche)
+        edits = mod.edits(params) if hasattr(mod, "edits") else mod.EDITS
+        for rel, old, new in edits:
             f = Path(model_dir) / rel
             s = f.read_text()
             n = s.count(old)
@@ -41,7 +45,7 @@ def apply(model_dir, experiment, extra=()):
                 sys.exit(f"{p}: Stelle in {rel} {n}x gefunden (erwartet 1) - Modell geändert?")
             f.write_text(s.replace(old, new))
         print(f"  Baustein {p} angewendet")
-    print(f"Experiment {experiment}: {exps[experiment]['beschreibung']}")
+    print(f"Experiment {experiment}: {exps[experiment]['beschreibung']}" + (f" {params}" if params else ""))
 
 
 if __name__ == "__main__":
