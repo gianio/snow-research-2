@@ -11,7 +11,7 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "V1/V2/V5/V7/V8/V9: Kartenklasse über 4 Winter (Hindcast mit --app-dir, Lauf 47549965735), RF-Karte, Entscheidungsgewichte, Schwellen-Kalibrierung, ICON-Schneehöhe als Nachbau",
+  "note": "V1/V2/V5/V7/V8/V9: Kartenklasse über 4 Winter (Hindcast mit --app-dir, Lauf 47549965735), RF-Karte, Entscheidungsgewichte, Schwellen-Kalibrierung, ICON-Schneehöhe als Nachbau (ICON-Werte aus Lauf 47550015608)",
   "source_runs": [
     47549965735
   ],
@@ -44,5 +44,6 @@
     "c_kt_obs_sw",
     "c_kt_obs"
   ],
-  "app_ref": "f2f8950be64c1ffcfed082f7a84821d522b7c39d"
+  "app_ref": "f2f8950be64c1ffcfed082f7a84821d522b7c39d",
+  "icon_hs_from": 47550015608
 }

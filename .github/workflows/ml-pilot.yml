@@ -58,6 +58,7 @@ jobs:
           print(f"kk_base={kk[0] if kk else ''}")
           print(f"app_ref={c.get('app_ref') or 'main'}")
           print(f"icon_hs={'true' if c.get('icon_hs') else 'false'}")
+          print(f"icon_hs_from={c.get('icon_hs_from') or ''}")
           print(f"lernkurve={'true' if c.get('lernkurve') else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
@@ -285,8 +286,16 @@ jobs:
           cat ml/lernkurve.md >> "$GITHUB_STEP_SUMMARY"
       - name: "V9: ICON-Schneehöhe an den Profilen (Nachbau)"
         if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.icon_hs == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python -u hindcast/icon_hs.py --profiles "data/profiles_*.jsonl" --out data/icon_hs.json
+          if [ -n "${{ steps.c.outputs.icon_hs_from }}" ]; then
+            # schon geholt (dauert sonst gut 2 h): aus dem ml-pilot-Artefakt jenes Laufs
+            gh run download "${{ steps.c.outputs.icon_hs_from }}" -R "${{ github.repository }}" -n ml-pilot -D dl/icon_prev
+            cp dl/icon_prev/icon_hs.json data/icon_hs.json
+          else
+            python -u hindcast/icon_hs.py --profiles "data/profiles_*.jsonl" --out data/icon_hs.json
+          fi
           cp data/icon_hs.json ml/
       - name: Aktueller App-Stand (Kartenklasse, Schwellen-Kalibrierung)
         if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.kartenklasse == 'true'
