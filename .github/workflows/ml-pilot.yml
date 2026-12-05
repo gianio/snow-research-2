@@ -51,6 +51,7 @@ jobs:
           print(f"c_eval={'true' if ce else 'false'}")
           print(f"c_eval_base={c.get('c_eval_base', 'c_base')}")
           print(f"tsurf_check={'true' if c.get('tsurf_check') else 'false'}")
+          print(f"mehrwert={'true' if c.get('mehrwert') else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -263,6 +264,12 @@ jobs:
           python -u hindcast/tsurf_check.py --profiles "data/profiles_*.jsonl" \
             --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --imis imis7 --out ml
           cat ml/tsurf_check.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "Mehrwert der SNOWPACK-Kette gegenüber einem Nachbau ohne sie"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.mehrwert == 'true'
+        run: |
+          python -u hindcast/mehrwert.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --out ml
+          cat ml/mehrwert.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always() && steps.c.outputs.run == 'true'
         with: {name: ml-pilot, path: ml/, retention-days: 90}

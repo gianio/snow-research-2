@@ -11,7 +11,7 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Oberflächentemperatur: Modell zu kalt oder Beobachter zu warm? (Bezug: Lufttemp. des Beobachters, IMIS TSS)",
+  "note": "Mehrwert: Nachbau nur mit Wetter vs SNOWPACK vs beides (gleiche Profile, gleiches Verfahren)",
   "source_runs": [
     47508547049
   ],
@@ -35,5 +35,6 @@
   "station_check": false,
   "c_eval": [],
   "c_eval_base": "c_kt_p120",
-  "tsurf_check": true
+  "tsurf_check": false,
+  "mehrwert": true
 }
