@@ -2,10 +2,14 @@
   "_hilfe": "Kontrollfile für 'Validierung gegen SLF-Profile'. Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "c_kt_p110",
-    "c_kt_p120"
+    "c_kt_p120",
+    "c_ktn_fb",
+    "c_kt_w13",
+    "c_kt_w13_ez"
   ],
   "seasons": [
+    2022,
+    2023,
     2024,
     2025
   ],
@@ -28,7 +32,7 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "C Stufe 3: beste Kombination + Niederschlagsfaktor für die Schneehöhe",
+  "note": "D: neue Basis c_kt_p120 über 4 Winter (RF neu trainieren) + NEUTRAL mit Rückfall + Windkorrektur",
   "monitor": {
     "experiments": [
       "ilwr_damped"
