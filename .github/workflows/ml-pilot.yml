@@ -46,6 +46,9 @@ jobs:
           print(f"rf_v2={'true' if c.get('rf_v2') else 'false'}")
           print(f"error_diag={'true' if c.get('error_diag') else 'false'}")
           print(f"station_check={'true' if c.get('station_check') else 'false'}")
+          ce = c.get("c_eval") or []
+          print("c_eval_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in ce))
+          print(f"c_eval={'true' if ce else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -241,6 +244,12 @@ jobs:
         run: |
           python -u hindcast/station_check.py --seasons 2022 2023 2024 2025 --out ml
           cat ml/station_check.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "C: Physik-Experimente gegen die Profile"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.c_eval == 'true'
+        run: |
+          python -u hindcast/c_eval.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            ${{ steps.c.outputs.c_eval_args }} --base c_base --out ml
+          cat ml/c_eval.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always() && steps.c.outputs.run == 'true'
         with: {name: ml-pilot, path: ml/, retention-days: 90}
