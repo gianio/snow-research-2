@@ -1,24 +1,24 @@
 {
   "_hilfe": "Kontrollfile für den ML-Pilot (Random Forest / Gradient Boosting). Ändern + pushen startet ihn.",
   "run": true,
-  "experiment": "ilwr_damped",
+  "experiment": "c_kt_p120",
   "seasons": [
+    2022,
+    2023,
     2024,
     2025
   ],
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "C Stufe 3 auswerten",
+  "note": "D auswerten: surface_rf neu auf c_kt_p120, NEUTRAL-Rückfall, Wind",
   "source_runs": [
-    47493517656,
-    47498410826,
-    47502458149
+    47508547049
   ],
   "ml": false,
   "surface_rule": false,
   "ml_v2": false,
-  "surface_rf": false,
+  "surface_rf": true,
   "ml_v3": false,
   "v3_experiments": [
     "ilwr_damped",
@@ -34,10 +34,10 @@
   "error_diag": false,
   "station_check": false,
   "c_eval": [
-    "c_base",
-    "c_k08_terrain",
-    "c_kt_p110",
     "c_kt_p120",
-    "c_schloegl"
-  ]
+    "c_ktn_fb",
+    "c_kt_w13",
+    "c_kt_w13_ez"
+  ],
+  "c_eval_base": "c_kt_p120"
 }
