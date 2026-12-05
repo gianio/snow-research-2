@@ -3,19 +3,15 @@
   "run": true,
   "experiment": "ilwr_damped",
   "seasons": [
-    2022,
-    2023,
     2024,
-    2025,
-    2026
+    2025
   ],
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "A Fehler-Diagnose + B Antrieb gegen Stationen",
+  "note": "C Stufe 1 auswerten",
   "source_runs": [
-    46905869877,
-    46974905180
+    47493517656
   ],
   "ml": false,
   "surface_rule": false,
@@ -33,6 +29,15 @@
   "v3_skip_abc": true,
   "nn": false,
   "rf_v2": false,
-  "error_diag": true,
-  "station_check": true
+  "error_diag": false,
+  "station_check": false,
+  "c_eval": [
+    "c_base",
+    "c_k08",
+    "c_k10",
+    "c_neutral",
+    "c_holtslag",
+    "c_z0",
+    "c_terrain"
+  ]
 }
