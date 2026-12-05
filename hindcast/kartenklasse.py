@@ -169,6 +169,29 @@ def table(L, y, R, days, pairs):
         L += ["", "_Prozentpunkte, 95 %-Intervall über Beobachtungstage; enthält es 0, ist der Unterschied nicht gesichert._", ""]
 
 
+def bal_wo_none(L, y, R, days, pairs, drop="none"):
+    """Balancierte Treffer ohne die Klasse `drop` (bei "none" nur eine Handvoll Profile: ein Treffer
+    dort verschiebt die balancierten Treffer über 7 Klassen um mehrere Punkte)."""
+    keep = [i for i in range(len(y)) if y[i] != drop]
+    n_drop = len(y) - len(keep)
+
+    def bal(p, idx):
+        cs = sorted({y[i] for i in idx})
+        return float(np.mean([np.mean([p[i] == c for i in idx if y[i] == c]) for c in cs]))
+    L += [f"**Balanciert ohne `{drop}`** (dort nur {n_drop} Profile; Mittel der Trefferquoten der übrigen Klassen)", "",
+          "| Verfahren | balanc. ohne " + drop + " |", "|---|---|"]
+    for nm, p in R.items():
+        L.append(f"| {nm} | {bal(p, keep):.3f} |")
+    L += ["", "| Vergleich | Δ balanc. ohne " + drop + " |", "|---|---|"]
+    dk = [days[i] for i in keep]
+    for a_, b_ in pairs:
+        f = lambda idx, a_=a_, b_=b_: bal(R[a_], [keep[j] for j in idx]) - bal(R[b_], [keep[j] for j in idx])
+        d0 = f(list(range(len(keep))))
+        lo, hi = MW.boot(dk, f)
+        L.append(f"| {a_} − {b_} | {100 * d0:+.1f} [{100 * lo:+.1f}, {100 * hi:+.1f}] |")
+    L += [""]
+
+
 def confusion(L, y, p, title):
     L += [f"**{title}** (Zeilen beobachtet, Spalten Modell)", "", "| beob. \\ Modell | " + " | ".join(CL) + " |",
           "|---|" + "---|" * len(CL)]
@@ -214,7 +237,11 @@ def main(a):
         table(L, y, R, days, [("Kartenklasse heute (classify_ski6)", "App-Label (assess_ski_quality)"),
                               ("RF-Karte (V1: Klasse aus den RF-Wahrscheinlichkeiten)", "Kartenklasse heute (classify_ski6)"),
                               ("RF-Karte + Entscheidungsgewichte (V8)", "RF-Karte (V1: Klasse aus den RF-Wahrscheinlichkeiten)"),
-                              ("RF + Windgeschichte (V8)", "RF-Karte (V1: Klasse aus den RF-Wahrscheinlichkeiten)")])
+                              ("RF + Windgeschichte (V8)", "RF-Karte (V1: Klasse aus den RF-Wahrscheinlichkeiten)"),
+                              ("RF-Karte + Entscheidungsgewichte (V8)", "Kartenklasse heute (classify_ski6)")])
+        bal_wo_none(L, y, R, days, [("RF-Karte (V1: Klasse aus den RF-Wahrscheinlichkeiten)", "Kartenklasse heute (classify_ski6)"),
+                                    ("RF-Karte + Entscheidungsgewichte (V8)", "Kartenklasse heute (classify_ski6)"),
+                                    ("RF-Karte + Entscheidungsgewichte (V8)", "RF-Karte (V1: Klasse aus den RF-Wahrscheinlichkeiten)")])
         L += ["Entscheidungsgewichte je Testwinter (nur aus den Trainingswintern bestimmt; Faktor auf die kalibrierte "
               "Wahrscheinlichkeit, Treffer dort höchstens 3 Punkte unter ungewichtet):", ""]
         L += ["| Testwinter | " + " | ".join(CL) + " |", "|---|" + "---|" * len(CL)]
@@ -222,6 +249,9 @@ def main(a):
             L.append(f"| {w} | " + " | ".join(f"{x:g}" for x in v) + " |")
         mw = np.exp(np.mean([np.log(v) for v in Wt.values()], axis=0))
         L += ["", f"Mittel (geometrisch, für die App): `{json.dumps({c: round(float(x), 2) for c, x in zip(CL, mw)})}`", ""]
+        wall = tune_weights(P, y)
+        L += [f"Zum Vergleich, gesucht auf den Testwinter-Vorhersagen aller 4 Winter: "
+              f"`{json.dumps({c: round(float(x), 2) for c, x in zip(CL, wall)})}`", ""]
         confusion(L, y, R["Kartenklasse heute (classify_ski6)"], "Kartenklasse heute")
         confusion(L, y, rf, "RF-Karte")
         # Kälte-Krusten

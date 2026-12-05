@@ -59,6 +59,7 @@ jobs:
           print(f"app_ref={c.get('app_ref') or 'main'}")
           print(f"icon_hs={'true' if c.get('icon_hs') else 'false'}")
           print(f"icon_hs_from={c.get('icon_hs_from') or ''}")
+          print(f"kk_calib={'false' if c.get('ski6_calib') is False else 'true'}")
           print(f"lernkurve={'true' if c.get('lernkurve') else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
@@ -296,7 +297,7 @@ jobs:
           else
             python -u hindcast/icon_hs.py --profiles "data/profiles_*.jsonl" --out data/icon_hs.json
           fi
-          cp data/icon_hs.json ml/
+          mkdir -p ml && cp data/icon_hs.json ml/
       - name: Aktueller App-Stand (Kartenklasse, Schwellen-Kalibrierung)
         if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.kartenklasse == 'true'
         uses: actions/checkout@v4
@@ -309,7 +310,7 @@ jobs:
             ${{ steps.c.outputs.kk_args }} --base ${{ steps.c.outputs.kk_base }} $I --out ml
           cat ml/kartenklasse.md >> "$GITHUB_STEP_SUMMARY"
       - name: "V2: Schwellen der Kartenklasse auf 4 Wintern"
-        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.kartenklasse == 'true'
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.kartenklasse == 'true' && steps.c.outputs.kk_calib == 'true'
         run: |
           python -u hindcast/ski6_calib.py --app-dir app --rows ml/ski6_rows.json --out ml
           cat ml/ski6_calib.md >> "$GITHUB_STEP_SUMMARY"
