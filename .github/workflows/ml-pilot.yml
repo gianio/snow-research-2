@@ -50,6 +50,7 @@ jobs:
           print("c_eval_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in ce))
           print(f"c_eval={'true' if ce else 'false'}")
           print(f"c_eval_base={c.get('c_eval_base', 'c_base')}")
+          print(f"tsurf_check={'true' if c.get('tsurf_check') else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -251,6 +252,17 @@ jobs:
           python -u hindcast/c_eval.py --model-dir model --profiles "data/profiles_*.jsonl" \
             ${{ steps.c.outputs.c_eval_args }} --base ${{ steps.c.outputs.c_eval_base }} --out ml
           cat ml/c_eval.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "Oberflächentemperatur: Modell zu kalt oder Beobachter zu warm?"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.tsurf_check == 'true'
+        run: |
+          mkdir -p imis7
+          curl -s -m 60 https://measurement-api.slf.ch/public/api/imis/stations -o imis7/stations.json || true
+          python3 -c "import json;[print(s['code']) for s in json.load(open('imis7/stations.json')) if s.get('type')=='SNOW_FLAT']" > imis7/codes.txt || true
+          xargs -P 8 -I{} curl -s -m 30 https://measurement-api.slf.ch/public/api/imis/station/{}/measurements -o imis7/{}.json < imis7/codes.txt || true
+          rm -f imis7/stations.json
+          python -u hindcast/tsurf_check.py --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --imis imis7 --out ml
+          cat ml/tsurf_check.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always() && steps.c.outputs.run == 'true'
         with: {name: ml-pilot, path: ml/, retention-days: 90}

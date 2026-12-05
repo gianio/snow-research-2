@@ -11,14 +11,14 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "D auswerten: surface_rf neu auf c_kt_p120, NEUTRAL-Rückfall, Wind",
+  "note": "Oberflächentemperatur: Modell zu kalt oder Beobachter zu warm? (Bezug: Lufttemp. des Beobachters, IMIS TSS)",
   "source_runs": [
     47508547049
   ],
   "ml": false,
   "surface_rule": false,
   "ml_v2": false,
-  "surface_rf": true,
+  "surface_rf": false,
   "ml_v3": false,
   "v3_experiments": [
     "ilwr_damped",
@@ -33,11 +33,7 @@
   "rf_v2": false,
   "error_diag": false,
   "station_check": false,
-  "c_eval": [
-    "c_kt_p120",
-    "c_ktn_fb",
-    "c_kt_w13",
-    "c_kt_w13_ez"
-  ],
-  "c_eval_base": "c_kt_p120"
+  "c_eval": [],
+  "c_eval_base": "c_kt_p120",
+  "tsurf_check": true
 }
