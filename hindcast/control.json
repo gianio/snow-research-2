@@ -2,11 +2,8 @@
   "_hilfe": "Kontrollfile für 'Validierung gegen SLF-Profile'. Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "c_richardson",
-    "c_loglin",
-    "c_schloegl",
-    "c_neutral15",
-    "c_k08_terrain"
+    "c_kt_p110",
+    "c_kt_p120"
   ],
   "seasons": [
     2024,
@@ -31,7 +28,7 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "C Stufe 2: andere Stabilitätsschemata (adaptive Schritte), neutral mit 15 min, Kombination k0.8 + Gelände",
+  "note": "C Stufe 3: beste Kombination + Niederschlagsfaktor für die Schneehöhe",
   "monitor": {
     "experiments": [
       "ilwr_damped"
