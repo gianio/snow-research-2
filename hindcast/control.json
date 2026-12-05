@@ -2,10 +2,13 @@
   "_hilfe": "Kontrollfile für 'Validierung gegen SLF-Profile'. Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "ilwr_damped",
-    "dmp_wind",
-    "dmp_erosion",
-    "dmp_erosion_zwart"
+    "c_base",
+    "c_k08",
+    "c_k10",
+    "c_neutral",
+    "c_holtslag",
+    "c_z0",
+    "c_terrain"
   ],
   "seasons": [
     2024,
@@ -26,11 +29,11 @@
     8
   ],
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "step_h": 6,
+  "step_h": 1,
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Winderosion 2. Versuch: SNOW_EROSION = FREE in [SnowpackAdvanced]",
+  "note": "C Stufe 1: Physik einzeln (Langwelle-Dämpfung, Stabilität, Rauigkeit, Gelände-Langwelle), stündliche Profile",
   "monitor": {
     "experiments": [
       "ilwr_damped"

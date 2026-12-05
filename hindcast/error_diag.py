@@ -162,6 +162,7 @@ def load(a):
         mp = sp.Profile(pid="m", t=None, lat=0, lon=0, hs=mhs)
         mp.layers = [sp.Layer(L["bottom"], L["top"], L["form"], L["form2"], L["crust"], L["hardness"], L["wet"]) for L in ml]
         ms = sp.observed(mp)[0] if mhs is not None else None
+        r["obs_s"], r["mod_s"] = obs, ms
         if obs and ms:
             r["crust_miss"] = float(ms != "crust") if obs == "crust" else None
             r["wet_miss"] = float(ms != "wet") if obs == "wet" else None

@@ -105,5 +105,82 @@
    "no_era5"
   ],
   "beschreibung": "Antrieb nur ERA5 (25 km) + ilwr_damped -- für Winter vor ICON-D2"
+ },
+ "c_base": {
+  "parts": [
+   "ilwr_cloud",
+   "ilwr_k"
+  ],
+  "params": {
+   "ilwr_k": 0.6
+  },
+  "beschreibung": "C Basis: wie ilwr_damped (Wolkenwirkung x 0.6), stündliche Profile"
+ },
+ "c_k08": {
+  "parts": [
+   "ilwr_cloud",
+   "ilwr_k"
+  ],
+  "params": {
+   "ilwr_k": 0.8
+  },
+  "beschreibung": "C: Wolkenwirkung x 0.8 (B: kein Bias bei 0.7, kleinster MAE bei 0.9)"
+ },
+ "c_k10": {
+  "parts": [
+   "ilwr_cloud",
+   "ilwr_k"
+  ],
+  "params": {
+   "ilwr_k": 1.0
+  },
+  "beschreibung": "C: Wolkenwirkung voll (= ilwr_cloud)"
+ },
+ "c_neutral": {
+  "parts": [
+   "ilwr_cloud",
+   "ilwr_k",
+   "stability"
+  ],
+  "params": {
+   "ilwr_k": 0.6,
+   "stability": "NEUTRAL"
+  },
+  "beschreibung": "C: neutrale Schichtung statt MO_MICHLMAYR"
+ },
+ "c_holtslag": {
+  "parts": [
+   "ilwr_cloud",
+   "ilwr_k",
+   "stability"
+  ],
+  "params": {
+   "ilwr_k": 0.6,
+   "stability": "MO_HOLTSLAG"
+  },
+  "beschreibung": "C: Stabilität nach Holtslag & De Bruin"
+ },
+ "c_z0": {
+  "parts": [
+   "ilwr_cloud",
+   "ilwr_k",
+   "roughness"
+  ],
+  "params": {
+   "ilwr_k": 0.6,
+   "z0": 0.01
+  },
+  "beschreibung": "C: Rauigkeitslänge 0.01 m statt 0.003 m"
+ },
+ "c_terrain": {
+  "parts": [
+   "ilwr_cloud",
+   "ilwr_k",
+   "terrain_lw"
+  ],
+  "params": {
+   "ilwr_k": 0.6
+  },
+  "beschreibung": "C: Langwelle aus dem Gelände an geneigten Hängen"
  }
 }
