@@ -2,13 +2,11 @@
   "_hilfe": "Kontrollfile für 'Validierung gegen SLF-Profile'. Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "c_base",
-    "c_k08",
-    "c_k10",
-    "c_neutral",
-    "c_holtslag",
-    "c_z0",
-    "c_terrain"
+    "c_richardson",
+    "c_loglin",
+    "c_schloegl",
+    "c_neutral15",
+    "c_k08_terrain"
   ],
   "seasons": [
     2024,
@@ -33,7 +31,7 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "C Stufe 1: Physik einzeln (Langwelle-Dämpfung, Stabilität, Rauigkeit, Gelände-Langwelle), stündliche Profile",
+  "note": "C Stufe 2: andere Stabilitätsschemata (adaptive Schritte), neutral mit 15 min, Kombination k0.8 + Gelände",
   "monitor": {
     "experiments": [
       "ilwr_damped"

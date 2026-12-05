@@ -182,5 +182,66 @@
    "ilwr_k": 0.6
   },
   "beschreibung": "C: Langwelle aus dem Gelände an geneigten Hängen"
+ },
+ "c_richardson": {
+  "parts": [
+   "ilwr_cloud",
+   "ilwr_k",
+   "stability"
+  ],
+  "params": {
+   "ilwr_k": 0.6,
+   "stability": "RICHARDSON"
+  },
+  "beschreibung": "C2: vereinfachte Richardson-Stabilität"
+ },
+ "c_loglin": {
+  "parts": [
+   "ilwr_cloud",
+   "ilwr_k",
+   "stability"
+  ],
+  "params": {
+   "ilwr_k": 0.6,
+   "stability": "MO_LOG_LINEAR"
+  },
+  "beschreibung": "C2: MO log-linear"
+ },
+ "c_schloegl": {
+  "parts": [
+   "ilwr_cloud",
+   "ilwr_k",
+   "stability"
+  ],
+  "params": {
+   "ilwr_k": 0.6,
+   "stability": "MO_SCHLOEGL_UNI"
+  },
+  "beschreibung": "C2: MO nach Schlögl (univariat)"
+ },
+ "c_neutral15": {
+  "parts": [
+   "ilwr_cloud",
+   "ilwr_k",
+   "stability",
+   "calc_step"
+  ],
+  "params": {
+   "ilwr_k": 0.6,
+   "stability": "NEUTRAL",
+   "calc_step": 15
+  },
+  "beschreibung": "C2: neutral, Rechenschritt 15 min"
+ },
+ "c_k08_terrain": {
+  "parts": [
+   "ilwr_cloud",
+   "ilwr_k",
+   "terrain_lw"
+  ],
+  "params": {
+   "ilwr_k": 0.8
+  },
+  "beschreibung": "C2: Wolkenwirkung x 0.8 + Gelände-Langwelle"
  }
 }
