@@ -56,7 +56,7 @@ def read_met(path):
     names, rows, in_data = None, [], False
     for line in open(path):
         if not in_data:
-            if line.startswith("ID,Date"):
+            if line.startswith("ID,Date") and names is None:   # die zweite ID,Date-Zeile sind die Einheiten
                 names = line.rstrip("\n").split(",")
             in_data = line.strip() == "[DATA]"
             continue
@@ -78,9 +78,18 @@ def read_met(path):
             except (ValueError, IndexError):
                 out.append(None)
         return out
-    times = [datetime.strptime(r[1].strip(), "%d.%m.%Y %H:%M:%S").strftime("%Y-%m-%dT%H:%M") for r in rows]
+    def _t(x):
+        x = x.strip()
+        for f in ("%d.%m.%Y %H:%M:%S", "%d.%m.%Y %H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"):
+            try:
+                return datetime.strptime(x, f).strftime("%Y-%m-%dT%H:%M")
+            except ValueError:
+                pass
+        return None
+    times = [_t(r[1]) for r in rows]
     return {"time": times, "tss": col("modeled surface temperature", "modelled surface temperature"),
-            "hs": col("modelled snow depth", "modeled snow depth"), "ta": col("air temperature")}
+            "hs": col("modelled snow depth", "modeled snow depth"), "ta": col("air temperature"),
+            "names": [n.strip() for n in names]}
 
 
 def _run(args):
@@ -88,6 +97,10 @@ def _run(args):
     sys.path.insert(0, model_dir)
     from variant_a import snowpack_runner
     name, rc, err = snowpack_runner._run_one((ini, end))
+    # PROF_WRITE ist hier aus (nur die .met zählt); der Runner der App wertet
+    # "exited 0 but wrote no .pro" als Fehler -1, für uns ist das ein ganzer Lauf
+    if rc == -1 and "no .pro" in (err or ""):
+        rc, err = 0, ""
     met = {}
     if rc == 0:
         mets = list(Path(run_dir).glob("*.met"))
@@ -189,6 +202,11 @@ def main(a):
                 fails.append((rid, rc, err))
                 continue
             n_ok += 1
+            if n_ok == 1:   # Diagnose: Spalten der .met und Füllgrad
+                nn = lambda v: sum(x is not None for x in v)
+                print(f"  .met-Spalten: {met.get('names')}", flush=True)
+                print(f"  .met {rid}: {len(met['time'])} Zeilen, tss {nn(met['tss'])}, hs {nn(met['hs'])}, "
+                      f"erste Zeit {met['time'][0] if met['time'] else None}", flush=True)
             code = rid[2:-2]
             i = D["code"].index(code)
             pos = {t: j for j, t in enumerate(met["time"])}

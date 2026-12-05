@@ -41,6 +41,8 @@ def fmt(d):
 
 def main(a):
     rows = load(a.rows)
+    if not rows:
+        raise SystemExit(f"keine Stationszeilen unter {a.rows} (alle Läufe fehlgeschlagen?)")
     exps = sorted({r["experiment"] for r in rows})
     by = {(r["experiment"], r["station"], r["season"]): r for r in rows}
     keys = sorted({(r["station"], r["season"]) for r in rows})
