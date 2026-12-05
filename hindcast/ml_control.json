@@ -9,10 +9,11 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "C Stufe 2 auswerten",
+  "note": "C Stufe 3 auswerten",
   "source_runs": [
     47493517656,
-    47498410826
+    47498410826,
+    47502458149
   ],
   "ml": false,
   "surface_rule": false,
@@ -34,12 +35,9 @@
   "station_check": false,
   "c_eval": [
     "c_base",
-    "c_k08",
-    "c_k10",
-    "c_terrain",
     "c_k08_terrain",
-    "c_richardson",
-    "c_loglin",
+    "c_kt_p110",
+    "c_kt_p120",
     "c_schloegl"
   ]
 }
