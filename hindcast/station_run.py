@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""SNOWPACK an den IMIS-Schneestationen, Stunde für Stunde gegen die Messung (Vorschläge 6 und 9).
+
+Je IMIS-Station (Typ SNOW_FLAT, misst Schneehöhe HS und Infrarot-Oberflächentemperatur TSS):
+  * ein Pseudo-Wetterpunkt an der Station (ICON-Antrieb genau wie die App: forcing.build_forcing_matrix,
+    auf die Stationshöhe gerechnet) und ein flacher Lauf ab blankem Boden am Saisonbeginn;
+  * SNOWPACK schreibt die Zeitreihe (.met) stündlich: modellierte Oberflächentemperatur und Schneehöhe;
+  * dazu die ICON-Schneehöhe (Open-Meteo snow_depth an der Station) als Nachbau ohne SNOWPACK.
+Ausgabe JSONL, eine Zeile je Station: Stundenreihen Modell (tss, hs), Messung (tss, hs, ta),
+ICON-Bewölkung und -Schneehöhe. Die Auswertung macht station_report.py.
+
+  python hindcast/station_run.py --model-dir model --obs obs/obs_hist.npz --season 2024 \
+      --start 2024-09-01 --end 2025-07-01 --chunk 0/4 --experiment c_kt_p120 --out out/st.jsonl
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import obs_hist as OH  # noqa: E402
+
+ICON_MODELS = ("icon_d2", "icon_seamless")
+
+
+def stations(D, season_t0, season_t1, chunk):
+    """IMIS-Flachfeldstationen mit TSS und HS in mindestens 30 % der Winterstunden."""
+    t0 = D["t0"]
+    k0 = max(0, int((season_t0 - t0).total_seconds() // 3600))
+    k1 = min(D["data"].shape[2], int((season_t1 - t0).total_seconds() // 3600))
+    iq_tss, iq_hs = D["qs"].index("tss"), D["qs"].index("hs")
+    out = []
+    for i, code in enumerate(D["code"]):
+        if D["net"][i] != "IMIS" or D["type"][i] != "SNOW_FLAT":
+            continue
+        tss = D["data"][i, iq_tss, k0:k1]
+        hs = D["data"][i, iq_hs, k0:k1]
+        if np.isfinite(tss).mean() < 0.3 or np.isfinite(hs).mean() < 0.3:
+            continue
+        out.append(i)
+    j, n = (int(x) for x in chunk.split("/"))
+    return [i for k, i in enumerate(out) if k % n == j]
+
+
+def read_met(path):
+    """{'time': [...], 'tss': [...], 'hs': [...], 'ta': [...]} aus der SNOWPACK-.met."""
+    names, rows, in_data = None, [], False
+    for line in open(path):
+        if not in_data:
+            if line.startswith("ID,Date"):
+                names = line.rstrip("\n").split(",")
+            in_data = line.strip() == "[DATA]"
+            continue
+        c = line.rstrip("\n").split(",")
+        if len(c) > 2:
+            rows.append(c)
+    if not names:
+        return {}
+
+    def col(*name_parts):
+        j = next((k for k, n in enumerate(names) for part in name_parts if n.strip().lower().startswith(part)), None)
+        if j is None:
+            return [None] * len(rows)
+        out = []
+        for r in rows:
+            try:
+                v = float(r[j])
+                out.append(None if v <= -998 else v)
+            except (ValueError, IndexError):
+                out.append(None)
+        return out
+    times = [datetime.strptime(r[1].strip(), "%d.%m.%Y %H:%M:%S").strftime("%Y-%m-%dT%H:%M") for r in rows]
+    return {"time": times, "tss": col("modeled surface temperature", "modelled surface temperature"),
+            "hs": col("modelled snow depth", "modeled snow depth"), "ta": col("air temperature")}
+
+
+def _run(args):
+    model_dir, ini, end, run_dir = args
+    sys.path.insert(0, model_dir)
+    from variant_a import snowpack_runner
+    name, rc, err = snowpack_runner._run_one((ini, end))
+    met = {}
+    if rc == 0:
+        mets = list(Path(run_dir).glob("*.met"))
+        if mets:
+            try:
+                met = read_met(mets[0])
+            except Exception as e:
+                rc, err = -2, f"met read failed: {type(e).__name__}: {e}"
+        else:
+            rc, err = -3, "keine .met"
+    shutil.rmtree(run_dir, ignore_errors=True)
+    return Path(ini).stem, rc, (err or "")[-300:], met
+
+
+def icon_snow_depth(sts, D, s0, s1):
+    """ICON-Schneehöhe (m -> cm) an den Stationen, Open-Meteo Historical Forecast; je Modell eine Reihe."""
+    import requests
+    out = {}
+    for k in range(0, len(sts), 20):
+        part = sts[k:k + 20]
+        q = {"latitude": ",".join(f"{D['lat'][i]:.4f}" for i in part),
+             "longitude": ",".join(f"{D['lon'][i]:.4f}" for i in part),
+             "hourly": "snow_depth", "models": ",".join(ICON_MODELS), "timezone": "UTC",
+             "start_date": s0.strftime("%Y-%m-%d"), "end_date": (s1 - timedelta(days=1)).strftime("%Y-%m-%d")}
+        js = None
+        for attempt in range(5):
+            try:
+                r = requests.get("https://historical-forecast-api.open-meteo.com/v1/forecast", params=q, timeout=180)
+                if r.status_code == 200:
+                    js = r.json()
+                    break
+                print(f"  ICON snow_depth HTTP {r.status_code}: {r.text[:160]}", flush=True)
+            except Exception as e:
+                print(f"  ICON snow_depth {type(e).__name__}", flush=True)
+            time.sleep(20 * (attempt + 1))
+        if js is None:
+            continue
+        js = js if isinstance(js, list) else [js]
+        for i, d in zip(part, js):
+            h = d.get("hourly") or {}
+            out[D["code"][i]] = {"time": h.get("time") or [],
+                                 **{m: [None if v is None else round(100 * v, 1) for v in (h.get(f"snow_depth_{m}") or [])]
+                                    for m in ICON_MODELS}}
+        time.sleep(2)
+    return out
+
+
+def main(a):
+    model_dir = str(Path(a.model_dir).resolve())
+    sys.path.insert(0, model_dir)
+    from variant_a import config, forcing, snowpack_runner
+    forcing._recent = lambda end_iso: False
+    D = OH.load(a.obs)
+    s0 = datetime.strptime(a.start, "%Y-%m-%d")
+    s1 = datetime.strptime(a.end, "%Y-%m-%d")
+    sel = stations(D, datetime(a.season, 11, 1), datetime(a.season + 1, 5, 1), a.chunk)
+    print(f"{len(sel)} IMIS-Stationen in Teil {a.chunk}: " + ", ".join(D["code"][i] for i in sel), flush=True)
+    wps, runs = [], []
+    for i in sel:
+        c = D["code"][i]
+        w = {"id": f"st{c}", "lat": float(D["lat"][i]), "lon": float(D["lon"][i]), "ref_elev": float(D["elev"][i]),
+             "e": 0.0, "n": 0.0, "terrain": [float(D["elev"][i])] * 2, "bands": [float(D["elev"][i])], "tile": 0}
+        wps.append(w)
+        runs.append({"id": f"st{c}_F", "wp": w["id"], "lat": w["lat"], "lon": w["lon"], "elev": w["ref_elev"],
+                     "band_i": 0, "tile": 0, "slope": 0.0, "aspect": 0.0, "slope_c": "F", "aspect_k": -1})
+    t0 = time.time()
+    used = forcing.build_forcing_matrix(wps, runs, s1.strftime("%Y-%m-%d"), (s1, s1), since=s0)
+    print(f"Antrieb {len(used)}/{len(wps)} in {time.time() - t0:.0f}s", flush=True)
+    icon = {} if a.no_icon else icon_snow_depth(sel, D, s0, s1)
+    print(f"ICON-Schneehöhe für {len(icon)} Stationen", flush=True)
+    gh_day = datetime(a.season, 12, 1)
+    base = config.WORK_DIR / "stations"
+    sno_dir, ini_dir, runs_dir = base / "sno", base / "ini", base / "runs"
+    for d in (sno_dir, ini_dir, runs_dir):
+        d.mkdir(parents=True, exist_ok=True)
+    meteo_dir = config.WORK_DIR / "meteo"
+    jobs = []
+    for r in runs:
+        if r["wp"] not in used:
+            continue
+        snowpack_runner.write_sno(r, sno_dir, s0.date().isoformat(), bare=True)
+        snowpack_runner.write_ini(r, ini_dir, sno_dir, meteo_dir, runs_dir, 0.0, 24, day=gh_day)
+        f = ini_dir / f"{r['id']}.ini"
+        txt = f.read_text()
+        txt = txt.replace("PROF_WRITE = TRUE", "PROF_WRITE = FALSE")
+        txt = txt.replace("TS_WRITE = FALSE", "TS_WRITE = TRUE\nTS_FORMAT = MET\nTS_DAYS_BETWEEN = 0.041666667\nTS_START = 0.0")
+        f.write_text(txt)
+        jobs.append((model_dir, str(f), s1.strftime("%Y-%m-%dT%H:%M"), str(runs_dir / r["id"])))
+    hours = [(s0 + timedelta(hours=k)).strftime("%Y-%m-%dT%H:%M") for k in range(int((s1 - s0).total_seconds() // 3600))]
+    k0 = int((s0 - D["t0"]).total_seconds() // 3600)
+    iq = {q: D["qs"].index(q) for q in ("tss", "hs", "ta", "vw")}
+    n_ok, fails = 0, []
+    ts = time.time()
+    with open(a.out, "w") as fo, ProcessPoolExecutor(max_workers=a.workers or os.cpu_count() or 4) as ex:
+        futs = [ex.submit(_run, j) for j in jobs]
+        for k, fu in enumerate(as_completed(futs), 1):
+            rid, rc, err, met = fu.result()
+            if rc != 0 or not met.get("time"):
+                fails.append((rid, rc, err))
+                continue
+            n_ok += 1
+            code = rid[2:-2]
+            i = D["code"].index(code)
+            pos = {t: j for j, t in enumerate(met["time"])}
+            mod_tss = [met["tss"][pos[t]] if t in pos else None for t in hours]
+            mod_hs = [met["hs"][pos[t]] if t in pos else None for t in hours]
+
+            def obs(q):
+                v = D["data"][i, iq[q], max(0, k0):max(0, k0) + len(hours)].astype(float)
+                return [None if not np.isfinite(x) else round(float(x), 2) for x in v] + [None] * (len(hours) - len(v))
+            cc = None
+            wj = meteo_dir / f"st{code}.json"
+            if wj.exists():
+                hh = json.loads(wj.read_text()).get("hourly") or {}
+                p = {t: j for j, t in enumerate(hh.get("time") or [])}
+                ccs = hh.get("cloud_cover") or []
+                cc = [ccs[p[t]] if t in p and p[t] < len(ccs) else None for t in hours]
+            ic = icon.get(code) or {}
+            ip = {t: j for j, t in enumerate(ic.get("time") or [])}
+            icon_hs = {m: [(ic.get(m) or [])[ip[t]] if t in ip and ip[t] < len(ic.get(m) or []) else None for t in hours]
+                       for m in ICON_MODELS}
+            fo.write(json.dumps({"station": code, "experiment": a.experiment, "season": a.season,
+                                 "elev": float(D["elev"][i]), "lat": float(D["lat"][i]), "lon": float(D["lon"][i]),
+                                 "t0": hours[0], "mod_tss": mod_tss, "mod_hs": mod_hs,
+                                 "obs_tss": obs("tss"), "obs_hs": obs("hs"), "obs_ta": obs("ta"), "obs_vw": obs("vw"),
+                                 "cloud": cc, "icon_hs": icon_hs}) + "\n")
+            if k % 10 == 0 or k == len(jobs):
+                print(f"  SNOWPACK {k}/{len(jobs)} ({n_ok} ok) {time.time() - ts:.0f}s", flush=True)
+    print(f"{n_ok}/{len(jobs)} Stationsläufe ok in {time.time() - ts:.0f}s")
+    for f in fails[:5]:
+        print("  FAIL", f)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model-dir", required=True)
+    ap.add_argument("--obs", required=True)
+    ap.add_argument("--season", type=int, required=True)
+    ap.add_argument("--start", required=True)
+    ap.add_argument("--end", required=True)
+    ap.add_argument("--chunk", default="0/1")
+    ap.add_argument("--experiment", default="c_kt_p120")
+    ap.add_argument("--workers", type=int)
+    ap.add_argument("--no-icon", action="store_true")
+    ap.add_argument("--out", required=True)
+    main(ap.parse_args())

@@ -36,6 +36,8 @@ def apply(model_dir, experiment, extra=()):
     for p in parts:
         mod = load(p)
         # Bausteine mit Stellgrösse: edits(params) statt fester EDITS (Teil C, Parametersuche)
+        for rel, src in getattr(mod, "FILES", []):           # ganze Dateien ins Modell kopieren
+            (Path(model_dir) / rel).write_text(Path(src).read_text())
         edits = mod.edits(params) if hasattr(mod, "edits") else mod.EDITS
         for rel, old, new in edits:
             f = Path(model_dir) / rel

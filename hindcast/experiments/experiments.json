@@ -319,5 +319,94 @@
       "wind_top": 1.5
     },
     "beschreibung": "D3: c_kt_w13 + Winderosion + Neuschneedichte nach Zwart"
+  },
+  "c_kt_obs_sw": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "obs_forcing"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "obs_vars": "sw"
+    },
+    "needs_obs": true,
+    "beschreibung": "V5: c_kt_p120 + gemessene Kurzwelle (SwissMetNet) statt ICON, sonst gleich"
+  },
+  "c_kt_obs": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "obs_forcing"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "obs_vars": "ta,rh,vw,dw,sw"
+    },
+    "needs_obs": true,
+    "beschreibung": "V7: c_kt_p120 + gemessener Antrieb wie live (Temperatur, Feuchte, Wind, Richtung, Kurzwelle aus SMN/IMIS)"
+  },
+  "c_ktn5_fb": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "stability_fallback",
+      "calc_step"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "calc_step": 5
+    },
+    "beschreibung": "V6: c_kt_p120 + NEUTRAL mit 5 min Rechenschritt, bei Absturz MO_MICHLMAYR"
+  },
+  "c_kt_schloegl": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "stability": "MO_SCHLOEGL_UNI"
+    },
+    "beschreibung": "V6: c_kt_p120 + Stabilität nach Schlögl (MO_SCHLOEGL_UNI)"
+  },
+  "c_kt_k06": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale"
+    ],
+    "params": {
+      "ilwr_k": 0.6,
+      "precip": 1.2
+    },
+    "beschreibung": "V6: wie c_kt_p120, Wolken-Langwelle k 0.6"
+  },
+  "c_kt_k10": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale"
+    ],
+    "params": {
+      "ilwr_k": 1.0,
+      "precip": 1.2
+    },
+    "beschreibung": "V6: wie c_kt_p120, Wolken-Langwelle k 1.0"
   }
 }

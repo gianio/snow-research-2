@@ -47,6 +47,10 @@ jobs:
       max_runs: ${{ steps.c.outputs.max_runs }}
       data_file: ${{ steps.c.outputs.data_file }}
       also: ${{ steps.c.outputs.also }}
+      app_ref: ${{ steps.c.outputs.app_ref }}
+      needs_obs: ${{ steps.c.outputs.needs_obs }}
+      obs_start: ${{ steps.c.outputs.obs_start }}
+      obs_end: ${{ steps.c.outputs.obs_end }}
     steps:
       - uses: actions/checkout@v4
       - id: c
@@ -128,7 +132,8 @@ jobs:
           cells = [{**s, "tile": int(t)} for s in seasons for t in (c.get("tiles") or [2, 3, 4, 5, 6, 7, 8])]
           known = json.load(open("hindcast/experiments/experiments.json"))
           exps = [e for e in (c.get("experiments") or ["baseline"]) if e in known] or ["baseline"]
-          mcells = [{**x, "experiment": e, "own_forcing": bool(known[e].get("own_forcing"))} for e in exps for x in cells]
+          mcells = [{**x, "experiment": e, "own_forcing": bool(known[e].get("own_forcing")),
+                     "needs_obs": bool(known[e].get("needs_obs"))} for e in exps for x in cells]
           print(f"run={'true' if c.get('run', True) and cells else 'false'}")
           print(f"seasons={json.dumps(seasons)}")
           print(f"cells={json.dumps(cells)}")
@@ -139,6 +144,10 @@ jobs:
           print(f"max_runs={c.get('max_runs') or ''}")
           print(f"data_file={'true' if c.get('profile_data_file', True) else 'false'}")
           print(f"also={'no_era5' if need else ''}")
+          print(f"app_ref={c.get('app_ref') or ''}")
+          print(f"needs_obs={'true' if any(known[e].get('needs_obs') for e in exps) else 'false'}")
+          print(f"obs_start={c.get('obs_start') or '2022-08-25'}")
+          print(f"obs_end={c.get('obs_end') or '2026-07-02'}")
           PY
           cat "$GITHUB_OUTPUT"
           { echo "### Kontrollfile"; echo '```json'; cat hindcast/control.json; echo '```';
@@ -210,6 +219,34 @@ jobs:
           retention-days: 90
           compression-level: 0
 
+  obs:
+    # Gemessenes Wetter (SwissMetNet + IMIS) für Experimente mit gemessenem Antrieb (obs_forcing)
+    needs: setup
+    if: needs.setup.outputs.run == 'true' && needs.setup.outputs.needs_obs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Stationsdaten aus Cache
+        id: oc
+        uses: actions/cache/restore@v4
+        with:
+          path: obs
+          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+      - name: Stationsdaten holen
+        if: steps.oc.outputs.cache-hit != 'true'
+        run: |
+          pip install numpy requests
+          python -u hindcast/obs_hist.py prep --start ${{ needs.setup.outputs.obs_start }} --end ${{ needs.setup.outputs.obs_end }} --out obs/obs_hist.npz
+      - name: Stationsdaten sichern
+        if: steps.oc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: obs
+          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+
   forcing:
     needs: [setup, profiles]
     if: always() && needs.setup.outputs.run == 'true'
@@ -278,7 +315,7 @@ jobs:
           key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-${{ matrix.run_start }}-v4
 
   model:
-    needs: [setup, profiles, forcing]
+    needs: [setup, profiles, forcing, obs]
     if: always() && needs.setup.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 340
@@ -296,6 +333,17 @@ jobs:
         with: {python-version: "3.12"}
       - name: Experiment ${{ matrix.experiment }} anwenden
         run: python hindcast/experiments/apply.py model ${{ matrix.experiment }} --also "${{ needs.setup.outputs.also }}"
+      - name: Aktueller App-Stand (Kartenklasse classify_ski6)
+        if: needs.setup.outputs.app_ref != ''
+        uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ needs.setup.outputs.app_ref }}", path: app}
+      - name: Stationsdaten (gemessener Antrieb)
+        if: matrix.needs_obs
+        uses: actions/cache/restore@v4
+        with:
+          path: obs
+          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+          fail-on-cache-miss: true
       - name: Wetterdaten aus Cache (vom forcing-Job)
         if: ${{ !matrix.own_forcing }}
         uses: actions/cache/restore@v4
@@ -341,7 +389,7 @@ jobs:
           path: snowpack-build/install
           key: snowpack-${{ runner.os }}-${{ env.SNOWPACK_REF }}-v1
 
-      - run: pip install -r model/requirements.txt
+      - run: pip install -r model/requirements.txt pyyaml
 
       - name: DEM aus Cache
         id: dem
@@ -365,11 +413,13 @@ jobs:
         env:
           SNOWPACK_BIN: ${{ github.workspace }}/snowpack-build/install/bin/snowpack
           SNOWPACK_LIBS: ${{ github.workspace }}/snowpack-build/install/lib
+          OBS_HIST_FILE: ${{ github.workspace }}/obs/obs_hist.npz
         run: |
           set -o pipefail
           mkdir -p out stats
           T=${{ matrix.experiment }}_${{ matrix.season }}_t${{ matrix.tile }}
           M=""; [ -n "${{ needs.setup.outputs.max_runs }}" ] && M="--max-runs ${{ needs.setup.outputs.max_runs }}"
+          [ -n "${{ needs.setup.outputs.app_ref }}" ] && M="$M --app-dir app"
           python -u hindcast/run_model.py --model-dir model --profiles data/profiles_${{ matrix.season }}.jsonl \
             --season ${{ matrix.season }} --start ${{ matrix.run_start }} --end ${{ matrix.end }} --tile ${{ matrix.tile }} \
             --step-h ${{ needs.setup.outputs.step_h }} --experiment ${{ matrix.experiment }} \

@@ -3,9 +3,8 @@
   "run": true,
   "experiments": [
     "c_kt_p120",
-    "c_ktn_fb",
-    "c_kt_w13",
-    "c_kt_w13_ez"
+    "c_kt_obs_sw",
+    "c_kt_obs"
   ],
   "seasons": [
     2022,
@@ -32,10 +31,13 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "D: neue Basis c_kt_p120 über 4 Winter (RF neu trainieren) + NEUTRAL mit Rückfall + Windkorrektur",
+  "note": "E: Kartenklasse classify_ski6 mit App-Stand main (V2) + Windgeschichte (V8) + gemessener Antrieb nur Kurzwelle (V5) und wie live (V7)",
   "monitor": {
     "experiments": [
       "ilwr_damped"
     ]
-  }
+  },
+  "app_ref": "f2f8950be64c1ffcfed082f7a84821d522b7c39d",
+  "obs_start": "2022-08-25",
+  "obs_end": "2026-07-02"
 }

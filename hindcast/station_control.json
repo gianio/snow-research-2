@@ -1,0 +1,16 @@
+{
+  "_hilfe": "Kontrollfile für 'Stations-Hindcast' (SNOWPACK an IMIS-Stationen gegen TSS und HS). Ändern und pushen startet den Lauf.",
+  "run": true,
+  "experiments": ["c_kt_p120", "c_ktn5_fb", "c_kt_schloegl", "c_kt_k06", "c_kt_k10", "c_kt_obs"],
+  "seasons": [
+    {"season": 2022, "run_start": "2022-11-16", "end": "2023-07-01"},
+    {"season": 2023, "run_start": "2023-09-01", "end": "2024-07-01"},
+    {"season": 2024, "run_start": "2024-09-01", "end": "2025-07-01"},
+    {"season": 2025, "run_start": "2025-09-01", "end": "2026-07-01"}
+  ],
+  "chunks": 6,
+  "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
+  "obs_start": "2022-08-25",
+  "obs_end": "2026-07-02",
+  "note": "V6 Oberflächen-Energiebilanz an IMIS-TSS (NEUTRAL 5 min, Schlögl, k 0.6/1.0, gemessener Antrieb) + V9 Schneehöhe SNOWPACK gegen ICON snow_depth"
+}

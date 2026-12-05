@@ -52,6 +52,13 @@ jobs:
           print(f"c_eval_base={c.get('c_eval_base', 'c_base')}")
           print(f"tsurf_check={'true' if c.get('tsurf_check') else 'false'}")
           print(f"mehrwert={'true' if c.get('mehrwert') else 'false'}")
+          kk = c.get("kartenklasse") or []
+          print(f"kartenklasse={'true' if kk else 'false'}")
+          print("kk_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in kk))
+          print(f"kk_base={kk[0] if kk else ''}")
+          print(f"app_ref={c.get('app_ref') or 'main'}")
+          print(f"icon_hs={'true' if c.get('icon_hs') else 'false'}")
+          print(f"lernkurve={'true' if c.get('lernkurve') else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -270,6 +277,33 @@ jobs:
           python -u hindcast/mehrwert.py --model-dir model --profiles "data/profiles_*.jsonl" \
             --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --out ml
           cat ml/mehrwert.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "Braucht das Modell mehr Daten? (Lernkurve)"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.lernkurve == 'true'
+        run: |
+          python -u hindcast/lernkurve.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --out ml
+          cat ml/lernkurve.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "V9: ICON-Schneehöhe an den Profilen (Nachbau)"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.icon_hs == 'true'
+        run: |
+          python -u hindcast/icon_hs.py --profiles "data/profiles_*.jsonl" --out data/icon_hs.json
+          cp data/icon_hs.json ml/
+      - name: Aktueller App-Stand (Kartenklasse, Schwellen-Kalibrierung)
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.kartenklasse == 'true'
+        uses: actions/checkout@v4
+        with: {repository: gianio/snow-mapper-v17, ref: "${{ steps.c.outputs.app_ref }}", path: app}
+      - name: "V1, V2, V5, V7, V8, V9: Kartenklasse über 4 Winter"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.kartenklasse == 'true'
+        run: |
+          I=""; [ -f data/icon_hs.json ] && I="--icon data/icon_hs.json"
+          python -u hindcast/kartenklasse.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            ${{ steps.c.outputs.kk_args }} --base ${{ steps.c.outputs.kk_base }} $I --out ml
+          cat ml/kartenklasse.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "V2: Schwellen der Kartenklasse auf 4 Wintern"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.kartenklasse == 'true'
+        run: |
+          python -u hindcast/ski6_calib.py --app-dir app --rows ml/ski6_rows.json --out ml
+          cat ml/ski6_calib.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always() && steps.c.outputs.run == 'true'
         with: {name: ml-pilot, path: ml/, retention-days: 90}
