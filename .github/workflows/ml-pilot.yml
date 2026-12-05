@@ -49,6 +49,7 @@ jobs:
           ce = c.get("c_eval") or []
           print("c_eval_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in ce))
           print(f"c_eval={'true' if ce else 'false'}")
+          print(f"c_eval_base={c.get('c_eval_base', 'c_base')}")
           PY
           cat "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -248,7 +249,7 @@ jobs:
         if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.c_eval == 'true'
         run: |
           python -u hindcast/c_eval.py --model-dir model --profiles "data/profiles_*.jsonl" \
-            ${{ steps.c.outputs.c_eval_args }} --base c_base --out ml
+            ${{ steps.c.outputs.c_eval_args }} --base ${{ steps.c.outputs.c_eval_base }} --out ml
           cat ml/c_eval.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always() && steps.c.outputs.run == 'true'
