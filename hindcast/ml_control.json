@@ -11,9 +11,9 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Lernkurve (braucht es mehr Profile?) + ICON-Schneehöhe an den Profilen (V9, Abruf-Test)",
+  "note": "V1/V2/V5/V7/V8/V9: Kartenklasse über 4 Winter (Hindcast mit --app-dir, Lauf 47549965735), RF-Karte, Entscheidungsgewichte, Schwellen-Kalibrierung, ICON-Schneehöhe als Nachbau",
   "source_runs": [
-    47508547049
+    47549965735
   ],
   "ml": false,
   "surface_rule": false,
@@ -37,7 +37,12 @@
   "c_eval_base": "c_kt_p120",
   "tsurf_check": false,
   "mehrwert": false,
-  "lernkurve": true,
+  "lernkurve": false,
   "icon_hs": true,
-  "kartenklasse": []
+  "kartenklasse": [
+    "c_kt_p120",
+    "c_kt_obs_sw",
+    "c_kt_obs"
+  ],
+  "app_ref": "f2f8950be64c1ffcfed082f7a84821d522b7c39d"
 }
