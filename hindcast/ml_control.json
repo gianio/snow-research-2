@@ -12,7 +12,7 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Random Forest anders aufgesetzt, Lauf 2 (Balanced RF korrigiert)",
+  "note": "A Fehler-Diagnose + B Antrieb gegen Stationen",
   "source_runs": [
     46905869877,
     46974905180
@@ -32,5 +32,7 @@
   "v3_extra": "era5_damped",
   "v3_skip_abc": true,
   "nn": false,
-  "rf_v2": true
+  "rf_v2": false,
+  "error_diag": true,
+  "station_check": true
 }

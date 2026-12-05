@@ -44,6 +44,8 @@ jobs:
           print(f"v3_flags={'--skip-abc' if c.get('v3_skip_abc') else ''}")
           print(f"nn={'true' if c.get('nn') else 'false'}")
           print(f"rf_v2={'true' if c.get('rf_v2') else 'false'}")
+          print(f"error_diag={'true' if c.get('error_diag') else 'false'}")
+          print(f"station_check={'true' if c.get('station_check') else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -227,6 +229,18 @@ jobs:
           python -u hindcast/rf_v2.py --model-dir model --profiles "data/profiles_*.jsonl" \
             --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --out ml
           cat ml/rf_v2_report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "A: Fehler-Diagnose (wann liegt SNOWPACK daneben?)"
+        if: steps.c.outputs.run == 'true' && steps.c.outputs.error_diag == 'true'
+        run: |
+          python -u hindcast/error_diag.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" \
+            --label "${{ steps.c.outputs.experiment }}" --out ml
+          cat ml/error_diag.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "B: Antrieb gegen Stationsmessungen"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.station_check == 'true'
+        run: |
+          python -u hindcast/station_check.py --seasons 2022 2023 2024 2025 --out ml
+          cat ml/station_check.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always() && steps.c.outputs.run == 'true'
         with: {name: ml-pilot, path: ml/, retention-days: 90}
