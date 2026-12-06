@@ -78,6 +78,30 @@ Dichte, Schneehöhe, Schwachschichten, Krusten, Oberflächenklasse.
 Workflow *Validierung gegen SLF-Profile*: Profile pro Winter parallel, dann Modell pro Winter × Subregion
 parallel (14 Jobs), dann Bericht + Dashboard (Artefakt `dashboard`).
 
+**Experimente** (`hindcast/experiments/`): Bausteine, die eine ausgecheckte Kopie des Modells gezielt ändern
+(`apply.py`, Liste in `experiments.json`). Im Kontrollfile unter `"experiments"` auswählen; alle laufen auf
+denselben, einmal geholten Wetterdaten (Job `forcing`, Cache) und werden im Dashboard nebeneinander gezeigt.
+
+| Experiment | Änderung |
+|---|---|
+| `baseline` | Modell unverändert |
+| `ilwr_cloud` | Langwellige Einstrahlung aus der Bewölkung des Wettermodells statt aus der Sonnenstrahlung geschätzt |
+| `wind_high` | über 2000 m Wind für SNOWPACK teilweise aus dem 700-hPa-Wind |
+| `ilwr_wind` | beides |
+| `ilwr_damped` | wie `ilwr_cloud`, Wolkenwirkung auf 60 % gedämpft |
+| `hn_pahaut` | Neuschnee-Dichte nach Pahaut statt LEHNING_NEW (dichter) |
+| `soil_flux_off` | ohne Bodenwärmestrom |
+| `forcing_d2` | Antrieb nur ICON-D2 (holt eigene Wetterdaten) |
+| `forcing_era5` | Antrieb nur ERA5 (holt eigene Wetterdaten) |
+
+Was sich bewährt, wird als normaler Commit ins Modell-Repo übernommen.
+
+**Welche Winter:** `"seasons": "auto"` prüft für jeden Winter im `season_range`, ob das Open-Meteo-Archiv
+das Wettermodell aus `min_forcing` (z. B. `icon_d2`) im Dezember und Februar liefert, und rechnet nur
+diese. Mit `min_forcing` ist der ERA5-Rückfall abgeschaltet (Baustein `no_era5`): Wetterpunkte ohne
+ICON-Daten fallen weg, statt mit 25-km-Daten gerechnet zu werden. Die Prüfung steht in der
+Job-Zusammenfassung des Setup-Jobs.
+
 **Profildaten-Datei**: Mit dem Repo-Secret `PROFILE_DATA_KEY` (beliebiges langes Passwort) legt jeder
 Profil-Job das Artefakt `schneeprofile-<winter>-verschluesselt` ab (JSONL + Schicht-CSV). Entschlüsseln:
 ```bash
@@ -87,6 +111,13 @@ tar -xzf schneeprofile_2025.tar.gz
 ```
 Ohne Secret bleiben die Profildaten nur im Actions-Cache. Lokal geht es auch direkt:
 `python hindcast/sds_profiles.py --model-dir ../snow-mapper-v17 --start 2025-09-01 --end 2026-07-01 --out profiles.jsonl --layers-csv profile_layers.csv`
+
+## ML-Pilot (`hindcast/ml_pilot.py`, Workflow *ML-Pilot Kornform*)
+Lernt aus SNOWPACK-Schichten die beobachtete Kornform (pro Schicht, über die Schicht-Ausrichtung
+zugeordnet) und die Oberflächenklasse (pro Profil). Verfahren: Random Forest (scikit-learn) und
+Gradient Boosting (LightGBM). Training auf einem Winter, Test auf dem anderen; Messlatten sind
+SNOWPACK allein und die Klimatologie. Gesteuert durch `hindcast/ml_control.json` (Quelllauf der
+Modellprofile, Winter, Training/Test). Ergebnis: Job-Zusammenfassung und Artefakt `ml-pilot`.
 
 ## Tests
 `python -m pytest tests` (offline, ohne Requests an die Seite)

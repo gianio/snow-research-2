@@ -1,0 +1,412 @@
+{
+  "baseline": {
+    "parts": [],
+    "beschreibung": "Modell unverändert"
+  },
+  "ilwr_cloud": {
+    "parts": [
+      "ilwr_cloud"
+    ],
+    "beschreibung": "Langwellige Einstrahlung aus Bewölkung (cloud_cover) statt aus der Sonnenstrahlung geschätzt"
+  },
+  "wind_high": {
+    "parts": [
+      "wind_high"
+    ],
+    "beschreibung": "Über 2000 m Wind für SNOWPACK teilweise aus dem 700-hPa-Wind"
+  },
+  "ilwr_wind": {
+    "parts": [
+      "ilwr_cloud",
+      "wind_high"
+    ],
+    "beschreibung": "Beides kombiniert"
+  },
+  "ilwr_damped": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_damped"
+    ],
+    "beschreibung": "Langwelle aus Bewölkung, Wolkenwirkung auf 60 % gedämpft"
+  },
+  "hn_pahaut": {
+    "parts": [
+      "hn_pahaut"
+    ],
+    "beschreibung": "Neuschnee-Dichte nach Pahaut (dichter) statt LEHNING_NEW"
+  },
+  "soil_flux_off": {
+    "parts": [
+      "soil_flux_off"
+    ],
+    "beschreibung": "ohne Bodenwärmestrom"
+  },
+  "forcing_d2": {
+    "parts": [
+      "forcing_d2"
+    ],
+    "own_forcing": true,
+    "beschreibung": "Antrieb nur ICON-D2 (2 km)"
+  },
+  "forcing_era5": {
+    "parts": [
+      "forcing_era5"
+    ],
+    "own_forcing": true,
+    "skip": [
+      "no_era5"
+    ],
+    "beschreibung": "Antrieb nur ERA5 (25 km)"
+  },
+  "dmp_wind": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_damped",
+      "wind_high"
+    ],
+    "beschreibung": "ilwr_damped + Wind über 2000 m teils aus 700 hPa"
+  },
+  "dmp_erosion": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_damped",
+      "wind_high",
+      "snow_erosion"
+    ],
+    "beschreibung": "ilwr_damped + Höhenwind + Winderosion (SNOW_EROSION)"
+  },
+  "dmp_zwart": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_damped",
+      "wind_high",
+      "hn_zwart"
+    ],
+    "beschreibung": "ilwr_damped + Höhenwind + Neuschnee-Dichte nach Zwart"
+  },
+  "dmp_erosion_zwart": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_damped",
+      "wind_high",
+      "snow_erosion",
+      "hn_zwart"
+    ],
+    "beschreibung": "ilwr_damped + Höhenwind + Winderosion + Zwart"
+  },
+  "era5_damped": {
+    "parts": [
+      "forcing_era5",
+      "ilwr_cloud",
+      "ilwr_damped"
+    ],
+    "own_forcing": true,
+    "skip": [
+      "no_era5"
+    ],
+    "beschreibung": "Antrieb nur ERA5 (25 km) + ilwr_damped -- für Winter vor ICON-D2"
+  },
+  "c_base": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k"
+    ],
+    "params": {
+      "ilwr_k": 0.6
+    },
+    "beschreibung": "C Basis: wie ilwr_damped (Wolkenwirkung x 0.6), stündliche Profile"
+  },
+  "c_k08": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k"
+    ],
+    "params": {
+      "ilwr_k": 0.8
+    },
+    "beschreibung": "C: Wolkenwirkung x 0.8 (B: kein Bias bei 0.7, kleinster MAE bei 0.9)"
+  },
+  "c_k10": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k"
+    ],
+    "params": {
+      "ilwr_k": 1.0
+    },
+    "beschreibung": "C: Wolkenwirkung voll (= ilwr_cloud)"
+  },
+  "c_neutral": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.6,
+      "stability": "NEUTRAL"
+    },
+    "beschreibung": "C: neutrale Schichtung statt MO_MICHLMAYR"
+  },
+  "c_holtslag": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.6,
+      "stability": "MO_HOLTSLAG"
+    },
+    "beschreibung": "C: Stabilität nach Holtslag & De Bruin"
+  },
+  "c_z0": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "roughness"
+    ],
+    "params": {
+      "ilwr_k": 0.6,
+      "z0": 0.01
+    },
+    "beschreibung": "C: Rauigkeitslänge 0.01 m statt 0.003 m"
+  },
+  "c_terrain": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw"
+    ],
+    "params": {
+      "ilwr_k": 0.6
+    },
+    "beschreibung": "C: Langwelle aus dem Gelände an geneigten Hängen"
+  },
+  "c_richardson": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.6,
+      "stability": "RICHARDSON"
+    },
+    "beschreibung": "C2: vereinfachte Richardson-Stabilität"
+  },
+  "c_loglin": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.6,
+      "stability": "MO_LOG_LINEAR"
+    },
+    "beschreibung": "C2: MO log-linear"
+  },
+  "c_schloegl": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.6,
+      "stability": "MO_SCHLOEGL_UNI"
+    },
+    "beschreibung": "C2: MO nach Schlögl (univariat)"
+  },
+  "c_neutral15": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "stability",
+      "calc_step"
+    ],
+    "params": {
+      "ilwr_k": 0.6,
+      "stability": "NEUTRAL",
+      "calc_step": 15
+    },
+    "beschreibung": "C2: neutral, Rechenschritt 15 min"
+  },
+  "c_k08_terrain": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw"
+    ],
+    "params": {
+      "ilwr_k": 0.8
+    },
+    "beschreibung": "C2: Wolkenwirkung x 0.8 + Gelände-Langwelle"
+  },
+  "c_kt_p110": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.1
+    },
+    "beschreibung": "C3: k0.8 + Gelände-Langwelle + Niederschlag x 1.1"
+  },
+  "c_kt_p120": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2
+    },
+    "beschreibung": "C3: k0.8 + Gelände-Langwelle + Niederschlag x 1.2"
+  },
+  "c_ktn_fb": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "stability_fallback",
+      "calc_step"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "calc_step": 15
+    },
+    "beschreibung": "D2: c_kt_p120 + NEUTRAL (15 min), bei Absturz Wiederholung mit MO_MICHLMAYR"
+  },
+  "c_kt_w13": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "wind_scale"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "wind": 1.3,
+      "wind_top": 1.5
+    },
+    "beschreibung": "D3: c_kt_p120 + Wind x1.3 (bis x1.5 bei 3000 m)"
+  },
+  "c_kt_w13_ez": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "wind_scale",
+      "snow_erosion",
+      "hn_zwart"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "wind": 1.3,
+      "wind_top": 1.5
+    },
+    "beschreibung": "D3: c_kt_w13 + Winderosion + Neuschneedichte nach Zwart"
+  },
+  "c_kt_obs_sw": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "obs_forcing"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "obs_vars": "sw"
+    },
+    "needs_obs": true,
+    "beschreibung": "V5: c_kt_p120 + gemessene Kurzwelle (SwissMetNet) statt ICON, sonst gleich"
+  },
+  "c_kt_obs": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "obs_forcing"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "obs_vars": "ta,rh,vw,dw,sw"
+    },
+    "needs_obs": true,
+    "beschreibung": "V7: c_kt_p120 + gemessener Antrieb wie live (Temperatur, Feuchte, Wind, Richtung, Kurzwelle aus SMN/IMIS)"
+  },
+  "c_ktn5_fb": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "stability_fallback",
+      "calc_step"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "calc_step": 5
+    },
+    "beschreibung": "V6: c_kt_p120 + NEUTRAL mit 5 min Rechenschritt, bei Absturz MO_MICHLMAYR"
+  },
+  "c_kt_schloegl": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "stability": "MO_SCHLOEGL_UNI"
+    },
+    "beschreibung": "V6: c_kt_p120 + Stabilität nach Schlögl (MO_SCHLOEGL_UNI)"
+  },
+  "c_kt_k06": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale"
+    ],
+    "params": {
+      "ilwr_k": 0.6,
+      "precip": 1.2
+    },
+    "beschreibung": "V6: wie c_kt_p120, Wolken-Langwelle k 0.6"
+  },
+  "c_kt_k10": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale"
+    ],
+    "params": {
+      "ilwr_k": 1.0,
+      "precip": 1.2
+    },
+    "beschreibung": "V6: wie c_kt_p120, Wolken-Langwelle k 1.0"
+  }
+}

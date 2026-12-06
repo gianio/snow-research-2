@@ -80,10 +80,70 @@ def extras(sp, texts):
     return out
 
 
+def obs_temps(sp, texts, polys):
+    import numpy as np
+    """Gemessene Schneetemperaturen [(Höhe cm, °C)] aus den gefüllten Punkten über der
+    Temperaturachse (Beschriftung -20 ... 0 unter der Grafik). [] wenn nicht lesbar."""
+    ax = sp._axis(texts)
+    if not ax:
+        return []
+    lab = [((t[0] + t[2]) / 2, (t[1] + t[3]) / 2, float(t[4])) for t in texts
+           if not t[5] and re.fullmatch(r"-?\d{1,2}", (t[4] or "").strip())]
+    rows = {}
+    for x, y, v in lab:
+        rows.setdefault(round(y / 3), []).append((x, v))
+    best = None
+    for k, r in rows.items():
+        vs = [v for _, v in r]
+        if len(r) >= 4 and 0.0 in vs and min(vs) < 0 and max(vs) <= 0:
+            if best is None or len(r) > len(best[1]):
+                best = (k, r)
+    if not best:
+        return []
+    xs, vs = np.array([x for x, _ in best[1]]), np.array([v for _, v in best[1]])
+    a_t, b_t = np.polyfit(xs, vs, 1)
+    if np.max(np.abs(a_t * xs + b_t - vs)) > 0.3:
+        return []
+    x_lo, x_hi = xs.min() - 4, xs.max() + 4
+    a, b = ax
+    out = []
+    for filled, pts in polys:
+        if not filled or len(pts) < 8:
+            continue
+        px, py = [p[0] for p in pts], [p[1] for p in pts]
+        if max(px) - min(px) > 5 or max(py) - min(py) > 5:
+            continue
+        cx, cy = (max(px) + min(px)) / 2, (max(py) + min(py)) / 2
+        if not (x_lo <= cx <= x_hi):
+            continue
+        out.append((round(a * cy + b, 1), round(float(a_t * cx + b_t), 1)))
+    out = sorted(set(out))
+    return out
+
+
+def header_obs(texts):
+    """Lufttemperatur [°C] und Bewölkung (Text) aus dem Kopf, sofern eingetragen."""
+    air, cloud = None, None
+    for t in texts:
+        s_ = (t[4] or "").strip()
+        m = re.match(r"Lufttemp\.?:\s*(-?\d+(?:[.,]\d+)?)", s_)
+        if m:
+            air = float(m.group(1).replace(",", "."))
+        m = re.match(r"Bewölkung:\s*(\S.*)", s_)
+        if m:
+            cloud = m.group(1).strip()
+    return air, cloud
+
+
 def read_profile(sp, data, pid, meta=None):
     p = sp.parse_pdf(data, pid, meta)
-    texts, _ = sp.pdf_items(data)
+    texts, polys = sp.pdf_items(data)
     ex = extras(sp, texts)
+    try:
+        temps = obs_temps(sp, texts, polys)
+    except Exception:                                   # Temperaturen sind Zusatz, nie ein Abbruchgrund
+        temps = []
+    air_t, cloud_obs = header_obs(texts)
     layers = []
     for i, L in enumerate(p.layers):
         x = ex["rows"][i] if i < len(ex["rows"]) and len(ex["rows"]) == len(p.layers) else {}
@@ -94,7 +154,8 @@ def read_profile(sp, data, pid, meta=None):
     return {"id": pid, "t": p.t.isoformat() if p.t else None, "lat": p.lat, "lon": p.lon,
             "elev": p.elev, "aspect": p.aspect, "slope": p.slope, "hs": p.hs, "place": p.place,
             "kind": p.kind, "scaled": p.scaled, "mean_density": ex["mean_density"],
-            "swe": ex["swe"], "surface": cat, "powder_cm": pw, "layers": layers}
+            "swe": ex["swe"], "surface": cat, "powder_cm": pw, "layers": layers,
+            "temps": temps, "air_t": air_t, "cloud_obs": cloud_obs}
 
 
 LAYER_COLS = ["id", "t", "lat", "lon", "elev", "aspect", "slope", "hs", "kind", "place", "scaled",
@@ -159,14 +220,31 @@ def fetch_all(start, end, cache: Path, out: Path, model_dir, max_n=None, layers_
     if max_n:
         ids = ids[:max_n]
     print(f"{len(ids)} Profile {start}..{end}", file=sys.stderr)
-    n_new = n_bad = 0
+    n_new = n_bad = n_down = 0
     recs = []
     with open(out, "w", encoding="utf-8") as fo:
         for k, pid in enumerate(ids, 1):
             f = cache / f"{pid}.pdf"
             if not (f.exists() and f.stat().st_size > 1000):
-                r = s.get(f"{BASE}/profile/v2/{pid}/de/pdf", timeout=90)
+                if n_down >= 5:                          # Server nicht erreichbar: nur noch Cache
+                    n_bad += 1
+                    continue
+                r = None
+                for attempt in range(3):                 # Zeitüberschreitung: nochmals, dann überspringen
+                    try:
+                        r = s.get(f"{BASE}/profile/v2/{pid}/de/pdf", timeout=90)
+                        break
+                    except requests.RequestException as e:
+                        print(f"  {pid}: {type(e).__name__} (Versuch {attempt + 1})", file=sys.stderr)
+                        time.sleep(10 * (attempt + 1))
                 time.sleep(DELAY_S)
+                if r is None:
+                    n_down += 1
+                    n_bad += 1
+                    if n_down == 5:
+                        print("  SLF-Server antwortet nicht: ab hier nur Profile aus dem Cache", file=sys.stderr)
+                    continue
+                n_down = 0
                 if not r.ok or not r.content.startswith(b"%PDF"):
                     n_bad += 1
                     continue

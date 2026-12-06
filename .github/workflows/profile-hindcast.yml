@@ -3,16 +3,23 @@ name: Validierung gegen SLF-Profile
 # snow-mapper-v17 / Variant A gegen SLF-Beobachterprofile, Schicht für Schicht.
 # Gesteuert durch hindcast/control.json (ändern + pushen startet einen Lauf).
 #
-#   setup ─┬─ profiles (pro Winter, parallel) ── model (pro Winter × Subregion, parallel) ── report
+#   setup ── profiles (pro Winter) ── forcing (pro Winter × Subregion, Wetterdaten einmal holen)
+#         ── model (pro Experiment × Winter × Subregion, parallel) ── report
+# Experimente: hindcast/experiments/ (Bausteine, die eine Kopie des Modells ändern).
 #
 # Profile und PDFs bleiben im Actions-Cache. Artefakte: Modellprofile, Kennzahlen,
 # Dashboard; die Profildaten-Datei nur verschlüsselt (Secret PROFILE_DATA_KEY).
-# Unterstützte Winter: 2023 bis 2026 (Startjahr).
+# Winter: Liste oder "auto" (alle im season_range, für die min_forcing im Archiv liegt).
+# Profile im Bericht: Winter 2016 bis 2026 (Startjahr).
 
 on:
   push:
     paths: ["hindcast/control.json"]
   workflow_dispatch:
+  # Monatliche Prüfung des laufenden Winters mit dem eingefrorenen Oberflächen-Modell
+  # (läuft nur auf dem Default-Branch; dort überschreibt setup die Winterliste, siehe unten)
+  schedule:
+    - cron: "23 5 3 * *"
 
 permissions:
   contents: read
@@ -33,39 +40,118 @@ jobs:
       run: ${{ steps.c.outputs.run }}
       seasons: ${{ steps.c.outputs.seasons }}
       cells: ${{ steps.c.outputs.cells }}
+      mcells: ${{ steps.c.outputs.mcells }}
       model_ref: ${{ steps.c.outputs.model_ref }}
       step_h: ${{ steps.c.outputs.step_h }}
       max_profiles: ${{ steps.c.outputs.max_profiles }}
       max_runs: ${{ steps.c.outputs.max_runs }}
       data_file: ${{ steps.c.outputs.data_file }}
+      also: ${{ steps.c.outputs.also }}
+      app_ref: ${{ steps.c.outputs.app_ref }}
+      needs_obs: ${{ steps.c.outputs.needs_obs }}
+      obs_start: ${{ steps.c.outputs.obs_start }}
+      obs_end: ${{ steps.c.outputs.obs_end }}
     steps:
       - uses: actions/checkout@v4
       - id: c
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, datetime as dt
+          import sys, time, urllib.request, urllib.parse
           c = json.load(open("hindcast/control.json"))
           today = dt.date.today()
-          seasons = []
-          for s in c.get("seasons") or []:
+          if "${{ github.event_name }}" == "schedule":
+              # Monatsprüfung: nur der laufende Winter, Variante wie beim eingefrorenen Modell
+              cur = today.year if today.month >= 9 else today.year - 1
+              c.update({"run": True, "seasons": [cur], "experiments": (c.get("monitor") or {}).get("experiments", ["ilwr_damped"]),
+                        "tiles": [2, 3, 4, 5, 6, 7, 8], "min_forcing": c.get("min_forcing", "icon_d2")})
+          need = c.get("min_forcing")
+
+          def has_model(model, d0, d1):
+              """Liefert die Historical-Forecast-API dieses Modell für Davos in [d0, d1]?"""
+              q = urllib.parse.urlencode({"latitude": 46.80, "longitude": 9.83, "hourly": "temperature_2m",
+                                          "models": model, "start_date": d0, "end_date": d1, "timezone": "UTC"})
+              for attempt in range(4):                     # Netzwerkfehler nicht als "nicht verfügbar" werten
+                  try:
+                      with urllib.request.urlopen("https://historical-forecast-api.open-meteo.com/v1/forecast?" + q, timeout=60) as r:
+                          v = json.load(r).get("hourly", {}).get("temperature_2m") or []
+                      return len(v) > 0 and sum(x is not None for x in v) >= 0.9 * len(v)
+                  except Exception as e:
+                      print(f"  {model} {d0}: {type(e).__name__} (Versuch {attempt + 1})", file=sys.stderr)
+                      time.sleep(5 * (attempt + 1))
+              return False
+
+          # min_forcing ist eine Mindestauflösung: feinere Modelle zählen auch
+          FINER = {"icon_d2": ["icon_d2", "meteoswiss_icon_ch2", "meteoswiss_icon_ch1"],
+                   "meteoswiss_icon_ch2": ["meteoswiss_icon_ch2", "meteoswiss_icon_ch1"],
+                   "meteoswiss_icon_ch1": ["meteoswiss_icon_ch1"]}
+
+          def has_any(d0, d1):
+              return any(has_model(m, d0, d1) for m in FINER.get(need, [need]))
+
+          cand = c.get("seasons")
+          if cand == "auto":
+              lo, hi = (c.get("season_range") or [2016, today.year - 1])
+              cand = list(range(int(lo), int(hi) + 1))
+          avail = {}
+          for s in cand:
               s = int(s)
-              if not 2023 <= s <= 2026:
+              # Prüftage Mitte Dez. und Mitte Feb.; im laufenden Winter nicht in der Zukunft
+              last = today - dt.timedelta(days=5)
+              d_a = min(dt.date(s, 12, 15), last)
+              d_b = min(dt.date(s + 1, 2, 15), last)
+              avail[s] = {m: has_model(m, d_a.isoformat(), (d_a + dt.timedelta(days=1)).isoformat()) and
+                             has_model(m, d_b.isoformat(), (d_b + dt.timedelta(days=1)).isoformat())
+                          for m in ("icon_d2", "meteoswiss_icon_ch2", "meteoswiss_icon_ch1")}
+          print("Verfügbarkeit (Dez/Feb, Davos):", json.dumps(avail), file=sys.stderr)
+          open("availability.json", "w").write(json.dumps(avail, indent=1))
+          seasons = []
+          for s in cand:
+              s = int(s)
+              if not 2000 <= s <= 2026:
+                  continue
+              if need and not any(avail[s].get(m) for m in FINER.get(need, [need])):
                   continue
               end = min(dt.date(s + 1, 7, 1), today - dt.timedelta(days=3))
+              # Laufbeginn: 1.9., oder der erste Tag, an dem min_forcing im Archiv liegt (Binärsuche bis 15.12.)
+              run_start = dt.date(s, 9, 1)
+              # Der Antrieb wird ab 2 Tage vor Laufbeginn geholt -> diesen Tag prüfen
+              pre = run_start - dt.timedelta(days=2)
+              if need and not has_any(pre.isoformat(), (pre + dt.timedelta(days=1)).isoformat()):
+                  lo_d, hi_d = run_start, dt.date(s, 12, 15)
+                  while (hi_d - lo_d).days > 1:
+                      mid = lo_d + (hi_d - lo_d) / 2
+                      if has_any(mid.isoformat(), (mid + dt.timedelta(days=1)).isoformat()):
+                          hi_d = mid
+                      else:
+                          lo_d = mid
+                  run_start = hi_d + dt.timedelta(days=2)   # kleiner Puffer
+                  print(f"  {s}: {need} erst ab {hi_d}, Lauf beginnt {run_start}", file=sys.stderr)
               if end > dt.date(s, 9, 1):
-                  seasons.append({"season": s, "start": f"{s}-09-01", "end": end.isoformat()})
+                  seasons.append({"season": s, "start": f"{s}-09-01", "run_start": run_start.isoformat(), "end": end.isoformat()})
           cells = [{**s, "tile": int(t)} for s in seasons for t in (c.get("tiles") or [2, 3, 4, 5, 6, 7, 8])]
+          known = json.load(open("hindcast/experiments/experiments.json"))
+          exps = [e for e in (c.get("experiments") or ["baseline"]) if e in known] or ["baseline"]
+          mcells = [{**x, "experiment": e, "own_forcing": bool(known[e].get("own_forcing")),
+                     "needs_obs": bool(known[e].get("needs_obs"))} for e in exps for x in cells]
           print(f"run={'true' if c.get('run', True) and cells else 'false'}")
           print(f"seasons={json.dumps(seasons)}")
           print(f"cells={json.dumps(cells)}")
+          print(f"mcells={json.dumps(mcells)}")
           print(f"model_ref={c.get('model_ref') or 'main'}")
           print(f"step_h={c.get('step_h') or 6}")
           print(f"max_profiles={c.get('max_profiles') or ''}")
           print(f"max_runs={c.get('max_runs') or ''}")
           print(f"data_file={'true' if c.get('profile_data_file', True) else 'false'}")
+          print(f"also={'no_era5' if need else ''}")
+          print(f"app_ref={c.get('app_ref') or ''}")
+          print(f"needs_obs={'true' if any(known[e].get('needs_obs') for e in exps) else 'false'}")
+          print(f"obs_start={c.get('obs_start') or '2022-08-25'}")
+          print(f"obs_end={c.get('obs_end') or '2026-07-02'}")
           PY
           cat "$GITHUB_OUTPUT"
-          { echo "### Kontrollfile"; echo '```json'; cat hindcast/control.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### Kontrollfile"; echo '```json'; cat hindcast/control.json; echo '```';
+            echo "### Wettermodelle im Archiv (Dez/Feb, Davos)"; echo '```json'; cat availability.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   profiles:
     needs: setup
@@ -133,12 +219,40 @@ jobs:
           retention-days: 90
           compression-level: 0
 
-  model:
+  obs:
+    # Gemessenes Wetter (SwissMetNet + IMIS) für Experimente mit gemessenem Antrieb (obs_forcing)
+    needs: setup
+    if: needs.setup.outputs.run == 'true' && needs.setup.outputs.needs_obs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Stationsdaten aus Cache
+        id: oc
+        uses: actions/cache/restore@v4
+        with:
+          path: obs
+          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+      - name: Stationsdaten holen
+        if: steps.oc.outputs.cache-hit != 'true'
+        run: |
+          pip install numpy requests
+          python -u hindcast/obs_hist.py prep --start ${{ needs.setup.outputs.obs_start }} --end ${{ needs.setup.outputs.obs_end }} --out obs/obs_hist.npz
+      - name: Stationsdaten sichern
+        if: steps.oc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: obs
+          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+
+  forcing:
     needs: [setup, profiles]
     if: always() && needs.setup.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 340
-    name: model ${{ matrix.season }} t${{ matrix.tile }}
+    timeout-minutes: 240
+    name: forcing ${{ matrix.season }} t${{ matrix.tile }}
     strategy:
       fail-fast: false
       max-parallel: 14
@@ -150,6 +264,92 @@ jobs:
         with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ needs.setup.outputs.model_ref }}", path: model}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
+      - name: Baustein fetch_cloud_cover (wie in allen Experimenten)
+        run: python hindcast/experiments/apply.py model baseline --also "${{ needs.setup.outputs.also }}"
+      - name: Wetterdaten aus Cache
+        id: fc
+        uses: actions/cache/restore@v4
+        with:
+          path: model/data/variant_a_cache/work/meteo
+          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-${{ matrix.run_start }}-v4
+      - name: Profile ${{ matrix.season }} holen
+        if: steps.fc.outputs.cache-hit != 'true'
+        id: prof
+        uses: actions/cache/restore@v4
+        with:
+          path: data/profiles_${{ matrix.season }}.jsonl
+          key: hindcast-profiles-${{ matrix.season }}-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - if: steps.fc.outputs.cache-hit != 'true'
+        run: pip install -r model/requirements.txt
+      - name: DEM aus Cache
+        if: steps.fc.outputs.cache-hit != 'true'
+        id: dem
+        uses: actions/cache/restore@v4
+        with:
+          path: model/variant_a/data/dem
+          key: variant-a-dem-lv03-250m-v1
+      - name: DEM aus Copernicus bauen
+        if: steps.fc.outputs.cache-hit != 'true' && steps.dem.outputs.cache-hit != 'true'
+        working-directory: model
+        run: python tools/make_variant_a_dem.py
+      - name: DEM sichern
+        if: steps.fc.outputs.cache-hit != 'true' && steps.dem.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: model/variant_a/data/dem
+          key: variant-a-dem-lv03-250m-v1
+      - name: Wetterdaten holen (einmal für alle Experimente)
+        if: steps.fc.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p stats
+          python -u hindcast/run_model.py --model-dir model --profiles data/profiles_${{ matrix.season }}.jsonl \
+            --season ${{ matrix.season }} --start ${{ matrix.run_start }} --end ${{ matrix.end }} --tile ${{ matrix.tile }} --forcing-only \
+            --out /dev/null --stats stats/forcing_${{ matrix.season }}_t${{ matrix.tile }}.json
+      - name: Wetterdaten sichern
+        if: steps.fc.outputs.cache-hit != 'true' && hashFiles('model/data/variant_a_cache/work/meteo/*.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: model/data/variant_a_cache/work/meteo
+          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-${{ matrix.run_start }}-v4
+
+  model:
+    needs: [setup, profiles, forcing, obs]
+    if: always() && needs.setup.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    name: model ${{ matrix.experiment }} ${{ matrix.season }} t${{ matrix.tile }}
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.mcells) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ needs.setup.outputs.model_ref }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Experiment ${{ matrix.experiment }} anwenden
+        run: python hindcast/experiments/apply.py model ${{ matrix.experiment }} --also "${{ needs.setup.outputs.also }}"
+      - name: Aktueller App-Stand (Kartenklasse classify_ski6)
+        if: needs.setup.outputs.app_ref != ''
+        uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ needs.setup.outputs.app_ref }}", path: app}
+      - name: Stationsdaten (gemessener Antrieb)
+        if: matrix.needs_obs
+        uses: actions/cache/restore@v4
+        with:
+          path: obs
+          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+          fail-on-cache-miss: true
+      - name: Wetterdaten aus Cache (vom forcing-Job)
+        if: ${{ !matrix.own_forcing }}
+        uses: actions/cache/restore@v4
+        with:
+          path: model/data/variant_a_cache/work/meteo
+          key: forcing-${{ matrix.season }}-t${{ matrix.tile }}-${{ needs.setup.outputs.model_ref }}-${{ needs.setup.outputs.also || 'any' }}-${{ matrix.run_start }}-v4
       - name: Profile ${{ matrix.season }} holen
         id: prof
         uses: actions/cache/restore@v4
@@ -189,7 +389,7 @@ jobs:
           path: snowpack-build/install
           key: snowpack-${{ runner.os }}-${{ env.SNOWPACK_REF }}-v1
 
-      - run: pip install -r model/requirements.txt
+      - run: pip install -r model/requirements.txt pyyaml
 
       - name: DEM aus Cache
         id: dem
@@ -209,31 +409,34 @@ jobs:
           path: model/variant_a/data/dem
           key: variant-a-dem-lv03-250m-v1
 
-      - name: Hindcast Winter ${{ matrix.season }}, Subregion ${{ matrix.tile }}
+      - name: Hindcast ${{ matrix.experiment }}, Winter ${{ matrix.season }}, Subregion ${{ matrix.tile }}
         env:
           SNOWPACK_BIN: ${{ github.workspace }}/snowpack-build/install/bin/snowpack
           SNOWPACK_LIBS: ${{ github.workspace }}/snowpack-build/install/lib
+          OBS_HIST_FILE: ${{ github.workspace }}/obs/obs_hist.npz
         run: |
           set -o pipefail
           mkdir -p out stats
-          T=${{ matrix.season }}_t${{ matrix.tile }}
+          T=${{ matrix.experiment }}_${{ matrix.season }}_t${{ matrix.tile }}
           M=""; [ -n "${{ needs.setup.outputs.max_runs }}" ] && M="--max-runs ${{ needs.setup.outputs.max_runs }}"
+          [ -n "${{ needs.setup.outputs.app_ref }}" ] && M="$M --app-dir app"
           python -u hindcast/run_model.py --model-dir model --profiles data/profiles_${{ matrix.season }}.jsonl \
-            --season ${{ matrix.season }} --end ${{ matrix.end }} --tile ${{ matrix.tile }} \
-            --step-h ${{ needs.setup.outputs.step_h }} --out out/model_$T.jsonl --stats stats/model_$T.json $M \
+            --season ${{ matrix.season }} --start ${{ matrix.run_start }} --end ${{ matrix.end }} --tile ${{ matrix.tile }} \
+            --step-h ${{ needs.setup.outputs.step_h }} --experiment ${{ matrix.experiment }} \
+            --out out/model_$T.jsonl --stats stats/model_$T.json $M \
             2>&1 | tee out/log_$T.txt
-          { echo "### Winter ${{ matrix.season }}, Subregion ${{ matrix.tile }}"; echo '```json'; cat stats/model_$T.json; echo '```'; } >> $GITHUB_STEP_SUMMARY
+          { echo "### ${{ matrix.experiment }}, Winter ${{ matrix.season }}, Subregion ${{ matrix.tile }}"; echo '```json'; cat stats/model_$T.json; echo '```'; } >> $GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: model-${{ matrix.season }}-t${{ matrix.tile }}
+          name: model-${{ matrix.experiment }}-${{ matrix.season }}-t${{ matrix.tile }}
           path: |
             out/
             stats/
           retention-days: 90
 
   report:
-    needs: [setup, profiles, model]
+    needs: [setup, profiles, forcing, model]
     if: always() && needs.setup.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -242,7 +445,21 @@ jobs:
         with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ needs.setup.outputs.model_ref }}", path: model}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install numpy && mkdir -p data
+      - run: pip install numpy pyyaml && mkdir -p data
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2016.jsonl, key: "hindcast-profiles-2016-${{ github.run_id }}"}
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2017.jsonl, key: "hindcast-profiles-2017-${{ github.run_id }}"}
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2018.jsonl, key: "hindcast-profiles-2018-${{ github.run_id }}"}
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2019.jsonl, key: "hindcast-profiles-2019-${{ github.run_id }}"}
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2020.jsonl, key: "hindcast-profiles-2020-${{ github.run_id }}"}
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2021.jsonl, key: "hindcast-profiles-2021-${{ github.run_id }}"}
+      - uses: actions/cache/restore@v4
+        with: {path: data/profiles_2022.jsonl, key: "hindcast-profiles-2022-${{ github.run_id }}"}
       - uses: actions/cache/restore@v4
         with: {path: data/profiles_2023.jsonl, key: "hindcast-profiles-2023-${{ github.run_id }}"}
       - uses: actions/cache/restore@v4
@@ -267,6 +484,13 @@ jobs:
             --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
             --out report/dashboard.html
           cat report/report.md >> $GITHUB_STEP_SUMMARY
+          cat report/report.md
+      - name: Eingefrorenes Oberflächen-Modell prüfen
+        if: hashFiles('hindcast/frozen/surface_rf_raw.json.gz') != ''
+        run: |
+          python hindcast/surface_rf_eval.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_*.jsonl" --frozen hindcast/frozen/surface_rf_raw.json.gz --out report
+          cat report/surface_rf_eval.md >> $GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with:
           name: dashboard

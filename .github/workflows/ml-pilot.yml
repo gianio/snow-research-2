@@ -1,0 +1,319 @@
+name: ML-Pilot Kornform
+
+# Random Forest und Gradient Boosting: aus SNOWPACK-Schichten die beobachtete Kornform und
+# die Oberflächenklasse lernen (hindcast/ml_pilot.py). Gesteuert durch hindcast/ml_control.json.
+# Daten: Modellprofile eines früheren Validierungslaufs (Artefakte) + SLF-Profile (PDF-Cache).
+# Als Artefakt nur Kennzahlen und Bericht, keine Profildaten.
+
+on:
+  push:
+    paths: ["hindcast/ml_control.json"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          c = json.load(open("hindcast/ml_control.json"))
+          print(f"run={'true' if c.get('run', True) else 'false'}")
+          runs = c.get("source_runs") or [c["source_run"]]
+          print(f"source_runs={' '.join(str(r) for r in runs)}")
+          print(f"experiment={c.get('experiment', 'baseline')}")
+          print(f"seasons={' '.join(str(s) for s in c['seasons'])}")
+          print(f"train={c['train']}")
+          print(f"test={c['test']}")
+          print(f"model_ref={c['model_ref']}")
+          print(f"ml={'true' if c.get('ml', True) else 'false'}")
+          print(f"surface_rule={'true' if c.get('surface_rule') else 'false'}")
+          print(f"ml_v2={'true' if c.get('ml_v2') else 'false'}")
+          print(f"surface_rf={'true' if c.get('surface_rf') else 'false'}")
+          print(f"ml_v3={'true' if c.get('ml_v3') else 'false'}")
+          v3 = c.get("v3_experiments") or [c.get("experiment", "baseline")]
+          print("v3_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in v3))
+          print(f"v3_extra={c.get('v3_extra') or ''}")
+          print(f"v3_flags={'--skip-abc' if c.get('v3_skip_abc') else ''}")
+          print(f"nn={'true' if c.get('nn') else 'false'}")
+          print(f"rf_v2={'true' if c.get('rf_v2') else 'false'}")
+          print(f"error_diag={'true' if c.get('error_diag') else 'false'}")
+          print(f"station_check={'true' if c.get('station_check') else 'false'}")
+          ce = c.get("c_eval") or []
+          print("c_eval_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in ce))
+          print(f"c_eval={'true' if ce else 'false'}")
+          print(f"c_eval_base={c.get('c_eval_base', 'c_base')}")
+          print(f"tsurf_check={'true' if c.get('tsurf_check') else 'false'}")
+          print(f"mehrwert={'true' if c.get('mehrwert') else 'false'}")
+          kk = c.get("kartenklasse") or []
+          print(f"kartenklasse={'true' if kk else 'false'}")
+          print("kk_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in kk))
+          print(f"kk_base={kk[0] if kk else ''}")
+          print(f"app_ref={c.get('app_ref') or 'main'}")
+          print(f"icon_hs={'true' if c.get('icon_hs') else 'false'}")
+          print(f"icon_hs_from={c.get('icon_hs_from') or ''}")
+          print(f"kk_calib={'false' if c.get('ski6_calib') is False else 'true'}")
+          print(f"lernkurve={'true' if c.get('lernkurve') else 'false'}")
+          PY
+          cat "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.c.outputs.run == 'true'
+        with: {repository: gianio/snow-mapper-v17, ref: "${{ steps.c.outputs.model_ref }}", path: model}
+      - uses: actions/setup-python@v5
+        if: steps.c.outputs.run == 'true'
+        with: {python-version: "3.12"}
+      - if: steps.c.outputs.run == 'true'
+        run: pip install numpy pandas scikit-learn lightgbm imbalanced-learn requests pdfminer.six pyyaml
+
+      - name: PDF-Cache 2016
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2016')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2016-none", restore-keys: "sds-pdf-2016-"}
+      - name: Profile 2016 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2016')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2016-09-01 --end 2017-07-01 \
+            --cache data/sds --out data/profiles_2016.jsonl
+          rm -rf data/sds
+      - name: PDF-Cache 2017
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2017')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2017-none", restore-keys: "sds-pdf-2017-"}
+      - name: Profile 2017 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2017')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2017-09-01 --end 2018-07-01 \
+            --cache data/sds --out data/profiles_2017.jsonl
+          rm -rf data/sds
+      - name: PDF-Cache 2018
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2018')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2018-none", restore-keys: "sds-pdf-2018-"}
+      - name: Profile 2018 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2018')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2018-09-01 --end 2019-07-01 \
+            --cache data/sds --out data/profiles_2018.jsonl
+          rm -rf data/sds
+      - name: PDF-Cache 2019
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2019')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2019-none", restore-keys: "sds-pdf-2019-"}
+      - name: Profile 2019 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2019')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2019-09-01 --end 2020-07-01 \
+            --cache data/sds --out data/profiles_2019.jsonl
+          rm -rf data/sds
+      - name: PDF-Cache 2020
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2020')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2020-none", restore-keys: "sds-pdf-2020-"}
+      - name: Profile 2020 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2020')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2020-09-01 --end 2021-07-01 \
+            --cache data/sds --out data/profiles_2020.jsonl
+          rm -rf data/sds
+      - name: PDF-Cache 2021
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2021')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2021-none", restore-keys: "sds-pdf-2021-"}
+      - name: Profile 2021 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2021')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2021-09-01 --end 2022-07-01 \
+            --cache data/sds --out data/profiles_2021.jsonl
+          rm -rf data/sds
+      - name: PDF-Cache 2022
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2022')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2022-none", restore-keys: "sds-pdf-2022-"}
+      - name: Profile 2022 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2022')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2022-09-01 --end 2023-07-01 \
+            --cache data/sds --out data/profiles_2022.jsonl
+          rm -rf data/sds
+      - name: PDF-Cache 2023
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2023')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2023-none", restore-keys: "sds-pdf-2023-"}
+      - name: Profile 2023 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2023')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2023-09-01 --end 2024-07-01 \
+            --cache data/sds --out data/profiles_2023.jsonl
+          rm -rf data/sds
+      - name: PDF-Cache 2024
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2024')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2024-none", restore-keys: "sds-pdf-2024-"}
+      - name: Profile 2024 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2024')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2024-09-01 --end 2025-07-01 \
+            --cache data/sds --out data/profiles_2024.jsonl
+          rm -rf data/sds
+      - name: PDF-Cache 2025
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2025')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2025-none", restore-keys: "sds-pdf-2025-"}
+      - name: Profile 2025 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2025')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2025-09-01 --end 2026-07-01 \
+            --cache data/sds --out data/profiles_2025.jsonl
+          rm -rf data/sds
+      - name: PDF-Cache 2026
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2026')
+        uses: actions/cache/restore@v4
+        with: {path: data/sds, key: "sds-pdf-2026-none", restore-keys: "sds-pdf-2026-"}
+      - name: Profile 2026 lesen
+        if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2026')
+        run: |
+          python -u hindcast/sds_profiles.py --model-dir model --start 2026-09-01 --end "$(date -u -d yesterday +%F)" \
+            --cache data/sds --out data/profiles_2026.jsonl
+          rm -rf data/sds
+      - name: Modellprofile aus den Läufen ${{ steps.c.outputs.source_runs }}
+        if: steps.c.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dl/out
+          for R in ${{ steps.c.outputs.source_runs }}; do
+            gh run download "$R" -R "${{ github.repository }}" -p "model-*" -D "dl/r$R"
+            find "dl/r$R" -name "model_*.jsonl" -exec cp {} dl/out/ \;
+          done
+          ls dl/out | wc -l
+
+      - name: Random Forest und Gradient Boosting
+        if: steps.c.outputs.run == 'true' && steps.c.outputs.ml == 'true'
+        run: |
+          ls dl/out | head
+          python -u hindcast/ml_pilot.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" \
+            --train "${{ steps.c.outputs.train }}" --test "${{ steps.c.outputs.test }}" --out ml
+          cat ml/ml_report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: ML v2 (Wetter-Merkmale, jeder Winter als Test, Feinschliff, MLP)
+        if: steps.c.outputs.run == 'true' && steps.c.outputs.ml_v2 == 'true'
+        run: |
+          python -u hindcast/ml_v2.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --out ml
+          cat ml/ml_v2_report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Oberflächen-Korrektur für die App (Random Forest, kalibriert, Export)
+        if: steps.c.outputs.run == 'true' && steps.c.outputs.surface_rf == 'true'
+        run: |
+          python -u hindcast/surface_rf_train.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --out ml
+          cat ml/surface_rf_report.md >> "$GITHUB_STEP_SUMMARY"
+          cp hindcast/surface_rf_app.py ml/
+      - name: Oberflächenregel (ohne ML)
+        if: steps.c.outputs.run == 'true' && steps.c.outputs.surface_rule == 'true'
+        run: |
+          python -u hindcast/surface_rule.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" \
+            --train "${{ steps.c.outputs.train }}" --test "${{ steps.c.outputs.test }}" --out ml
+          cat ml/surface_rule.md >> "$GITHUB_STEP_SUMMARY"
+      - name: ML v3 (Schwellen, Nachbar-Beobachtungen, Zielgrössen, Physik, ältere Winter)
+        if: steps.c.outputs.run == 'true' && steps.c.outputs.ml_v3 == 'true'
+        run: |
+          X="${{ steps.c.outputs.v3_extra }}"
+          python -u hindcast/ml_v3.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            ${{ steps.c.outputs.v3_args }} ${X:+--extra "dl/out/model_${X}_*.jsonl"} ${{ steps.c.outputs.v3_flags }} --out ml
+          cat ml/ml_v3_report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Kleines neuronales Netz (MLP, CNN) gegen alle Verfahren
+        if: steps.c.outputs.run == 'true' && steps.c.outputs.nn == 'true'
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          X="${{ steps.c.outputs.v3_extra }}"
+          python -u hindcast/nn_surface.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" \
+            ${X:+--extra "dl/out/model_${X}_*.jsonl"} --out ml
+          cat ml/nn_report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Random Forest anders aufgesetzt (Varianten 1-5)
+        if: steps.c.outputs.run == 'true' && steps.c.outputs.rf_v2 == 'true'
+        run: |
+          python -u hindcast/rf_v2.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --out ml
+          cat ml/rf_v2_report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "A: Fehler-Diagnose (wann liegt SNOWPACK daneben?)"
+        if: steps.c.outputs.run == 'true' && steps.c.outputs.error_diag == 'true'
+        run: |
+          python -u hindcast/error_diag.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" \
+            --label "${{ steps.c.outputs.experiment }}" --out ml
+          cat ml/error_diag.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "B: Antrieb gegen Stationsmessungen"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.station_check == 'true'
+        run: |
+          python -u hindcast/station_check.py --seasons 2022 2023 2024 2025 --out ml
+          cat ml/station_check.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "C: Physik-Experimente gegen die Profile"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.c_eval == 'true'
+        run: |
+          python -u hindcast/c_eval.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            ${{ steps.c.outputs.c_eval_args }} --base ${{ steps.c.outputs.c_eval_base }} --out ml
+          cat ml/c_eval.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "Oberflächentemperatur: Modell zu kalt oder Beobachter zu warm?"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.tsurf_check == 'true'
+        run: |
+          mkdir -p imis7
+          curl -s -m 60 https://measurement-api.slf.ch/public/api/imis/stations -o imis7/stations.json || true
+          python3 -c "import json;[print(s['code']) for s in json.load(open('imis7/stations.json')) if s.get('type')=='SNOW_FLAT']" > imis7/codes.txt || true
+          xargs -P 8 -I{} curl -s -m 30 https://measurement-api.slf.ch/public/api/imis/station/{}/measurements -o imis7/{}.json < imis7/codes.txt || true
+          rm -f imis7/stations.json
+          python -u hindcast/tsurf_check.py --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --imis imis7 --out ml
+          cat ml/tsurf_check.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "Mehrwert der SNOWPACK-Kette gegenüber einem Nachbau ohne sie"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.mehrwert == 'true'
+        run: |
+          python -u hindcast/mehrwert.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --out ml
+          cat ml/mehrwert.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "Braucht das Modell mehr Daten? (Lernkurve)"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.lernkurve == 'true'
+        run: |
+          python -u hindcast/lernkurve.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model-out "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --out ml
+          cat ml/lernkurve.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "V9: ICON-Schneehöhe an den Profilen (Nachbau)"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.icon_hs == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "${{ steps.c.outputs.icon_hs_from }}" ]; then
+            # schon geholt (dauert sonst gut 2 h): aus dem ml-pilot-Artefakt jenes Laufs
+            gh run download "${{ steps.c.outputs.icon_hs_from }}" -R "${{ github.repository }}" -n ml-pilot -D dl/icon_prev
+            cp dl/icon_prev/icon_hs.json data/icon_hs.json
+          else
+            python -u hindcast/icon_hs.py --profiles "data/profiles_*.jsonl" --out data/icon_hs.json
+          fi
+          mkdir -p ml && cp data/icon_hs.json ml/
+      - name: Aktueller App-Stand (Kartenklasse, Schwellen-Kalibrierung)
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.kartenklasse == 'true'
+        uses: actions/checkout@v4
+        with: {repository: gianio/snow-mapper-v17, ref: "${{ steps.c.outputs.app_ref }}", path: app}
+      - name: "V1, V2, V5, V7, V8, V9: Kartenklasse über 4 Winter"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.kartenklasse == 'true'
+        run: |
+          I=""; [ -f data/icon_hs.json ] && I="--icon data/icon_hs.json"
+          python -u hindcast/kartenklasse.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            ${{ steps.c.outputs.kk_args }} --base ${{ steps.c.outputs.kk_base }} $I --out ml
+          cat ml/kartenklasse.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "V2: Schwellen der Kartenklasse auf 4 Wintern"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.kartenklasse == 'true' && steps.c.outputs.kk_calib == 'true'
+        run: |
+          python -u hindcast/ski6_calib.py --app-dir app --rows ml/ski6_rows.json --out ml
+          cat ml/ski6_calib.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.c.outputs.run == 'true'
+        with: {name: ml-pilot, path: ml/, retention-days: 90}

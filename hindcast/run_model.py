@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import shutil
 import sys
@@ -26,12 +27,14 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import numpy as np
+
 # .pro-Codes, die der Vergleich braucht
-PRO_CODES = {"0501": "heights", "0502": "density", "0503": "temp", "0506": "lw",
-             "0512": "rg", "0513": "grain", "0534": "hardness"}
+PRO_CODES = {"0501": "heights", "0502": "density", "0503": "temp", "0505": "age", "0506": "lw",
+             "0508": "dd", "0509": "sp", "0512": "rg", "0513": "grain", "0534": "hardness"}
 
 
-def read_pro_at(path, times):
+def read_pro_at(path, times, diag=None):
     """{gewünschte Zeit: Schichten} -- nimmt pro gewünschter Zeit den nächstgelegenen Profilzeitpunkt.
     Liest die Datei einmal und behält nur die Zeitpunkte, die einem Wunsch am nächsten liegen."""
     if not times:
@@ -39,9 +42,14 @@ def read_pro_at(path, times):
     best = {t: (None, None) for t in times}          # t -> (abstand_s, record)
     cur, in_data = None, False
 
+    n_rec, n_0500, span, bad = [0], [0], [None, None], []
+
     def offer(rec):
         if not rec or "heights" not in rec:
             return
+        n_rec[0] += 1
+        span[0] = span[0] or rec["dt"]
+        span[1] = rec["dt"]
         for t in times:
             d = abs((rec["dt"] - t).total_seconds())
             if best[t][0] is None or d < best[t][0]:
@@ -55,6 +63,7 @@ def read_pro_at(path, times):
             parts = line.rstrip("\n").split(",")
             code = parts[0].strip()
             if code == "0500":
+                n_0500[0] += 1
                 offer(cur)
                 try:
                     cur = {"dt": datetime.strptime(parts[1].strip(), "%d.%m.%Y %H:%M:%S")}
@@ -64,9 +73,17 @@ def read_pro_at(path, times):
                 try:
                     n = int(parts[1])
                     cur[PRO_CODES[code]] = [float(x) for x in parts[2:2 + n]]
-                except (ValueError, IndexError):
-                    pass
+                except (ValueError, IndexError) as e:
+                    if len(bad) < 3:
+                        bad.append(f"{code} @ {cur.get('dt')}: {type(e).__name__} {str(e)[:80]}")
     offer(cur)
+    if diag is not None:
+        diag["n_rec"] = n_rec[0]
+        diag["first"], diag["last"] = (span[0].isoformat() if span[0] else None), (span[1].isoformat() if span[1] else None)
+        diag["n_0500"] = n_0500[0]
+        diag["miss"] = [(t.isoformat(), None if d is None else round(d / 3600, 1)) for t, (d, _) in best.items()
+                        if d is None or d > 18 * 3600][:5]
+        diag["bad_lines"] = bad[:3]
     out = {}
     for t, (d, rec) in best.items():
         if rec is None or d > 18 * 3600:              # nichts in der Nähe: keine Aussage
@@ -89,28 +106,315 @@ def read_pro_at(path, times):
             layers.append({"bottom": round(prev, 1), "top": round(h[i], 1),
                            "density": g_("density"), "temp": g_("temp"), "lw": g_("lw"),
                            "rg_mm": g_("rg"), "grain": int(g_("grain")) if g_("grain") is not None else None,
-                           "hardness": g_("hardness")})
+                           "hardness": g_("hardness"), "age_d": g_("age"), "dd": g_("dd"), "sp": g_("sp")})
             prev = h[i]
         out[t] = {"dt": rec["dt"].isoformat(), "hs": round(h[-1], 1) if snow else 0.0, "layers": layers}
     return out
 
 
+def _smet_info(rid):
+    """Zeitraum und grösste Lücke der .smet eines Laufs (Diagnose)."""
+    from variant_a import config
+    f = config.WORK_DIR / "meteo" / f"{rid}.smet"
+    if not f.exists():
+        return f"smet fehlt ({f.name})"
+    ts, in_data, nod = [], False, 0
+    for line in open(f):
+        if not in_data:
+            in_data = line.strip() == "[DATA]"
+            continue
+        parts = line.split()
+        if not parts:
+            continue
+        try:
+            ts.append(datetime.fromisoformat(parts[0]))
+        except ValueError:
+            continue
+        nod += "-999" in parts[1:]
+    if not ts:
+        return "smet leer"
+    gaps = sorted(((b - a).total_seconds() / 3600, a) for a, b in zip(ts, ts[1:]))[-1:]
+    g = f", grösste Lücke {gaps[0][0]:.0f} h ab {gaps[0][1]:%Y-%m-%d %H:%M}" if gaps else ""
+    return f"smet {ts[0]:%Y-%m-%d} .. {ts[-1]:%Y-%m-%d %H:%M}, {len(ts)} Zeilen, {nod} mit -999{g}"
+
+
+_RERUN_DONE = []
+
+
+def _rerun_tail(ini, end):
+    """Einmal pro Prozess: SNOWPACK erneut starten und das Ende der Ausgabe behalten."""
+    if _RERUN_DONE:
+        return ""
+    _RERUN_DONE.append(1)
+    import subprocess
+    from variant_a import config
+    env = dict(os.environ)
+    env["LD_LIBRARY_PATH"] = config.SNOWPACK_LIBS + ":" + env.get("LD_LIBRARY_PATH", "")
+    p = subprocess.run([config.SNOWPACK_BIN, "-c", ini, "-e", end], capture_output=True, text=True,
+                       env=env, cwd=os.path.dirname(ini))
+    return f"rc={p.returncode} stderr: {(p.stderr or '')[-700:]} stdout: {(p.stdout or '')[-700:]}"
+
+
+def _read_smet(path):
+    """(Zeiten, {Feld: Werte}) einer SMET; -999 -> None."""
+    fields, ts, cols, in_data = None, [], None, False
+    for line in open(path):
+        if not in_data:
+            if line.strip().startswith("fields"):
+                fields = line.split("=", 1)[1].split()
+            in_data = line.strip() == "[DATA]"
+            if in_data:
+                cols = {f: [] for f in fields[1:]}
+            continue
+        parts = line.split()
+        if len(parts) != len(fields):
+            continue
+        ts.append(datetime.fromisoformat(parts[0]))
+        for f, v in zip(fields[1:], parts[1:]):
+            x = float(v)
+            cols[f].append(None if x <= -998 else x)
+    return ts, cols
+
+
+def _wind_on_slope(vw, dw, aspect, slope):
+    """>0: Wind weht über den Grat in den Hang (Lee, Ablagerung); <0: Luv (Abtrag); 0: flach."""
+    if not slope or aspect is None or dw is None or vw is None:
+        return 0.0
+    return vw * math.cos(math.radians(dw - (aspect + 180.0)))
+
+
+def weather_features(smet_path, wp_hourly, times, aspect, slope):
+    """Wetter der letzten Stunden/Tage vor jedem Profilzeitpunkt, aus der Hang-SMET (höhenkorrigiert)
+    und den Wetterpunktdaten (Bewölkung, Wind auf 700 hPa). {Zeit-ISO: {Merkmal: Wert}}."""
+    import bisect
+    ts, c = _read_smet(smet_path)
+    if not ts:
+        return {}
+    TA, RH, VW, DW = c.get("TA"), c.get("RH"), c.get("VW"), c.get("DW")
+    P, PH, IS, IL = c.get("PSUM"), c.get("PSUM_PH"), c.get("ISWR"), c.get("ILWR")
+    wt = {}
+    cc = v7 = d7 = None
+    if wp_hourly and wp_hourly.get("time"):
+        wt = {datetime.fromisoformat(t): i for i, t in enumerate(wp_hourly["time"])}
+        cc, v7, d7 = (wp_hourly.get(k) for k in ("cloud_cover", "wind_speed_700hPa", "wind_direction_700hPa"))
+
+    def wp(arr, t):
+        i = wt.get(t)
+        return None if arr is None or i is None or i >= len(arr) else arr[i]
+
+    def vals(arr, i0, i1):
+        return [x for x in (arr or [])[max(0, i0):i1] if x is not None]
+
+    def mean(xs):
+        return round(sum(xs) / len(xs), 2) if xs else None
+
+    out = {}
+    for t in times:
+        k = bisect.bisect_right(ts, t)              # Stunden bis und mit t
+        if k == 0:
+            continue
+        f = {}
+        snow = [(P[i] or 0) * (1 - (PH[i] or 0)) if P and PH else 0 for i in range(len(ts))[max(0, k - 720):k]]
+        rain = [(P[i] or 0) * (PH[i] or 0) if P and PH else 0 for i in range(len(ts))[max(0, k - 168):k]]
+        for h in (24, 72, 168):
+            f[f"hn{h}"] = round(sum(snow[-h:]), 1)
+        f["rain72"] = round(sum(rain[-72:]), 1)
+        f["h_since_snow"] = next((j for j, x in enumerate(reversed(snow)) if x >= 0.5), 720)
+        for h in (24, 72):
+            v = vals(VW, k - h, k)
+            f[f"vw_max{h}"] = round(max(v), 1) if v else None
+        f["vw_mean72"] = mean(vals(VW, k - 72, k))
+        f["vw_mean24"] = mean(vals(VW, k - 24, k))
+        lee = [_wind_on_slope(VW[i], DW[i], aspect, slope) for i in range(max(0, k - 72), k)] if VW and DW else []
+        f["lee72"] = mean(lee)
+        f["lee24"] = mean(lee[-24:])
+        ta = [x - 273.15 for x in vals(TA, k - 168, k)]
+        if ta:
+            f["ta_max24"], f["ta_min24"] = round(max(ta[-24:]), 1), round(min(ta[-24:]), 1)
+            f["ta_mean72"] = mean(ta[-72:])
+            f["ta_max168"] = round(max(ta), 1)
+        tall = [None if x is None else x - 273.15 for x in (TA or [])[max(0, k - 720):k]]
+        f["h_since_thaw"] = next((j for j, x in enumerate(reversed(tall)) if x is not None and x > 0.5), 720)
+        f["rh_mean24"] = mean(vals(RH, k - 24, k))
+        sw = vals(IS, k - 72, k)
+        f["iswr_sum24"] = round(sum(sw[-24:]) * 3600 / 1e6, 2) if sw else None
+        f["iswr_sum72"] = round(sum(sw) * 3600 / 1e6, 2) if sw else None
+        f["ilwr_mean24"] = mean(vals(IL, k - 24, k))
+        # Wetterpunkt: Bewölkung (Nacht), Wind auf 700 hPa, Reif-Wetter (klar, ruhig, feucht, Nacht)
+        hrs = ts[max(0, k - 72):k]
+        night_cc, calm_clear, w7, lee7 = [], 0, [], []
+        for j, tt in enumerate(hrs):
+            i = k - len(hrs) + j
+            cv = wp(cc, tt)
+            isw = IS[i] if IS else None
+            if cv is not None and isw is not None and isw < 5:
+                night_cc.append(cv)
+                if cv < 30 and (VW[i] or 9) < 3 and (RH[i] or 0) > 0.7:
+                    calm_clear += 1
+            v, d = wp(v7, tt), wp(d7, tt)
+            if v is not None:
+                w7.append(v)
+                lee7.append(_wind_on_slope(v, d, aspect, slope))
+        f["cloud_night72"] = mean(night_cc)
+        f["hoar_hours72"] = calm_clear if cc else None
+        f["vw700_max72"] = round(max(w7), 1) if w7 else None
+        f["lee700_72"] = mean(lee7)
+        # Windgeschichte seit dem letzten Schneefall (höchstens 14 Tage): verblasene, gepresste,
+        # harte Oberflächen bildet SNOWPACK als 1-D-Säule ohne Verfrachtung nicht
+        ns = min(f["h_since_snow"], 336)
+        i0 = max(0, k - ns)
+        vws = [x for x in (VW or [])[i0:k] if x is not None]
+        f["wind7_h_since_snow"] = sum(1 for x in vws if x >= 7)
+        f["transport_since_snow"] = round(sum(max(x - 5.0, 0.0) ** 3 for x in vws) / 1000.0, 2)
+        f["vw_max_since_snow"] = round(max(vws), 1) if vws else None
+        sl = [_wind_on_slope(VW[i], DW[i], aspect, slope) for i in range(i0, k)] if VW and DW else []
+        f["luv_h_since_snow"] = sum(1 for x in sl if x <= -5)
+        f["lee_h_since_snow"] = sum(1 for x in sl if x >= 5)
+        u7 = [(wp(v7, ts[i]), wp(d7, ts[i])) for i in range(i0, k)] if v7 else []
+        u7 = [(v, d) for v, d in u7 if v is not None]
+        f["vw700_max_since_snow"] = round(max(v for v, _ in u7), 1) if u7 else None
+        f["luv700_h_since_snow"] = sum(1 for v, d in u7 if _wind_on_slope(v, d, aspect, slope) <= -10) if u7 else None
+        # Kälte und Strahlung der letzten Woche: Schmelzstunden, klare ruhige Nächte (Reif, Abstrahlung)
+        f["h_above0_168"] = sum(1 for x in ta if x > 0) if ta else None
+        cl7, rad7 = 0, 0
+        for i in range(max(0, k - 168), k):
+            cv = wp(cc, ts[i])
+            isw = IS[i] if IS else None
+            if cv is not None and isw is not None and isw < 5 and cv < 30:
+                rad7 += 1
+                if (VW[i] or 9) < 3 and (RH[i] or 0) > 0.7:
+                    cl7 += 1
+        f["hoar_hours168"] = cl7 if cc else None
+        f["clear_night_h168"] = rad7 if cc else None
+        out[t.isoformat()] = f
+    return out
+
+
+APP_STEP_H = 2          # Bildschritt der Live-Karte (--step-h 2)
+APP_SER_DAYS = 10       # so viele Tage Bilder vor dem Profil (Sonnenharsch-Serie, wie slf_profiles.SER_DAYS)
+
+
+def _load_app(app_dir):
+    """Das aktuelle App-Paket (main) als 'appva' laden; der Name 'variant_a' gehört dem
+    Modellstand, mit dem SNOWPACK im Hindcast läuft."""
+    import importlib
+    import importlib.util
+    if "appva" not in sys.modules:
+        init = Path(app_dir) / "variant_a" / "__init__.py"
+        spec = importlib.util.spec_from_file_location("appva", init, submodule_search_locations=[str(init.parent)])
+        m = importlib.util.module_from_spec(spec)
+        sys.modules["appva"] = m
+        spec.loader.exec_module(m)
+    return (importlib.import_module("appva.classify"), importlib.import_module("appva.slf_profiles"),
+            importlib.import_module("appva.wind"))
+
+
+def _app_frames(t):
+    """Die Bilder der Live-Karte vor einem Profil: alle 2 h bis zum letzten Bild <= t."""
+    t0 = t.replace(minute=0, second=0, microsecond=0)
+    t0 -= timedelta(hours=t0.hour % APP_STEP_H)
+    n = int(APP_SER_DAYS * 24 / APP_STEP_H)
+    return [t0 - timedelta(hours=APP_STEP_H * k) for k in range(n, -1, -1)]
+
+
+def _filter_pro(src, dst, keep):
+    """Nur die .pro-Zeitpunkte in `keep` behalten (die Saison-.pro ist stündlich und gross)."""
+    with open(src) as f, open(dst, "w") as o:
+        in_data, on = False, True
+        for line in f:
+            if not in_data:
+                o.write(line)
+                in_data = line.strip() == "[DATA]"
+                continue
+            if line.startswith("0500,"):
+                try:
+                    on = datetime.strptime(line.split(",")[1].strip(), "%d.%m.%Y %H:%M:%S") in keep
+                except (ValueError, IndexError):
+                    on = False
+            if on:
+                o.write(line)
+
+
+def app_digest(app_dir, pro_path, run, wp_json, want):
+    """Die Kartenklasse genau wie die App: Digest-Metriken je 2-h-Bild mit dem aktuellen
+    classify.assess_ski_quality, dazu Windindex (wind.apply), Nachtfrost (refrozen_series),
+    Sonnenharsch (sun_crust_series) und classify_ski6 über slf_profiles.model_class.
+    Je Profilzeit: {"m": Metriken, "k6", "mod" (7 Klassen), "label" (18er-Label), "ser"}."""
+    C, SP, W = _load_app(app_dir)
+    mets = list(dict.fromkeys(list(SP.CAL_METS) + ["drift_load", "wind_scour"]))
+    fr_by = {t: _app_frames(datetime.fromisoformat(t)) for t in want}
+    keep = {f for fs in fr_by.values() for f in fs}
+    tmp = str(pro_path) + ".app.pro"
+    _filter_pro(pro_path, tmp, keep)
+    try:
+        recs = {r["dt"]: r for r in C.parse_pro(tmp)}
+    finally:
+        os.remove(tmp)
+    qs = {}
+    for f in keep:
+        r = recs.get(f)
+        qs[f] = C.assess_ski_quality(r) if r is not None and r.get("n") else {"label": "no_snow"}
+    hourly = None
+    if wp_json and Path(wp_json).exists():
+        hourly = json.loads(Path(wp_json).read_text()).get("hourly")
+    out = {}
+    for t, frs in fr_by.items():
+        met = np.array([[float(qs[f].get(k, 0.0) or 0.0) for k in mets] for f in frs], np.float32)
+        met[:, mets.index("drift_load")] = 0.0
+        met[:, mets.index("wind_scour")] = 0.0
+        if hourly:
+            W.apply([run], {run["id"]: (met,)}, frs, {run["wp"]: hourly}, mets)
+        met[:, mets.index("refrozen")] = C.refrozen_series(frs, met[:, mets.index("surface_lw")])
+        met[:, mets.index("sun_crust")] = C.sun_crust_series(frs, met[:, mets.index("top_lw")],
+                                                             met[:, mets.index("total_hs_cm")])
+        m = {k: float(met[-1, i]) for i, k in enumerate(mets)}
+        k6 = int(SP.model_class(m))
+        out[t] = {"m": {k: round(m[k], 3) for k in SP.CAL_METS}, "k6": k6, "mod": SP.SKI6_CAT.get(k6, "hard"),
+                  "label": qs[frs[-1]].get("label"), "frame": frs[-1].isoformat(), "wind": bool(hourly),
+                  "ser": {"dt_h": float(APP_STEP_H),
+                          "top_lw": [round(float(v), 2) for v in met[:, mets.index("top_lw")]],
+                          "hs": [round(float(v), 1) for v in met[:, mets.index("total_hs_cm")]]}}
+    return out
+
+
 def _run(args):
     """Ein SNOWPACK-Lauf + Auslesen; läuft im Worker-Prozess."""
-    model_dir, ini, end, run_dir, want = args
+    model_dir, ini, end, run_dir, want = args[:5]
+    app_dir, run, wp_json = (args[5:8] + (None, None, None))[:3]
     sys.path.insert(0, model_dir)
     from variant_a import snowpack_runner
     name, rc, err = snowpack_runner._run_one((ini, end))
-    res = {}
+    res, app = {}, {}
     if rc == 0:
         pros = list(Path(run_dir).glob("*.pro"))
         if pros:
             try:
-                res = read_pro_at(pros[0], [datetime.fromisoformat(t) for t in want])
+                diag = {}
+                res = read_pro_at(pros[0], [datetime.fromisoformat(t) for t in want], diag)
+                if diag.get("miss"):
+                    err = (err or "") + f" MISSING {json.dumps(diag)}"
             except Exception as e:
                 rc, err = -2, f"read failed: {type(e).__name__}: {e}"
+            if app_dir and rc == 0:
+                try:
+                    app = app_digest(app_dir, pros[0], run, wp_json, want)
+                except Exception as e:                   # Zusatz, kein Abbruch
+                    import traceback
+                    app = {"_error": f"{type(e).__name__}: {e} | " + traceback.format_exc()[-600:]}
+            # Diagnose: wo endet die .pro? (früher Abbruch ohne Fehlercode)
+            last = None
+            with open(pros[0]) as f:
+                for line in f:
+                    if line.startswith("0500,"):
+                        last = line.split(",")[1].strip()
+            try:
+                last_dt = datetime.strptime(last, "%d.%m.%Y %H:%M:%S") if last else None
+            except ValueError:
+                last_dt = None
+            if last_dt and last_dt < datetime.fromisoformat(end[:10]) - timedelta(days=2):
+                err = f"EARLY_END {last_dt:%Y-%m-%d %H:%M} | " + _smet_info(Path(ini).stem) + " | " + _rerun_tail(ini, end)
     shutil.rmtree(run_dir, ignore_errors=True)
-    return Path(ini).stem, rc, err, {k.isoformat(): v for k, v in res.items()}
+    return Path(ini).stem, rc, err, {k.isoformat(): v for k, v in res.items()}, app
 
 
 def main(a):
@@ -118,18 +422,24 @@ def main(a):
     sys.path.insert(0, model_dir)
     from variant_a import config, subregions, matrix, forcing, snowpack_runner
     from variant_a.community import Obs, match
+    # Rückrechnung: immer das Archiv der Vorhersagen. Endet der Lauf weniger als 5 Tage vor heute,
+    # nähme die App den Live-Endpunkt, der nur ~3 Monate zurückreicht (laufender Winter ab 1.9. scheitert).
+    forcing._recent = lambda end_iso: False
 
-    s0 = datetime(a.season, 9, 1)
+    s0 = datetime.strptime(a.start, "%Y-%m-%d") if a.start else datetime(a.season, 9, 1)
     s1 = datetime.strptime(a.end, "%Y-%m-%d") if a.end else datetime(a.season + 1, 7, 1)
     t0 = time.time()
     grid = subregions.load_national_grid()
-    wps = matrix.weather_points(grid)
-    if a.tile:
-        wps = [w for w in wps if w["tile"] == a.tile]
-    runs = matrix.matrix_runs(wps)
+    wps_all = matrix.weather_points(grid)
+    runs_all = matrix.matrix_runs(wps_all)
     by_wp = {}
-    for r in runs:
+    for r in runs_all:
         by_wp.setdefault(r["wp"], []).append(r)
+    # Zuordnung gegen ALLE Wetterpunkte (wie live), danach nur die dieser Subregion behalten:
+    # ein Profil an einer Subregionsgrenze landet so genau in einer Subregion
+    wps = [w for w in wps_all if not a.tile or w["tile"] == a.tile]
+    tile_wp = {w["id"] for w in wps}
+    runs = [r for r in runs_all if r["wp"] in tile_wp]
 
     # Profile -> Hänge
     targets, n_prof, n_unmatched = {}, 0, 0
@@ -143,11 +453,14 @@ def main(a):
         n_prof += 1
         o = Obs(rid=p["id"], uid="slf", kind="profile", lat=p["lat"], lon=p["lon"], t=t,
                 elev=p.get("elev"), aspect=p.get("aspect"), slope=p.get("slope"))
-        m = match(o, wps, by_wp)
+        m = match(o, wps_all, by_wp)
         if m is None:
             n_unmatched += 1
             continue
         w, run = m
+        if w["id"] not in tile_wp:            # gehört zu einer anderen Subregion
+            n_prof -= 1
+            continue
         targets.setdefault(run["id"], []).append((p["id"], t))
     sel = [r for r in runs if r["id"] in targets]
     if a.max_runs:
@@ -156,7 +469,7 @@ def main(a):
     wps_sel = [w for w in wps if w["id"] in sel_wp]
     print(f"{n_prof} Profile im Zeitraum, {n_prof - n_unmatched} einem Hang zugeordnet -> "
           f"{len(sel)} Hänge an {len(wps_sel)} Wetterpunkten (von {len(runs)} Hängen gesamt)", flush=True)
-    st = {"season": a.season, "tile": a.tile, "profiles_in_period": n_prof,
+    st = {"experiment": a.experiment, "season": a.season, "tile": a.tile, "profiles_in_period": n_prof,
           "profiles_matched": n_prof - n_unmatched, "slopes": len(sel), "weather_points": len(wps_sel),
           "slopes_total_matrix": len(runs)}
     if not sel:
@@ -168,10 +481,19 @@ def main(a):
     tf = time.time()
     used = forcing.build_forcing_matrix(wps_sel, sel, s1.strftime("%Y-%m-%d"), (s1, s1), since=s0)
     t_forcing = time.time() - tf
+    if a.forcing_only:
+        st.update({"forcing_ok": len(used), "forcing_sources": _count(used.values()),
+                   "t_forcing_s": round(t_forcing)})
+        print(f"nur Antrieb: {len(used)}/{len(wps_sel)} Wetterpunkte in {t_forcing:.0f}s")
+        _stats(a, st)
+        return
     sel = [r for r in sel if r["wp"] in used]
     print(f"Antrieb {len(used)}/{len(wps_sel)} Wetterpunkte in {t_forcing:.0f}s: "
           + ", ".join(f"{k}:{v}" for k, v in sorted(_count(used.values()).items())), flush=True)
 
+    gh_day = datetime(a.season, *map(int, a.ground_heat_day.split("-")))
+    print(f"Bodenwärme (GEO_HEAT) für den ganzen Lauf: {snowpack_runner.ground_heat(gh_day)} W/m2 "
+          f"(Stand {gh_day:%d.%m.%Y})", flush=True)
     base = config.WORK_DIR / "hindcast"
     sno_dir, ini_dir, runs_dir = base / "sno", base / "ini", base / "runs"
     for d in (sno_dir, ini_dir, runs_dir):
@@ -180,32 +502,57 @@ def main(a):
     jobs = []
     for r in sel:
         snowpack_runner.write_sno(r, sno_dir, s0.date().isoformat(), bare=True)
-        snowpack_runner.write_ini(r, ini_dir, sno_dir, meteo_dir, runs_dir, 0.0, a.step_h, day=s0)
+        # Live schreibt jeder Zyklus GEO_HEAT neu (Herbst ~12 W/m2, Winter ~2-3). Ein Hindcast-Lauf
+        # über die ganze Saison hat nur EINEN Wert: der vom ground_heat_day (Default 1.12., ~3.3 W/m2),
+        # nicht der vom Saisonstart (12 W/m2 den ganzen Winter wäre viel zu viel).
+        snowpack_runner.write_ini(r, ini_dir, sno_dir, meteo_dir, runs_dir, 0.0, a.step_h, day=gh_day)
         want = sorted({t.isoformat() for _, t in targets[r["id"]]})
         jobs.append((model_dir, str(ini_dir / f"{r['id']}.ini"), s1.strftime("%Y-%m-%dT%H:%M"),
-                     str(runs_dir / r["id"]), want))
+                     str(runs_dir / r["id"]), want,
+                     str(Path(a.app_dir).resolve()) if a.app_dir else None,
+                     {k: r.get(k) for k in ("id", "wp", "elev", "slope", "aspect")},
+                     str(meteo_dir / f"{r['wp']}.json")))
 
     ts = time.time()
-    n_ok, fails, n_written = 0, [], 0
+    n_ok, fails, n_written, early_end = 0, [], 0, []
+    wp_cache, n_wx_fail, n_app_fail = {}, 0, 0
     by_id = {r["id"]: r for r in sel}
     with open(a.out, "w", encoding="utf-8") as fo, \
             ProcessPoolExecutor(max_workers=a.workers or os.cpu_count() or 4) as ex:
         futs = [ex.submit(_run, j) for j in jobs]
         for k, fu in enumerate(as_completed(futs), 1):
-            rid, rc, err, res = fu.result()
+            rid, rc, err, res, app = fu.result()
+            if app.get("_error"):
+                n_app_fail += 1
+                if n_app_fail <= 3:
+                    print(f"  App-Digest {rid}: {app['_error']}", flush=True)
             if rc != 0:
                 fails.append((rid, err))
                 continue
             n_ok += 1
+            if err and ("EARLY_END" in err or "MISSING" in err):
+                early_end.append((rid, err))
             r = by_id[rid]
+            try:
+                if r["wp"] not in wp_cache:
+                    wj = meteo_dir / f"{r['wp']}.json"
+                    wp_cache[r["wp"]] = json.loads(wj.read_text()).get("hourly") if wj.exists() else None
+                wx = weather_features(meteo_dir / f"{rid}.smet", wp_cache[r["wp"]], [t for _, t in targets[rid]],
+                                      r.get("aspect"), r.get("slope"))
+            except Exception as e:                       # Wetter-Merkmale sind Zusatz, kein Abbruch
+                n_wx_fail += 1
+                if n_wx_fail <= 3:
+                    print(f"  Wetter-Merkmale {rid}: {type(e).__name__}: {e}", flush=True)
+                wx = {}
             for pid, t in targets[rid]:
                 prof = res.get(t.isoformat())
                 if prof is None:
                     continue
                 n_written += 1
-                fo.write(json.dumps({"profile_id": pid, "season": a.season, "run": rid, "wp": r["wp"], "tile": r["tile"],
+                fo.write(json.dumps({"profile_id": pid, "experiment": a.experiment, "season": a.season, "run": rid, "wp": r["wp"], "tile": r["tile"],
                                      "run_elev": r["elev"], "run_slope": r["slope"], "run_aspect": r["aspect"],
-                                     "forcing": used.get(r["wp"]), "model": prof}) + "\n")
+                                     "forcing": used.get(r["wp"]), "model": prof,
+                                     "wx": wx.get(t.isoformat()), "app": app.get(t.isoformat())}) + "\n")
             if k % 25 == 0 or k == len(jobs):
                 el = time.time() - ts
                 print(f"  SNOWPACK {k}/{len(jobs)} ({n_ok} ok) {el:.0f}s, ~{el / k * (len(jobs) - k):.0f}s übrig",
@@ -217,8 +564,13 @@ def main(a):
           f"({a.workers or os.cpu_count()} Prozesse)")
     for rid, e in fails[:5]:
         print("  FAIL", rid, (e or "").strip()[:200])
+    early = [(rid, e) for rid, e in early_end]
+    if early:
+        print(f"  DIAGNOSE: {len(early)} Läufe mit frühem Ende oder fehlenden Zeitpunkten; Beispiele:")
+        for rid, e in early[:3]:
+            print("   ", rid, e.replace("\n", " / ")[:1500])
     st.update({"forcing_ok": len(used), "forcing_sources": _count(used.values()), "runs": len(jobs),
-               "runs_ok": n_ok, "runs_failed": len(fails), "fail_examples": [f"{r}: {(e or '')[:160]}" for r, e in fails[:5]],
+               "runs_ok": n_ok, "runs_failed": len(fails), "app_digest_failed": n_app_fail, "runs_early_end": len(early_end), "fail_examples": [f"{r}: {(e or '')[:160]}" for r, e in fails[:5]],
                "profiles_with_model": n_written, "days": days, "t_forcing_s": round(t_forcing),
                "t_snowpack_s": round(t_snow), "t_total_s": round(time.time() - t0),
                "ms_per_slope_day": round(t_snow / max(1, len(jobs)) / max(1, days) * 1000, 2),
@@ -245,6 +597,7 @@ if __name__ == "__main__":
     ap.add_argument("--model-dir", required=True)
     ap.add_argument("--profiles", required=True)
     ap.add_argument("--season", type=int, required=True, help="Startjahr, 2025 = Winter 2025/26")
+    ap.add_argument("--start", help="Laufbeginn (YYYY-MM-DD), Default 1.9.; später, wenn das Wettermodell erst später im Archiv liegt")
     ap.add_argument("--end", help="Ende (YYYY-MM-DD), Default 1.7. des Folgejahres")
     ap.add_argument("--tile", type=int, help="nur diese Subregion (2-8)")
     ap.add_argument("--step-h", type=float, default=6.0, help="Stunden zwischen Modellprofilen")
@@ -252,4 +605,8 @@ if __name__ == "__main__":
     ap.add_argument("--workers", type=int)
     ap.add_argument("--out", required=True)
     ap.add_argument("--stats", help="Kontrollzahlen als JSON")
+    ap.add_argument("--experiment", default="baseline", help="Name des Experiments (nur zur Kennzeichnung)")
+    ap.add_argument("--ground-heat-day", default="12-01", help="MM-DD: Datum, dessen GEO_HEAT für den ganzen Lauf gilt")
+    ap.add_argument("--forcing-only", action="store_true", help="nur Antrieb holen (Cache füllen), kein SNOWPACK")
+    ap.add_argument("--app-dir", help="aktueller App-Stand (main): Kartenklasse classify_ski6 je Profil mitschreiben")
     main(ap.parse_args())

@@ -1,12 +1,43 @@
 {
   "_hilfe": "Kontrollfile für 'Validierung gegen SLF-Profile'. Ändern und pushen startet den Lauf.",
-  "run": false,
-  "seasons": [2024, 2025],
-  "tiles": [2, 3, 4, 5, 6, 7, 8],
+  "run": true,
+  "experiments": [
+    "c_kt_p120",
+    "c_kt_obs_sw",
+    "c_kt_obs"
+  ],
+  "seasons": [
+    2022,
+    2023,
+    2024,
+    2025
+  ],
+  "season_range": [
+    2016,
+    2025
+  ],
+  "min_forcing": "icon_d2",
+  "tiles": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "step_h": 6,
+  "step_h": 1,
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Vollauf: Winter 2024/25 und 2025/26, alle Subregionen"
+  "note": "E: Kartenklasse classify_ski6 mit App-Stand main (V2) + Windgeschichte (V8) + gemessener Antrieb nur Kurzwelle (V5) und wie live (V7)",
+  "monitor": {
+    "experiments": [
+      "ilwr_damped"
+    ]
+  },
+  "app_ref": "f2f8950be64c1ffcfed082f7a84821d522b7c39d",
+  "obs_start": "2022-08-25",
+  "obs_end": "2026-07-02"
 }

@@ -1,0 +1,37 @@
+name: Modell einfrieren
+
+# Holt die Dateien des Oberflächen-Modells aus dem Artefakt eines ML-Laufs (hindcast/frozen/freeze.json)
+# und legt sie im Repo unter hindcast/frozen/ ab -- Artefakte verfallen nach 90 Tagen, das Modell
+# für die Prüfung auf neuen Wintern soll bleiben.
+
+on:
+  push:
+    paths: ["hindcast/frozen/freeze.json"]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  freeze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dateien aus dem Artefakt holen und einchecken
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          R=$(python3 -c "import json;print(json.load(open('hindcast/frozen/freeze.json'))['source_run'])")
+          A=$(python3 -c "import json;print(json.load(open('hindcast/frozen/freeze.json'))['artifact'])")
+          gh run download "$R" -R "${{ github.repository }}" -n "$A" -D dl
+          for f in $(python3 -c "import json;print(' '.join(json.load(open('hindcast/frozen/freeze.json'))['files']))"); do
+            cp "dl/$f" hindcast/frozen/
+          done
+          (cd hindcast/frozen && sha256sum $(python3 -c "import json;print(' '.join(json.load(open('freeze.json'))['files']))") > SHA256SUMS)
+          cat hindcast/frozen/SHA256SUMS
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add hindcast/frozen
+          git diff --cached --quiet && { echo "nichts Neues"; exit 0; }
+          git commit -m "Oberflächen-Modell eingefroren (Lauf $R)"
+          git push origin HEAD:${{ github.ref_name }}

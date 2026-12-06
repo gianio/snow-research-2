@@ -1,0 +1,182 @@
+name: Stations-Hindcast IMIS
+
+# SNOWPACK flach an den IMIS-Schneestationen, Stunde für Stunde gegen die Messung (Vorschläge 6 und 9):
+# Oberflächentemperatur gegen Infrarot-TSS je Physik-Variante, Schneehöhe gegen HS, dazu die
+# ICON-Schneehöhe als Nachbau ohne SNOWPACK. Gesteuert durch hindcast/station_control.json.
+
+on:
+  push:
+    paths: ["hindcast/station_control.json"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: station-hindcast
+  cancel-in-progress: false
+
+env:
+  MODEL_REPO: gianio/snow-mapper-v17
+  SNOWPACK_REF: master
+  PREFIX: ${{ github.workspace }}/snowpack-build/install
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.c.outputs.run }}
+      cells: ${{ steps.c.outputs.cells }}
+      exps: ${{ steps.c.outputs.exps }}
+      model_ref: ${{ steps.c.outputs.model_ref }}
+      obs_start: ${{ steps.c.outputs.obs_start }}
+      obs_end: ${{ steps.c.outputs.obs_end }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          c = json.load(open("hindcast/station_control.json"))
+          known = json.load(open("hindcast/experiments/experiments.json"))
+          exps = [e for e in c["experiments"] if e in known]
+          n = int(c.get("chunks") or 4)
+          cells = [{**s, "chunk": k, "nchunks": n} for s in c["seasons"] for k in range(n)]
+          print(f"run={'true' if c.get('run', True) and exps else 'false'}")
+          print(f"cells={json.dumps(cells)}")
+          print(f"exps={' '.join(exps)}")
+          print(f"model_ref={c['model_ref']}")
+          print(f"obs_start={c.get('obs_start') or '2022-08-25'}")
+          print(f"obs_end={c.get('obs_end') or '2026-07-02'}")
+          PY
+          cat "$GITHUB_OUTPUT"
+
+  obs:
+    needs: setup
+    if: needs.setup.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Stationsdaten aus Cache
+        id: oc
+        uses: actions/cache/restore@v4
+        with:
+          path: obs
+          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+      - name: Stationsdaten holen
+        if: steps.oc.outputs.cache-hit != 'true'
+        run: |
+          pip install numpy requests
+          python -u hindcast/obs_hist.py prep --start ${{ needs.setup.outputs.obs_start }} --end ${{ needs.setup.outputs.obs_end }} --out obs/obs_hist.npz
+      - name: Stationsdaten sichern
+        if: steps.oc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: obs
+          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+
+  stations:
+    needs: [setup, obs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    name: stations ${{ matrix.season }} ${{ matrix.chunk }}/${{ matrix.nchunks }}
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.cells) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ needs.setup.outputs.model_ref }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - uses: actions/cache/restore@v4
+        with:
+          path: obs
+          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+          fail-on-cache-miss: true
+      - name: SNOWPACK aus Cache
+        id: spcache
+        uses: actions/cache/restore@v4
+        with:
+          path: snowpack-build/install
+          key: snowpack-${{ runner.os }}-${{ env.SNOWPACK_REF }}-v1
+      - name: MeteoIO + SNOWPACK bauen
+        if: steps.spcache.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          git clone --depth 1 --branch "$SNOWPACK_REF" https://github.com/snowpack-model/snowpack.git snowpack-build/src
+          for m in meteoio snowpack; do
+            cmake -S "snowpack-build/src/Source/$m" -B "snowpack-build/b-$m" \
+              -DCMAKE_BUILD_TYPE=release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+              -DCMAKE_PREFIX_PATH="$PREFIX" -DMETEOIO_ROOT="$PREFIX"
+            cmake --build "snowpack-build/b-$m" -j"$(nproc)"
+            cmake --install "snowpack-build/b-$m"
+          done
+          rm -rf snowpack-build/src snowpack-build/b-*
+      - run: pip install -r model/requirements.txt pyyaml requests
+      - name: Antrieb an den Stationen aus Cache
+        uses: actions/cache/restore@v4
+        with:
+          path: stmeteo
+          key: stforcing-${{ matrix.season }}-${{ matrix.chunk }}of${{ matrix.nchunks }}-${{ needs.setup.outputs.model_ref }}-v1
+      - name: Varianten rechnen
+        env:
+          SNOWPACK_BIN: ${{ github.workspace }}/snowpack-build/install/bin/snowpack
+          SNOWPACK_LIBS: ${{ github.workspace }}/snowpack-build/install/lib
+          OBS_HIST_FILE: ${{ github.workspace }}/obs/obs_hist.npz
+        run: |
+          set -o pipefail
+          mkdir -p out stmeteo
+          W=data/variant_a_cache/work/meteo
+          first=1
+          for E in ${{ needs.setup.outputs.exps }}; do
+            rm -rf m_$E && cp -r model m_$E
+            python hindcast/experiments/apply.py m_$E $E --also no_era5
+            mkdir -p m_$E/$W && cp stmeteo/*.json m_$E/$W/ 2>/dev/null || true
+            NI=""; [ $first = 0 ] && NI="--no-icon"
+            python -u hindcast/station_run.py --model-dir m_$E --obs obs/obs_hist.npz --season ${{ matrix.season }} \
+              --start ${{ matrix.run_start }} --end ${{ matrix.end }} --chunk ${{ matrix.chunk }}/${{ matrix.nchunks }} \
+              --experiment $E --out out/st_${E}_${{ matrix.season }}_${{ matrix.chunk }}.jsonl $NI 2>&1 | tee out/log_${E}_${{ matrix.season }}_${{ matrix.chunk }}.txt
+            echo "$E: STABILITY_FALLBACK $(grep -c STABILITY_FALLBACK out/log_${E}_${{ matrix.season }}_${{ matrix.chunk }}.txt || true)" | tee -a out/fallback_${{ matrix.season }}_${{ matrix.chunk }}.txt
+            if [ $first = 1 ]; then cp m_$E/$W/*.json stmeteo/ 2>/dev/null || true; first=0; fi
+            rm -rf m_$E
+          done
+      - name: Antrieb an den Stationen sichern
+        if: hashFiles('stmeteo/*.json') != ''
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: stmeteo
+          key: stforcing-${{ matrix.season }}-${{ matrix.chunk }}of${{ matrix.nchunks }}-${{ needs.setup.outputs.model_ref }}-v1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: st-${{ matrix.season }}-${{ matrix.chunk }}
+          path: out/
+          retention-days: 30
+
+  report:
+    needs: [setup, stations]
+    if: always() && needs.setup.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install numpy
+      - uses: actions/download-artifact@v4
+        with: {pattern: "st-*", path: dl, merge-multiple: true}
+      - name: Auswertung
+        run: |
+          ls dl | head -50
+          cat dl/fallback_*.txt 2>/dev/null || true
+          python hindcast/station_report.py --rows "dl/st_*.jsonl" --out report
+          cat report/station_report.md >> $GITHUB_STEP_SUMMARY
+          { echo; echo "### Abstürze NEUTRAL (Rückfälle)"; cat dl/fallback_*.txt 2>/dev/null; } >> $GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with: {name: station-report, path: report/, retention-days: 90}

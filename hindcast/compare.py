@@ -34,6 +34,11 @@ _SIM = {("PP", "DF"): .8, ("DF", "RG"): .5, ("RG", "FCxr"): .5, ("FC", "FCxr"): 
         ("FCxr", "DH"): .5, ("FC", "RG"): .2, ("MF", "IF"): .5, ("MF", "RG"): .2, ("SH", "FC"): .5,
         ("SH", "DH"): .5, ("PP", "SH"): .2}
 NZ = 40
+TOP_CM = 50          # oberste Schicht, absolut ab Oberfläche (Oberfläche = 0)
+TOP_DZ = 2
+CODE = {"PP": "a", "DF": "b", "RG": "c", "FC": "d", "DH": "e", "SH": "f", "MF": "g", "IF": "h", "FCxr": "i"}
+DECODE = {v: k for k, v in CODE.items()}
+FORMS = ["PP", "DF", "RG", "FC", "FCxr", "DH", "SH", "MF", "IF"]
 
 
 def sim(a, b):
@@ -72,6 +77,68 @@ def at(layers, hs, z):
     return layers[-1] if h > layers[-1]["top"] else layers[0]
 
 
+def at_depth(layers, hs, d):
+    """Schicht d cm unter der Oberfläche (None, wenn tiefer als HS)."""
+    if not layers or not hs or d > hs:
+        return None
+    return at(layers, hs, (hs - d) / hs)
+
+
+def _c(L):
+    return CODE.get(L["form"], "-") if L else "-"
+
+
+DTW_DZ = 3.0         # cm zwischen Stützstellen für die Schicht-Ausrichtung
+
+
+def _seq(layers, hs, dz=DTW_DZ):
+    """Stützstellen von der Oberfläche zum Boden: (Kornform, Härte)."""
+    out, d = [], dz / 2
+    while d < hs:
+        L = at_depth(layers, hs, d)
+        out.append((L["form"], L.get("hardness")) if L else (None, None))
+        d += dz
+    return out
+
+
+def dtw_align(obs, mod):
+    """Dynamic Time Warping zwischen zwei Schichtfolgen (Oberfläche -> Boden).
+
+    Kosten je Paar: 1 - Kornform-Ähnlichkeit + 0.1 x Härteunterschied (Stufen); ein
+    Korridor (Sakoe-Chiba) verhindert, dass eine Schicht über das halbe Profil gezogen wird.
+    Oberfläche und Boden werden immer einander zugeordnet. Rückgabe: Pfad [(i, j), ...]."""
+    import numpy as np
+    n, m = len(obs), len(mod)
+    if not n or not m:
+        return []
+    c = np.empty((n, m))
+    for i, (fo, ho) in enumerate(obs):
+        for j, (fm, hm) in enumerate(mod):
+            s_ = sim(fo, fm)
+            c[i, j] = (1.0 - (s_ if s_ is not None else 0.0)) + \
+                (0.1 * abs(ho - hm) if ho is not None and hm is not None else 0.0)
+    w = max(4, int(0.3 * max(n, m)) + abs(n - m))
+    ii, jj = np.indices((n, m))
+    c[np.abs(ii * (m - 1) / max(1, n - 1) - jj) > w] += 10.0
+    D = np.empty((n, m))
+    D[0] = np.cumsum(c[0])
+    for i in range(1, n):
+        t = np.minimum(D[i - 1], np.concatenate(([np.inf], D[i - 1][:-1])))
+        C = np.cumsum(c[i])
+        D[i] = C + np.minimum.accumulate(t - (C - c[i]))
+    i, j, path = n - 1, m - 1, [(n - 1, m - 1)]
+    while i or j:
+        if i == 0:
+            j -= 1
+        elif j == 0:
+            i -= 1
+        else:
+            k = int(np.argmin((D[i - 1, j - 1], D[i - 1, j], D[i, j - 1])))
+            i, j = (i - 1, j - 1) if k == 0 else (i - 1, j) if k == 1 else (i, j - 1)
+        path.append((i, j))
+    return path[::-1]
+
+
 def has(layers, hs, pred):
     """relative Höhen (Mitte) der Schichten, die pred erfüllen."""
     return [((L["bottom"] + L["top"]) / 2) / hs for L in layers if hs and pred(L)]
@@ -93,16 +160,27 @@ def compare_one(sp, p, m):
     ohs, mhs = p.get("hs") or (ol[-1]["top"] if ol else None), m["model"]["hs"]
     y, mo = int(p["t"][:4]), int(p["t"][5:7])
     sy = y if mo >= 9 else y - 1
-    row = {"profile_id": p["id"], "season": f"{sy}/{(sy + 1) % 100:02d}", "t": p["t"], "month": p["t"][:7], "elev": p.get("elev"),
+    row = {"profile_id": p["id"], "experiment": m.get("experiment") or "baseline", "season": f"{sy}/{(sy + 1) % 100:02d}", "t": p["t"], "month": p["t"][:7], "elev": p.get("elev"),
            "aspect": p.get("aspect"), "slope": p.get("slope"), "kind": p.get("kind"),
            "scaled": p.get("scaled"), "run": m["run"], "wp": m["wp"], "tile": m["tile"],
            "forcing": m.get("forcing"), "obs_hs": ohs, "mod_hs": mhs,
            "hs_err": None if ohs is None else round(mhs - ohs, 1)}
     sims, hds, es, rhos = [], [], [], []
+    gp, tp, tsims, thds = [], [], [], []
     if ol and ml and ohs and mhs:
+        for d in range(1, TOP_CM, TOP_DZ):                 # oberste 30 cm, absolute Tiefe
+            o, q = at_depth(ol, ohs, d), at_depth(ml, mhs, d)
+            tp.append(_c(o) + _c(q))
+            if o and q:
+                s_ = sim(o["form"], q["form"])
+                if s_ is not None:
+                    tsims.append(s_)
+                if o.get("hardness") is not None and q.get("hardness") is not None:
+                    thds.append(q["hardness"] - o["hardness"])
         for k in range(NZ):
             z = (k + 0.5) / NZ
             o, q = at(ol, ohs, z), at(ml, mhs, z)
+            gp.append(_c(o) + _c(q))
             s = sim(o["form"], q["form"])
             if s is not None and o.get("form2"):
                 s = max(s, 0.75 * (sim(o["form2"], q["form"]) or 0))
@@ -117,7 +195,30 @@ def compare_one(sp, p, m):
                 q = at(ml, mhs, ((L["bottom"] + L["top"]) / 2) / ohs)
                 if q and q.get("rho"):
                     rhos.append(q["rho"] - L["rho"])
+    # ganzes Profil mit Schicht-Ausrichtung (DTW), Oberfläche und Boden fest
+    dp, dsims, dhds = [], [], []
+    if ol and ml and ohs and mhs:
+        so, sm = _seq(ol, ohs), _seq(ml, mhs)
+        path = dtw_align(so, sm)
+        for i, j in path:
+            (fo, ho), (fm, hm) = so[i], sm[j]
+            s_ = sim(fo, fm)
+            if s_ is not None:
+                dsims.append(s_)
+            if ho is not None and hm is not None:
+                dhds.append(hm - ho)
+        for k in range(NZ):                                  # 40 Paare gleichmässig über den Pfad
+            if path:
+                i, j = path[int((k + 0.5) * len(path) / NZ)]
+                dp.append(CODE.get(so[i][0], "-") + CODE.get(sm[j][0], "-"))
+    row["dtw_grain_sim"] = round(sum(dsims) / len(dsims), 3) if dsims else None
+    row["dtw_hard_mae"] = round(sum(map(abs, dhds)) / len(dhds), 2) if dhds else None
+    row["dpairs"] = "".join(dp)
     row["grain_sim"] = round(sum(sims) / len(sims), 3) if sims else None
+    row["top_grain_sim"] = round(sum(tsims) / len(tsims), 3) if tsims else None
+    row["top_hard_bias"] = round(sum(thds) / len(thds), 2) if thds else None
+    row["gpairs"] = "".join(gp)          # 40 x (beob, Modell) auf relativer Höhe, unten -> oben
+    row["tpairs"] = "".join(tp)          # 15 x (beob, Modell) ab Oberfläche 1, 3, ... 29 cm
     row["hard_bias"] = round(sum(hds) / len(hds), 2) if hds else None
     row["hard_mae"] = round(sum(map(abs, hds)) / len(hds), 2) if hds else None
     row["e_bias_mm"] = round(sum(es) / len(es), 2) if es else None
@@ -136,6 +237,53 @@ def compare_one(sp, p, m):
                  for L in ml]
     row["mod_surface"] = sp.observed(mp)[0] if mhs is not None else None
     return row
+
+
+def _band(e):
+    return int((e or 0) // 500 * 500)
+
+
+def add_baseline(rows):
+    """Klimatologie als Messlatte: häufigste beobachtete Kornform je (Monat, 500-m-Band,
+    Stützstelle), aus allen Profilen (je Profil einmal). Ein Modell, das nicht besser ist
+    als diese Tabelle, weiss über die Kornform nichts, was man nicht schon im Voraus wüsste."""
+    seen, clim_g, clim_t = set(), defaultdict(Counter), defaultdict(Counter)
+    for r in rows:
+        if r["profile_id"] in seen:
+            continue
+        seen.add(r["profile_id"])
+        key = (r["month"][5:7], _band(r["elev"]))
+        for k in range(0, len(r["gpairs"]), 2):
+            if r["gpairs"][k] != "-":
+                clim_g[key + (k // 2,)][r["gpairs"][k]] += 1
+        for k in range(0, len(r["tpairs"]), 2):
+            if r["tpairs"][k] != "-":
+                clim_t[key + (k // 2,)][r["tpairs"][k]] += 1
+
+    def score(pairs, clim, key):
+        v = []
+        for k in range(0, len(pairs), 2):
+            o = pairs[k]
+            c = clim.get(key + (k // 2,))
+            if o != "-" and c:
+                v.append(sim(DECODE[o], DECODE[c.most_common(1)[0][0]]) or 0.0)
+        return round(sum(v) / len(v), 3) if v else None
+
+    for r in rows:
+        key = (r["month"][5:7], _band(r["elev"]))
+        r["grain_sim_base"] = score(r["gpairs"], clim_g, key)
+        r["top_grain_sim_base"] = score(r["tpairs"], clim_t, key)
+
+
+def confusion(rows, field="gpairs"):
+    """{beob: {Modell: Anzahl}} über alle Stützstellen."""
+    c = defaultdict(Counter)
+    for r in rows:
+        x = r.get(field) or ""
+        for k in range(0, len(x), 2):
+            if x[k] != "-" and x[k + 1] != "-":
+                c[DECODE[x[k]]][DECODE[x[k + 1]]] += 1
+    return c
 
 
 def _mean(xs):
@@ -157,21 +305,51 @@ def report(rows, out: Path, title):
             g[key(r)].append(r)
         L.append(f"## nach {name}")
         L.append("")
-        L.append("| Gruppe | n | HS-Bias cm | HS-MAE cm | Kornform-Ähnl. | Härte-Bias Stufen | Härte-MAE | "
-                 "E-Bias mm | ρ Schicht-Bias | ρ mittel-Bias | Oberfläche Treffer |")
-        L.append("|---|---|---|---|---|---|---|---|---|---|---|")
+        L.append("| Gruppe | n | HS-Bias cm | HS-MAE cm | Kornform (Schicht-Ausrichtung) | Kornform rel. Höhe | Klimatologie | oberste 50 cm | Klimatol. 50 cm | "
+                 "Härte-Bias Stufen | Härte-MAE | Härte-Bias 50 cm | E-Bias mm | ρ Schicht-Bias | ρ mittel-Bias | Oberfläche Treffer |")
+        L.append("|---" * 16 + "|")
         for k in sorted(g, key=lambda x: str(x)):
             rs = g[k]
             hs = [r["hs_err"] for r in rs if r["hs_err"] is not None]
             surf = [r for r in rs if r["obs_surface"] and r["mod_surface"]]
             L.append(f"| {k} | {len(rs)} | {_fmt(_mean(hs))} | {_fmt(_mean([abs(x) for x in hs]))} | "
-                     f"{_fmt(_mean([r['grain_sim'] for r in rs]), 2)} | {_fmt(_mean([r['hard_bias'] for r in rs]), 2)} | "
-                     f"{_fmt(_mean([r['hard_mae'] for r in rs]), 2)} | {_fmt(_mean([r['e_bias_mm'] for r in rs]), 2)} | "
+                     f"{_fmt(_mean([r['dtw_grain_sim'] for r in rs]), 2)} | "
+                     f"{_fmt(_mean([r['grain_sim'] for r in rs]), 2)} | {_fmt(_mean([r['grain_sim_base'] for r in rs]), 2)} | "
+                     f"{_fmt(_mean([r['top_grain_sim'] for r in rs]), 2)} | {_fmt(_mean([r['top_grain_sim_base'] for r in rs]), 2)} | "
+                     f"{_fmt(_mean([r['hard_bias'] for r in rs]), 2)} | "
+                     f"{_fmt(_mean([r['hard_mae'] for r in rs]), 2)} | {_fmt(_mean([r['top_hard_bias'] for r in rs]), 2)} | "
+                     f"{_fmt(_mean([r['e_bias_mm'] for r in rs]), 2)} | "
                      f"{_fmt(_mean([r['rho_layer_bias'] for r in rs]), 0)} | {_fmt(_mean([r['rho_mean_bias'] for r in rs]), 0)} | "
                      f"{_fmt(100 * sum(r['obs_surface'] == r['mod_surface'] for r in surf) / len(surf), 0) + ' %' if surf else '–'} |")
         L.append("")
 
-    block("Gesamt", lambda r: "alle")
+    exps = sorted({r["experiment"] for r in rows})
+    by_exp = defaultdict(set)
+    for r in rows:
+        by_exp[r["experiment"]].add(r["profile_id"])
+    common = set.intersection(*by_exp.values()) if by_exp else set()
+    rows_all = rows
+    rows = [r for r in rows_all if r["profile_id"] in common]
+    L += [f"Fairer Vergleich: {len(common)} Profile, die in allen {len(exps)} Experimenten gerechnet wurden "
+          f"(je Experiment insgesamt: " + ", ".join(f"{e} {len(by_exp[e])}" for e in exps) + ").", ""]
+    block("Experiment (nur gemeinsame Profile)", lambda r: r["experiment"])
+    block("Experiment und Winter (nur gemeinsame Profile)", lambda r: f"{r['experiment']} · {r['season']}")
+    rows = rows_all
+    L += ["Alle Profile je Experiment (Anzahl unterschiedlich, weil unterschiedlich viele SNOWPACK-Läufe gelingen):", ""]
+    block("Experiment", lambda r: r["experiment"])
+    for e in exps:
+        for field, what in (("dpairs", "ganzes Profil, Schicht-Ausrichtung"), ("tpairs", "oberste 50 cm ab Oberfläche"),
+                            ("gpairs", "ganzes Profil, relative Höhe (alt)")):
+            c = confusion([r for r in rows if r["experiment"] == e and r["profile_id"] in common], field)
+            L += [f"## Kornformen {e}: {what} (Zeilen beobachtet, Spalten Modell, % je Zeile; gemeinsame Profile)", "",
+                  "| beob. \\ Modell | " + " | ".join(FORMS) + " | n |", "|---" * (len(FORMS) + 2) + "|"]
+            for o in FORMS:
+                n = sum(c[o].values())
+                if n:
+                    L.append(f"| {o} | " + " | ".join(f"{100 * c[o][m] / n:.0f}" for m in FORMS) + f" | {n} |")
+            L.append("")
+    rows = [r for r in rows_all if r["experiment"] == ("baseline" if "baseline" in exps else exps[0])]
+    L += [f"_Die folgenden Abschnitte: Experiment {rows[0]['experiment'] if rows else '–'}._", ""]
     block("Winter", lambda r: r["season"])
     block("Monat", lambda r: r["month"])
     block("Höhe", lambda r: f"{int((r['elev'] or 0) // 500 * 500)}–{int((r['elev'] or 0) // 500 * 500 + 500)} m")
@@ -206,15 +384,18 @@ def main(a):
         for line in open(f, encoding="utf-8"):
             p = json.loads(line)
             profs[p["id"]] = p
-    rows = []
+    rows, seen = [], set()
     for f in sorted({x for pat in a.model for x in glob.glob(pat)}):
         for line in open(f, encoding="utf-8"):
             m = json.loads(line)
             p = profs.get(m["profile_id"])
-            if p:
+            key = (m.get("experiment") or "baseline", m["profile_id"])
+            if p and key not in seen:            # ältere Läufe: Profil an Subregionsgrenze doppelt
+                seen.add(key)
                 rows.append(compare_one(sp, p, m))
     out = Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    add_baseline(rows)
     if rows:
         with open(out / "rows.csv", "w", newline="", encoding="utf-8") as fo:
             w = csv.DictWriter(fo, fieldnames=list(rows[0]))
