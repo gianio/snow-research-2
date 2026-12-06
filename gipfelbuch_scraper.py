@@ -199,6 +199,10 @@ def login(rl, email, password):
     if r.text.strip() == "META OK" or "META REDIRECT" in r.text:
         print("  angemeldet", file=sys.stderr)
         return True
+    if os.environ.get("GIPFELBUCH_DEBUG"):
+        # Nur Status und Anfang der Antwort, Passwort wird nie ausgegeben
+        print(f"  [debug] HTTP {getattr(r, 'status_code', '?')}, Antwort: {r.text[:400]!r}",
+              file=sys.stderr)
     raise LoginFailed("Anmeldung abgelehnt - E-Mail/Passwort prüfen")
 
 
