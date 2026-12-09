@@ -408,5 +408,93 @@
       "precip": 1.2
     },
     "beschreibung": "V6: wie c_kt_p120, Wolken-Langwelle k 1.0"
+  },
+  "t_hor": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "horizon_shade"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2
+    },
+    "run_mode": "horizon",
+    "beschreibung": "Gelände: c_kt_p120, ein Lauf je Profil mit dem echten Horizont des Profilorts (MeteoIO SHADE)"
+  },
+  "t_north": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2
+    },
+    "run_mode": "north",
+    "north_min": 0.2,
+    "beschreibung": "Gelände: c_kt_p120 am Nordhang gleicher Höhe und Neigung, nur für Profile mit >= 20 % Geländeschatten (wie die Karte mischt)"
+  },
+  "t_lee": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.68
+    },
+    "beschreibung": "Gelände: Niederschlag +40 % (Lee), sonst c_kt_p120"
+  },
+  "t_luv": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 0.84
+    },
+    "beschreibung": "Gelände: Niederschlag -30 % (Grat/Luv), sonst c_kt_p120"
+  },
+  "t_w06": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "wind_scale"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "wind": 0.6,
+      "wind_top": 0.6
+    },
+    "beschreibung": "Gelände: Wind x0.6 (Mulde, geschützt), sonst c_kt_p120"
+  },
+  "t_w14": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "wind_scale"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "wind": 1.4,
+      "wind_top": 1.4
+    },
+    "beschreibung": "Gelände: Wind x1.4 (Kuppe, Grat), sonst c_kt_p120"
   }
 }
