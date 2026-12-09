@@ -183,7 +183,8 @@ def main(a):
     for f in sorted(glob.glob(a.profiles)):
         for line in open(f, encoding="utf-8"):
             p = json.loads(line)
-            if p.get("lat") is not None and p.get("t"):
+            # nur Schweiz und Rand (vertauschte oder falsche Koordinaten fallen weg)
+            if p.get("lat") is not None and p.get("t") and 45.6 <= p["lat"] <= 48.0 and 5.8 <= p["lon"] <= 10.7:
                 profs.append(p)
     if a.limit:
         profs = profs[:a.limit]
