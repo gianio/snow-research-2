@@ -11,7 +11,7 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "V1/V8: RF-Karte mit Entscheidungsgewichten direkt gegen die Kartenklasse, balanciert ohne 'none' (Lauf 47549965735, ICON-Werte aus Lauf 47550015608; Schwellen-Kalibrierung schon in Lauf 47567646703)",
+  "note": "Sonnenkruste: Süd gegen Nord, Regeln gegen RF, Varianten (Regel überstimmt RF, RF_W_CRUST, Zusatzmerkmale); Lauf 47549965735",
   "source_runs": [
     47549965735
   ],
@@ -38,13 +38,11 @@
   "tsurf_check": false,
   "mehrwert": false,
   "lernkurve": false,
-  "icon_hs": true,
+  "icon_hs": false,
   "kartenklasse": [
-    "c_kt_p120",
-    "c_kt_obs_sw",
-    "c_kt_obs"
+    "c_kt_p120"
   ],
   "app_ref": "f2f8950be64c1ffcfed082f7a84821d522b7c39d",
-  "icon_hs_from": 47550015608,
-  "ski6_calib": false
+  "ski6_calib": false,
+  "sonne_kruste": true
 }
