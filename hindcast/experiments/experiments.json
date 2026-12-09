@@ -496,5 +496,51 @@
       "wind_top": 1.4
     },
     "beschreibung": "Gelände: Wind x1.4 (Kuppe, Grat), sonst c_kt_p120"
+  },
+  "t_elem20": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "fine_top"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "new_elem": 0.02
+    },
+    "beschreibung": "Oberfläche grob: Neuschnee-Elemente 2 cm statt 0.5 cm (heute), sonst c_kt_p120"
+  },
+  "t_elem02": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "fine_top"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "min_elem": 0.001,
+      "new_elem": 0.002
+    },
+    "beschreibung": "Oberfläche fein: Neuschnee-Elemente 0.2 cm (Minimum 0.1 cm) statt 0.5 cm, sonst c_kt_p120"
+  },
+  "t_nocomb": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "fine_top"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "combine": false
+    },
+    "beschreibung": "Oberfläche fein: 0.5 cm wie heute, aber keine Zusammenlegung ähnlicher Elemente (COMBINE_ELEMENTS = FALSE)"
   }
 }
