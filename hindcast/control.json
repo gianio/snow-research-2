@@ -39,5 +39,6 @@
   "app_ref": "e5680c51828f5e5517748c5cae13e50eca879578",
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
-  "terrain": true
+  "terrain": true,
+  "rerun": 2
 }
