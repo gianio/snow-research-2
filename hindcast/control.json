@@ -2,13 +2,9 @@
   "_hilfe": "Kontrollfile für 'Validierung gegen SLF-Profile'. Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "c_kt_p120",
-    "t_hor",
-    "t_north",
-    "t_lee",
-    "t_luv",
-    "t_w06",
-    "t_w14"
+    "t_elem20",
+    "t_elem02",
+    "t_nocomb"
   ],
   "seasons": [
     2022,
@@ -35,7 +31,7 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Gelände ohne Alpine3D (Horizont-Schatten, Nordhang-Mischung, Lee/Luv-Niederschlag, Wind nach Gelände); Auflösung der Oberfläche folgt als eigener Lauf (Matrix höchstens 256 Jobs)",
+  "note": "Auflösung der Oberfläche: neue Elemente 2 cm / 0.2 cm / ohne Zusammenlegen gegen heute 0.5 cm (Basis c_kt_p120 aus Lauf 48419752418)",
   "app_ref": "e5680c51828f5e5517748c5cae13e50eca879578",
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
