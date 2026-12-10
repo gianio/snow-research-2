@@ -45,5 +45,6 @@
   "icon_hs_from": 47550015608,
   "ski6_calib": false,
   "terrain_eval": false,
-  "schichten": true
+  "schichten": true,
+  "rerun": 1
 }
