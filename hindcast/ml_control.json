@@ -11,9 +11,10 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Gelände ohne Alpine3D: Schatten (Horizont vs Nordhang-Mischung), Lee/Luv, Wind nach Gelände, Sx-Merkmale, Stationsschneehöhe (Lauf 48419752418)",
+  "note": "Auflösung der obersten Schicht: neue Elemente 2 cm / 0.2 cm / ohne Zusammenlegen gegen heute 0.5 cm (Basis aus 48419752418, Varianten aus 48438886980)",
   "source_runs": [
-    48419752418
+    48419752418,
+    48438886980
   ],
   "ml": false,
   "surface_rule": false,
@@ -40,11 +41,14 @@
   "lernkurve": false,
   "icon_hs": false,
   "kartenklasse": [
-    "c_kt_p120"
+    "c_kt_p120",
+    "t_elem20",
+    "t_elem02",
+    "t_nocomb"
   ],
   "app_ref": "e5680c51828f5e5517748c5cae13e50eca879578",
   "icon_hs_from": 47550015608,
   "ski6_calib": false,
-  "terrain_eval": true,
-  "schichten": false
+  "terrain_eval": false,
+  "schichten": true
 }
