@@ -335,7 +335,7 @@ jobs:
           python -u hindcast/compare.py --model-dir model --profiles "data/profiles_*.jsonl" \
             --model "dl/out/model_*.jsonl" --out-dir cmp --title "Auflösung der Oberfläche und Gelände"
           cp cmp/report.md ml/schichten_report.md
-          cat ml/schichten_report.md >> "$GITHUB_STEP_SUMMARY"
+          tee -a "$GITHUB_STEP_SUMMARY" < ml/schichten_report.md
       - name: Keine Zeilen je Profil ins Artefakt
         if: always() && steps.c.outputs.run == 'true'
         run: rm -f ml/ski6_rows.json
