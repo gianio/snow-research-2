@@ -11,10 +11,9 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Auflösung der obersten Schicht: neue Elemente 2 cm / 0.2 cm / ohne Zusammenlegen gegen heute 0.5 cm (Basis aus 48419752418, Varianten aus 48438886980); Schichtbericht ins Log",
+  "note": "Kritische Prüfung der Validierung (Auswahl, Höhenraster, Label-Regel, stetige Grössen, Mass, Rangfolge, Tageszeit) auf Lauf 48419752418",
   "source_runs": [
-    48419752418,
-    48438886980
+    48419752418
   ],
   "ml": false,
   "surface_rule": false,
@@ -45,6 +44,7 @@
   "icon_hs_from": 47550015608,
   "ski6_calib": false,
   "terrain_eval": false,
-  "schichten": true,
-  "rerun": 1
+  "schichten": false,
+  "kritik": true,
+  "kritik_exp": "c_kt_p120"
 }
