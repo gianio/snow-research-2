@@ -49,6 +49,7 @@ jobs:
       also: ${{ steps.c.outputs.also }}
       app_ref: ${{ steps.c.outputs.app_ref }}
       needs_obs: ${{ steps.c.outputs.needs_obs }}
+      terrain: ${{ steps.c.outputs.terrain }}
       obs_start: ${{ steps.c.outputs.obs_start }}
       obs_end: ${{ steps.c.outputs.obs_end }}
     steps:
@@ -148,6 +149,7 @@ jobs:
           print(f"needs_obs={'true' if any(known[e].get('needs_obs') for e in exps) else 'false'}")
           print(f"obs_start={c.get('obs_start') or '2022-08-25'}")
           print(f"obs_end={c.get('obs_end') or '2026-07-02'}")
+          print(f"terrain={'true' if c.get('terrain') or any(known[e].get('run_mode') for e in exps) else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
           { echo "### Kontrollfile"; echo '```json'; cat hindcast/control.json; echo '```';
@@ -196,6 +198,18 @@ jobs:
         with:
           path: data/profiles_${{ matrix.season }}.jsonl
           key: hindcast-profiles-${{ matrix.season }}-${{ github.run_id }}
+      - name: Gelände je Profil (Copernicus GLO-30)
+        if: needs.setup.outputs.terrain == 'true'
+        run: |
+          pip install rasterio
+          python -u hindcast/terrain_points.py --profiles data/profiles_${{ matrix.season }}.jsonl \
+            --out data/terrain_${{ matrix.season }}.json
+      - name: Gelände für die Modell-Jobs (Cache)
+        if: needs.setup.outputs.terrain == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: data/terrain_${{ matrix.season }}.json
+          key: hindcast-terrain-${{ matrix.season }}-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         with: {name: "stats-profiles-${{ matrix.season }}", path: stats/, retention-days: 90}
       - name: Profildaten-Datei verschlüsseln
@@ -356,6 +370,13 @@ jobs:
         with:
           path: data/profiles_${{ matrix.season }}.jsonl
           key: hindcast-profiles-${{ matrix.season }}-${{ github.run_id }}
+      - name: Gelände ${{ matrix.season }} holen
+        if: needs.setup.outputs.terrain == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: data/terrain_${{ matrix.season }}.json
+          key: hindcast-terrain-${{ matrix.season }}-${{ github.run_id }}
+          fail-on-cache-miss: true
       - name: Ohne Profile kein Lauf
         if: steps.prof.outputs.cache-hit != 'true'
         run: |
@@ -420,6 +441,7 @@ jobs:
           T=${{ matrix.experiment }}_${{ matrix.season }}_t${{ matrix.tile }}
           M=""; [ -n "${{ needs.setup.outputs.max_runs }}" ] && M="--max-runs ${{ needs.setup.outputs.max_runs }}"
           [ -n "${{ needs.setup.outputs.app_ref }}" ] && M="$M --app-dir app"
+          [ -f data/terrain_${{ matrix.season }}.json ] && M="$M --terrain data/terrain_${{ matrix.season }}.json"
           python -u hindcast/run_model.py --model-dir model --profiles data/profiles_${{ matrix.season }}.jsonl \
             --season ${{ matrix.season }} --start ${{ matrix.run_start }} --end ${{ matrix.end }} --tile ${{ matrix.tile }} \
             --step-h ${{ needs.setup.outputs.step_h }} --experiment ${{ matrix.experiment }} \

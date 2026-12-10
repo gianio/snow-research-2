@@ -183,6 +183,72 @@ def _wind_on_slope(vw, dw, aspect, slope):
     return vw * math.cos(math.radians(dw - (aspect + 180.0)))
 
 
+def _sx_at(sx36, dw):
+    """Sx (Grad) für eine Anströmrichtung dw (woher, Grad), linear zwischen den 36 Richtungen."""
+    if sx36 is None or dw is None:
+        return None
+    x = (dw % 360) / 10.0
+    k = int(x) % 36
+    f = x - int(x)
+    return sx36[k] * (1 - f) + sx36[(k + 1) % 36] * f
+
+
+def terrain_features(smet, ter, times):
+    """Gelände am Profilort (terrain_points.py) mit dem Wind des Laufs: Winstral-Sx unter dem
+    Transportwind, Lee-/Luv-Stunden, Sx beim Schneefall (Saison), Hangneigung im Wind (Liston).
+    smet = _read_smet(...). {Zeit-ISO: {Merkmal: Wert}}"""
+    import bisect
+    ts, c = smet
+    if not ts or not ter:
+        return {}
+    VW, DW, P, PH = c.get("VW"), c.get("DW"), c.get("PSUM"), c.get("PSUM_PH")
+    sl, asp = math.radians(ter.get("slope") or 0.0), ter.get("aspect") or 0.0
+    out = {}
+    for t in times:
+        k = bisect.bisect_right(ts, t)
+        f = {"svf": ter.get("svf"), "curv": ter.get("curv"), "dem_slope": ter.get("slope"),
+             "dem_aspect_n": round(math.cos(math.radians(asp)), 3), "dem_aspect_e": round(math.sin(math.radians(asp)), 3),
+             "sun_blocked": (ter.get("sun") or {}).get("blocked"), "sun_am_h": (ter.get("sun") or {}).get("am_h"),
+             "sun_pm_h": (ter.get("sun") or {}).get("pm_h")}
+        if k == 0 or not VW or not DW:
+            out[t.isoformat()] = f
+            continue
+        snow = [(P[i] or 0) * (1 - (PH[i] or 0)) if P and PH else 0 for i in range(k)]
+        hs = next((j for j, x in enumerate(reversed(snow[-720:])) if x >= 0.5), 720)
+        for name, i0 in (("72", max(0, k - 72)), ("ss", max(0, k - min(hs, 336)))):
+            wsum = sxw100 = sxw300 = oms = 0.0
+            lee = luv = 0
+            for i in range(i0, k):
+                v, d = VW[i], DW[i]
+                if v is None or d is None:
+                    continue
+                s300, s100 = _sx_at(ter["sx300"], d), _sx_at(ter["sx100"], d)
+                if v >= 7:
+                    lee += s300 > 5
+                    luv += s300 < -2
+                w = max(v - 5.0, 0.0) ** 3
+                if w > 0:
+                    wsum += w
+                    sxw300 += w * s300
+                    sxw100 += w * s100
+                    # Liston: Neigung in Windrichtung (Wind weht nach d+180)
+                    oms += w * sl * math.cos(math.radians(d - asp))
+            f[f"sx300_tr{name}"] = round(sxw300 / wsum, 2) if wsum else None
+            f[f"sx100_tr{name}"] = round(sxw100 / wsum, 2) if wsum else None
+            f[f"oms_tr{name}"] = round(oms / wsum, 3) if wsum else None
+            f[f"lee_h{name}"] = lee
+            f[f"luv_h{name}"] = luv
+        # Sx beim Schneefall seit Saisonbeginn (gewichtet mit Schnee): Lee- oder Luvlage für Niederschlag
+        num = den = 0.0
+        for i in range(k):
+            if snow[i] > 0 and DW[i] is not None:
+                num += snow[i] * _sx_at(ter["sx300"], DW[i])
+                den += snow[i]
+        f["sx300_snow"] = round(num / den, 2) if den else None
+        out[t.isoformat()] = f
+    return out
+
+
 def weather_features(smet_path, wp_hourly, times, aspect, slope):
     """Wetter der letzten Stunden/Tage vor jedem Profilzeitpunkt, aus der Hang-SMET (höhenkorrigiert)
     und den Wetterpunktdaten (Bewölkung, Wind auf 700 hPa). {Zeit-ISO: {Merkmal: Wert}}."""
@@ -462,6 +528,43 @@ def main(a):
             n_prof -= 1
             continue
         targets.setdefault(run["id"], []).append((p["id"], t))
+    # Gelände je Profil (terrain_points.py) und Lauf-Modus des Experiments
+    ter = json.load(open(a.terrain)) if a.terrain and Path(a.terrain).exists() else {}
+    xp = json.load(open(Path(__file__).resolve().parent / "experiments" / "experiments.json")).get(a.experiment, {})
+    mode = xp.get("run_mode")
+    if mode and not ter:
+        raise SystemExit(f"Experiment {a.experiment} (run_mode {mode}) braucht --terrain")
+    by_rid = {r["id"]: r for r in runs}
+    if mode == "horizon":
+        # ein Lauf je Profil: der zugeordnete virtuelle Hang, aber mit dem Horizont des Profilorts
+        # (MeteoIO-Filter SHADE, Baustein horizon_shade). Ohne Gelände-Werte fällt das Profil weg.
+        nt, extra = {}, []
+        for rid, lst in targets.items():
+            for pid, t in lst:
+                tp = ter.get(pid)
+                if not tp:
+                    continue
+                nid = f"{rid}_h{len(extra)}"
+                extra.append({**by_rid[rid], "id": nid, "horizon": tp["hor"]})
+                nt[nid] = [(pid, t)]
+        runs, targets = runs + extra, nt
+        print(f"run_mode horizon: {len(extra)} Läufe je Profil mit eigenem Horizont", flush=True)
+    elif mode == "north":
+        # Nordhang gleicher Höhe und Neigung (wie die Karte beschattete Zellen mischt), nur für Profile,
+        # deren Gelände am Profiltag mindestens north_min der direkten Sonne wegnimmt
+        thr = float(xp.get("north_min", 0.2))
+        idx = {(r["wp"], r["elev"], r["slope"], r["aspect"]): r["id"] for r in runs}
+        nt = {}
+        for rid, lst in targets.items():
+            r = by_rid[rid]
+            for pid, t in lst:
+                b = ((ter.get(pid) or {}).get("sun") or {}).get("blocked")
+                nid = idx.get((r["wp"], r["elev"], r["slope"], 0.0)) if r["slope"] else rid
+                if b is None or b < thr or nid is None:
+                    continue
+                nt.setdefault(nid, []).append((pid, t))
+        targets = nt
+        print(f"run_mode north: {sum(map(len, nt.values()))} Profile auf {len(nt)} Nordhängen", flush=True)
     sel = [r for r in runs if r["id"] in targets]
     if a.max_runs:
         sel = sel[:a.max_runs]
@@ -501,6 +604,10 @@ def main(a):
     meteo_dir = config.WORK_DIR / "meteo"
     jobs = []
     for r in sel:
+        if r.get("horizon"):
+            hf = ini_dir / f"{r['id']}_hor.dat"
+            hf.write_text("".join(f"*\t{k * 10}\t{max(0.0, h):.2f}\n" for k, h in enumerate(r["horizon"])))
+            r["horizon_file"] = str(hf)
         snowpack_runner.write_sno(r, sno_dir, s0.date().isoformat(), bare=True)
         # Live schreibt jeder Zyklus GEO_HEAT neu (Herbst ~12 W/m2, Winter ~2-3). Ein Hindcast-Lauf
         # über die ganze Saison hat nur EINEN Wert: der vom ground_heat_day (Default 1.12., ~3.3 W/m2),
@@ -544,6 +651,14 @@ def main(a):
                 if n_wx_fail <= 3:
                     print(f"  Wetter-Merkmale {rid}: {type(e).__name__}: {e}", flush=True)
                 wx = {}
+            tfe = {}
+            if ter:
+                try:
+                    sm = _read_smet(meteo_dir / f"{rid}.smet")
+                    for pid, t in targets[rid]:
+                        tfe[pid] = terrain_features(sm, ter.get(pid), [t]).get(t.isoformat())
+                except Exception as e:                   # Zusatz, kein Abbruch
+                    print(f"  Gelände-Merkmale {rid}: {type(e).__name__}: {e}", flush=True)
             for pid, t in targets[rid]:
                 prof = res.get(t.isoformat())
                 if prof is None:
@@ -552,7 +667,8 @@ def main(a):
                 fo.write(json.dumps({"profile_id": pid, "experiment": a.experiment, "season": a.season, "run": rid, "wp": r["wp"], "tile": r["tile"],
                                      "run_elev": r["elev"], "run_slope": r["slope"], "run_aspect": r["aspect"],
                                      "forcing": used.get(r["wp"]), "model": prof,
-                                     "wx": wx.get(t.isoformat()), "app": app.get(t.isoformat())}) + "\n")
+                                     "wx": wx.get(t.isoformat()), "app": app.get(t.isoformat()),
+                                     "terrain": tfe.get(pid)}) + "\n")
             if k % 25 == 0 or k == len(jobs):
                 el = time.time() - ts
                 print(f"  SNOWPACK {k}/{len(jobs)} ({n_ok} ok) {el:.0f}s, ~{el / k * (len(jobs) - k):.0f}s übrig",
@@ -608,5 +724,6 @@ if __name__ == "__main__":
     ap.add_argument("--experiment", default="baseline", help="Name des Experiments (nur zur Kennzeichnung)")
     ap.add_argument("--ground-heat-day", default="12-01", help="MM-DD: Datum, dessen GEO_HEAT für den ganzen Lauf gilt")
     ap.add_argument("--forcing-only", action="store_true", help="nur Antrieb holen (Cache füllen), kein SNOWPACK")
+    ap.add_argument("--terrain", help="Gelände je Profil (terrain_points.py): Merkmale + run_mode horizon/north")
     ap.add_argument("--app-dir", help="aktueller App-Stand (main): Kartenklasse classify_ski6 je Profil mitschreiben")
     main(ap.parse_args())

@@ -60,6 +60,11 @@ jobs:
           print(f"icon_hs={'true' if c.get('icon_hs') else 'false'}")
           print(f"icon_hs_from={c.get('icon_hs_from') or ''}")
           print(f"kk_calib={'false' if c.get('ski6_calib') is False else 'true'}")
+          print(f"terrain_eval={'true' if c.get('terrain_eval') else 'false'}")
+          print(f"schichten={'true' if c.get('schichten') else 'false'}")
+          print(f"kritik={'true' if c.get('kritik') else 'false'}")
+          print(f"label_rule={'true' if c.get('label_rule') else 'false'}")
+          print(f"kritik_exp={c.get('kritik_exp') or c.get('experiment') or 'c_kt_p120'}")
           print(f"lernkurve={'true' if c.get('lernkurve') else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
@@ -314,6 +319,41 @@ jobs:
         run: |
           python -u hindcast/ski6_calib.py --app-dir app --rows ml/ski6_rows.json --out ml
           cat ml/ski6_calib.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Stationsdaten (Schneehöhe IMIS/SMN) aus Cache
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.terrain_eval == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: obs
+          key: obs-hist-v1-2022-08-25-2026-07-02
+      - name: "Gelände ohne Alpine3D: Schatten, Lee/Luv, Wind, Sx, Stationsschneehöhe"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.terrain_eval == 'true'
+        run: |
+          O=""; [ -f obs/obs_hist.npz ] && O="--obs obs/obs_hist.npz"
+          python -u hindcast/terrain_eval.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --out-glob "dl/out/model_{e}_*.jsonl" $O --out ml
+          cat ml/terrain_eval.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "Vorschlag 1 + 4: Label-Regel und Entscheidungsgewichte"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.label_rule == 'true'
+        run: |
+          python -u hindcast/label_rule.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --exp "dl/out/model_${{ steps.c.outputs.kritik_exp }}_*.jsonl" --out ml
+          tee -a "$GITHUB_STEP_SUMMARY" < ml/label_rule.md > /dev/null
+      - name: "Kritische Prüfung: Auswahl, Höhenraster, Label-Regel, stetige Grössen, Mass, Rangfolge, Tageszeit"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.kritik == 'true'
+        run: |
+          python -u hindcast/kritik_eval.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --exp "dl/out/model_${{ steps.c.outputs.kritik_exp }}_*.jsonl" --out ml
+          tee -a "$GITHUB_STEP_SUMMARY" < ml/kritik.md > /dev/null
+      - name: "Schichten: Kornform, Härte, Dichte je Experiment (compare.py, nur Aggregate)"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.schichten == 'true'
+        run: |
+          python -u hindcast/compare.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model "dl/out/model_*.jsonl" --out-dir cmp --title "Auflösung der Oberfläche und Gelände"
+          mkdir -p ml && cp cmp/report.md ml/schichten_report.md
+          tee -a "$GITHUB_STEP_SUMMARY" < ml/schichten_report.md
+      - name: Keine Zeilen je Profil ins Artefakt
+        if: always() && steps.c.outputs.run == 'true'
+        run: rm -f ml/ski6_rows.json
       - uses: actions/upload-artifact@v4
         if: always() && steps.c.outputs.run == 'true'
         with: {name: ml-pilot, path: ml/, retention-days: 90}
