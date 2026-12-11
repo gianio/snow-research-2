@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Modell und App gegen Gipfelbuch-Datenpunkte (Skifahrer-Urteil, aus Berichten abgeleitet).
+"""Modell und App gegen externe Feld-Datenpunkte (Skifahrer-Urteil, aus Tourenberichten abgeleitet).
 
-Der RF wird nur auf SLF-Profilen trainiert, und zwar für jeden Gipfelbuch-Punkt ohne dessen Winter
+Der RF wird nur auf SLF-Profilen trainiert, und zwar für jeden Feld-Punkt ohne dessen Winter
 (kein Durchsickern). Verglichen werden: App-Label, Kartenklasse heute (ski6), RF ohne Gewichte, RF mit den
 Gewichten der App. Zum Vergleich dieselben Verfahren gegen die SLF-Profile derselben Winter.
-Gipfelbuch kennt kein «kantig»: dort zählt kantig als Pulver. Nur Aggregate.
+Die Feldpunkte kennen kein «kantig»: dort zählt kantig als Pulver. Nur Aggregate.
 
-  python hindcast/gb_eval.py --model-dir model --profiles "data/profiles_*.jsonl" --gb data/gb_points.jsonl \
+  python hindcast/field_eval.py --model-dir model --profiles "data/profiles_*.jsonl" --points data/field_points.jsonl \
       --exp "dl/out/model_c_kt_p120_*.jsonl" --out ml
 """
 from __future__ import annotations
@@ -27,7 +27,7 @@ import mehrwert as MW  # noqa: E402
 CL = K.CL
 W_APP = np.array([{"powder": 0.59, "crust": 0.64, "wet": 1.54, "hard": 0.64, "faceted": 1.29,
                    "thin": 1.67, "none": 1.0}[c] for c in CL])
-GB_CL = ["powder", "crust", "wet", "hard", "thin", "none"]
+FP_CL = ["powder", "crust", "wet", "hard", "thin", "none"]
 
 
 def fold(c):
@@ -42,20 +42,20 @@ def main(a):
     sys.path.insert(0, str(Path(a.model_dir).resolve()))
     from variant_a import classify as cl
     prof = K.load_profiles(a.profiles)
-    gb = {}
-    for line in open(a.gb, encoding="utf-8"):
+    fp = {}
+    for line in open(a.points, encoding="utf-8"):
         p = json.loads(line)
-        gb[p["id"]] = p
-    allp = {**prof, **gb}
+        fp[p["id"]] = p
+    allp = {**prof, **fp}
     B, _ = K.load_exp(a.exp, allp, cl)
-    slf = sorted(i for i in B if not i.startswith("gb_") and B[i]["ski6"])
-    g = sorted(i for i in B if i.startswith("gb_") and B[i]["ski6"])
-    L = ["# Modell und App gegen Gipfelbuch-Urteile", "",
-         f"Gipfelbuch-Punkte mit Modellwerten: {len(g)} von {len(gb)} (Winter "
+    slf = sorted(i for i in B if not i.startswith("fp_") and B[i]["ski6"])
+    g = sorted(i for i in B if i.startswith("fp_") and B[i]["ski6"])
+    L = ["# Modell und App gegen Feld-Urteile", "",
+         f"Feld-Punkte mit Modellwerten: {len(g)} von {len(fp)} (Winter "
          + ", ".join(f"{w}: {c}" for w, c in sorted(Counter(B[i]['seas'] for i in g).items())) + "). "
          f"SLF-Profile zum Training: {len(slf)}.", ""]
     if not g:
-        L.append("**Keine Gipfelbuch-Punkte in den Modellausgaben.**")
+        L.append("**Keine Feld-Punkte in den Modellausgaben.**")
     else:
         ids = slf + g
         S = K.X(B, ids, "S")
@@ -81,9 +81,9 @@ def main(a):
         gi = list(range(n_s, len(ids)))
         si = [k for k in range(n_s) if seas[k] in set(seas[n_s:])]
         yf = [fold(v) for v in y]
-        L += ["## 1. Treffer", "", "Kantig zählt als Pulver (Gipfelbuch unterscheidet das nicht). Ski-richtig: Kosten <= 0.25 "
+        L += ["## 1. Treffer", "", "Kantig zählt als Pulver (die Feldpunkte unterscheiden das nicht). Ski-richtig: Kosten <= 0.25 "
               "(Kruste↔hart 0.5, nass↔Kruste 0.75 usw. wie im kritischen Test).", "",
-              "| Verfahren | Gipfelbuch Treffer | Gipfelbuch Ski-richtig | Gipfelbuch balanc. | SLF gleiche Winter Treffer | SLF Ski-richtig |",
+              "| Verfahren | Feld Treffer | Feld Ski-richtig | Feld balanc. | SLF gleiche Winter Treffer | SLF Ski-richtig |",
               "|---|---|---|---|---|---|"]
         days = [B[i]["day"] for i in ids]
         for nm, p in M.items():
@@ -91,13 +91,13 @@ def main(a):
             hit = [float(pf[k] == yf[k]) for k in gi]
             ski = [float(KE.cost(yf[k], pf[k]) <= 0.25) for k in gi]
             lo, hi = MW.boot([days[k] for k in gi], lambda jj: float(np.mean([hit[j] for j in jj])), n=400)
-            bal = np.mean([np.mean([pf[k] == c for k in gi if yf[k] == c]) for c in GB_CL if any(yf[k] == c for k in gi)])
+            bal = np.mean([np.mean([pf[k] == c for k in gi if yf[k] == c]) for c in FP_CL if any(yf[k] == c for k in gi)])
             sh = np.mean([pf[k] == yf[k] for k in si]) if si else float("nan")
             ss = np.mean([KE.cost(yf[k], pf[k]) <= 0.25 for k in si]) if si else float("nan")
             L.append(f"| {nm} | {pct(np.mean(hit))} [{pct(lo)}, {pct(hi)}] | {pct(np.mean(ski))} | {pct(bal)} | {pct(sh)} | {pct(ss)} |")
-        L += ["", "## 2. Erkennung je Klasse (Gipfelbuch, RF mit App-Gewichten)", "",
+        L += ["", "## 2. Erkennung je Klasse (Feld, RF mit App-Gewichten)", "",
               "| Klasse | n | App-Label | ski6 | RF | RF+Gewichte |", "|---|---|---|---|---|---|"]
-        for c in GB_CL:
+        for c in FP_CL:
             idx = [k for k in gi if yf[k] == c]
             if not idx:
                 continue
@@ -105,7 +105,7 @@ def main(a):
         L += ["", "## 3. Nach Genauigkeit und Sicherheit (RF mit App-Gewichten)", "", "| Gruppe | n | Treffer | Ski-richtig |", "|---|---|---|---|"]
         groups = {}
         for k in gi:
-            p = gb[ids[k]]
+            p = fp[ids[k]]
             gn = p.get("genauigkeit") or ""
             groups.setdefault("Sicherheit " + {"h": "hoch", "m": "mittel", "n": "niedrig"}.get(p.get("sicherheit"), "?"), []).append(k)
             key = ("Ort/Meterangabe" if ("Ort" in gn or "Höhe" in gn) else "Höhenband/ganze Route") + (" (vermutete Route)" if "vermutet" in gn else "")
@@ -115,12 +115,12 @@ def main(a):
             L.append(f"| {nm} | {len(idx)} | {pct(np.mean([fold(rfw[k]) == yf[k] for k in idx]))} | "
                      f"{pct(np.mean([KE.cost(yf[k], fold(rfw[k])) <= 0.25 for k in idx]))} |")
         cm = Counter((yf[k], fold(rfw[k])) for k in gi if yf[k] != fold(rfw[k]))
-        L += ["", "Häufigste Fehler (Gipfelbuch → Karte): " + ", ".join(f"{x}→{z} {v}" for (x, z), v in cm.most_common(8)), "",
+        L += ["", "Häufigste Fehler (Feld → Karte): " + ", ".join(f"{x}→{z} {v}" for (x, z), v in cm.most_common(8)), "",
               "_Folgerung: liegt die Trefferquote gegen Skifahrer-Urteile klar über der gegen SLF-Profile, misst die "
               "SLF-Validierung die App zu streng; liegt sie darunter, fehlt dem Modell etwas, das Skifahrer spüren._", ""]
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "gb_eval.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+    (out / "field_eval.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     print("\n".join(L))
 
 
@@ -128,7 +128,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--model-dir", required=True)
     ap.add_argument("--profiles", nargs="+", required=True)
-    ap.add_argument("--gb", required=True)
+    ap.add_argument("--points", required=True)
     ap.add_argument("--exp", required=True)
     ap.add_argument("--out", default="ml")
     main(ap.parse_args())

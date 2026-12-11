@@ -50,7 +50,8 @@ jobs:
       app_ref: ${{ steps.c.outputs.app_ref }}
       needs_obs: ${{ steps.c.outputs.needs_obs }}
       terrain: ${{ steps.c.outputs.terrain }}
-      gipfelbuch: ${{ steps.c.outputs.gipfelbuch }}
+      field_points: ${{ steps.c.outputs.field_points }}
+      field_only: ${{ steps.c.outputs.field_only }}
       obs_start: ${{ steps.c.outputs.obs_start }}
       obs_end: ${{ steps.c.outputs.obs_end }}
     steps:
@@ -150,7 +151,8 @@ jobs:
           print(f"needs_obs={'true' if any(known[e].get('needs_obs') for e in exps) else 'false'}")
           print(f"obs_start={c.get('obs_start') or '2022-08-25'}")
           print(f"obs_end={c.get('obs_end') or '2026-07-02'}")
-          print(f"gipfelbuch={'true' if c.get('gipfelbuch') else 'false'}")
+          print(f"field_points={'true' if c.get('field_points') else 'false'}")
+          print(f"field_only={'true' if c.get('field_only') else 'false'}")
           print(f"terrain={'true' if c.get('terrain') or any(known[e].get('run_mode') for e in exps) else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
@@ -189,10 +191,10 @@ jobs:
             --layers-csv data/profile_layers_${{ matrix.season }}.csv \
             --stats stats/profiles_${{ matrix.season }}.json $M
           { echo "### Profile Winter ${{ matrix.season }}"; echo '```json'; cat stats/profiles_${{ matrix.season }}.json; echo '```'; } >> $GITHUB_STEP_SUMMARY
-      - name: Gipfelbuch-Punkte aus Secret anhängen (nur Anzahl im Log)
-        if: needs.setup.outputs.gipfelbuch == 'true'
-        env: {GB_POINTS: "${{ secrets.FIELD_POINTS }}"}
-        run: python -u hindcast/gb_points.py --start ${{ matrix.start }} --end ${{ matrix.end }} --append data/profiles_${{ matrix.season }}.jsonl
+      - name: Feldpunkte aus Secret (nur Anzahl im Log)
+        if: needs.setup.outputs.field_points == 'true'
+        env: {FP_DATA: "${{ secrets.FIELD_POINTS }}"}
+        run: python -u hindcast/field_points.py --start ${{ matrix.start }} --end ${{ matrix.end }} --out data/profiles_${{ matrix.season }}.jsonl ${{ needs.setup.outputs.field_only == 'true' && '--replace' || '' }}
       - name: PDF-Cache sichern
         if: always() && hashFiles('data/sds/**') != ''
         uses: actions/cache/save@v4
@@ -500,6 +502,11 @@ jobs:
         with: {pattern: "model-*", path: dl, merge-multiple: true}
       - uses: actions/download-artifact@v4
         with: {pattern: "stats-profiles-*", path: dl/stats, merge-multiple: true}
+      - name: Feldpunkte nicht ins Dashboard (nur in die Auswertung mit Aggregaten)
+        if: needs.setup.outputs.field_points == 'true'
+        run: |
+          for f in data/profiles_*.jsonl; do [ -f "$f" ] && grep -v '"id": "fp_' "$f" > "$f.tmp" && mv "$f.tmp" "$f" || true; done
+          for f in dl/out/model_*.jsonl; do [ -f "$f" ] && grep -v '"profile_id": "fp_' "$f" > "$f.tmp" && mv "$f.tmp" "$f" || true; done
       - name: Vergleich und Dashboard
         run: |
           ls data dl/out dl/stats 2>/dev/null || true
