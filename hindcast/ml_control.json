@@ -11,9 +11,10 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Vorschlag 1 + 4: Label-Regel-Varianten mit nested Entscheidungsgewichten (Lauf 48419752418)",
+  "note": "Feldpunkte: Modell und App gegen Skifahrer-Urteile (SLF-Basis 48419752418, Feldpunkte 48830418840)",
   "source_runs": [
-    48419752418
+    48419752418,
+    48830418840
   ],
   "ml": false,
   "surface_rule": false,
@@ -47,5 +48,6 @@
   "schichten": false,
   "kritik": false,
   "kritik_exp": "c_kt_p120",
-  "label_rule": true
+  "label_rule": false,
+  "field_eval": true
 }
