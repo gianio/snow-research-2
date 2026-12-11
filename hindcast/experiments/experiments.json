@@ -542,5 +542,180 @@
       "combine": false
     },
     "beschreibung": "Oberfläche fein: 0.5 cm wie heute, aber keine Zusammenlegung ähnlicher Elemente (COMBINE_ELEMENTS = FALSE)"
+  },
+  "s_p130": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.3
+    },
+    "beschreibung": "H2: Niederschlag x1.3 statt x1.2"
+  },
+  "s_z0_01": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01
+    },
+    "beschreibung": "H1: Rauigkeit 0.01 m statt 0.003 (mehr turbulenter Austausch)"
+  },
+  "s_zwart": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "hn_zwart"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2
+    },
+    "beschreibung": "H3/H5: Neuschneedichte nach Zwart (Wind, Temperatur)"
+  },
+  "s_kojima": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "VISCOSITY_MODEL": "KOJIMA"
+      }
+    },
+    "beschreibung": "H3: Setzung (Viskosität Kojima)"
+  },
+  "s_rain05": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "THRESH_RAIN": "0.5"
+      }
+    },
+    "beschreibung": "H2: Regen/Schnee-Schwelle 0.5 °C statt 1.2"
+  },
+  "s_rain20": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "THRESH_RAIN": "2.0"
+      }
+    },
+    "beschreibung": "H2: Regen/Schnee-Schwelle 2.0 °C statt 1.2"
+  },
+  "s_richards": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "WATERTRANSPORTMODEL_SNOW": "RICHARDSEQUATION"
+      }
+    },
+    "beschreibung": "H4: Wassertransport Richards statt Bucket"
+  },
+  "s_alb_ogs": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "ALBEDO_PARAMETERIZATION": "SCHMUCKI_OGS"
+      }
+    },
+    "beschreibung": "H6: Albedo Schmucki (optische Korngrösse)"
+  },
+  "s_metam_nied": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "METAMORPHISM_MODEL": "NIED"
+      }
+    },
+    "beschreibung": "H1/H4: Metamorphose NIED"
+  },
+  "s_hoar_vw5": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "HOAR_THRESH_VW": "5.0"
+      }
+    },
+    "beschreibung": "H1: Oberflächenreif bis 5 m/s Wind"
+  },
+  "s_erosion": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "snow_erosion"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2
+    },
+    "beschreibung": "H5: Winderosion (FREE)"
   }
 }
