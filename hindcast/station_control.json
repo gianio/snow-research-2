@@ -3,11 +3,17 @@
   "run": true,
   "experiments": [
     "c_kt_p120",
-    "c_ktn5_fb",
-    "c_kt_schloegl",
-    "c_kt_k06",
-    "c_kt_k10",
-    "c_kt_obs"
+    "s_p130",
+    "s_z0_01",
+    "s_zwart",
+    "s_kojima",
+    "s_rain05",
+    "s_rain20",
+    "s_richards",
+    "s_alb_ogs",
+    "s_metam_nied",
+    "s_hoar_vw5",
+    "s_erosion"
   ],
   "seasons": [
     {
@@ -35,6 +41,5 @@
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
-  "note": "Nur Auswertung neu (speicherschonend) für Lauf 48890116580: Physik-Messbogen Stationen",
-  "report_from_run": 48890116580
+  "note": "Phase 1, Schritt 3: Empfindlichkeit an den Stationen (11 Varianten ausgehend von c_kt_p120)"
 }
