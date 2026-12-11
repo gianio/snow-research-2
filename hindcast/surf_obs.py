@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""Beobachtete Schneeoberfläche (Nord / Süd / flach) aus den Secrets SURF_DATA_1..n lesen.
+
+Die Daten liegen NICHT im Repo (öffentlich) und dürfen nicht öffentlich werden: nur aus Secrets, nur im
+Arbeitsspeicher des Runners; Ausgaben dieses Moduls und der Auswertungen sind ausschliesslich Aggregate.
+Format im Secret (gzip + base64, auf mehrere Secrets verteilt): Kopfzeile «#KAT1|KAT2|...», dann je Zeile
+«Zeit(UTC, Minute),lat,lon,Code Nord,Code Süd,Code flach» (leer = keine Angabe).
+
+  from surf_obs import load      # -> Liste von dict(t, lat, lon, north, south, flat)
+"""
+import base64, gzip, os
+
+
+def load(prefix="SURF_DATA_", max_parts=20):
+    parts = [os.environ.get(f"{prefix}{i}", "").strip() for i in range(1, max_parts + 1)]
+    raw = "".join(p for p in parts if p)
+    if not raw:
+        raise SystemExit("Secrets SURF_DATA_1.. fehlen")
+    lines = gzip.decompress(base64.b64decode(raw)).decode().splitlines()
+    cats = lines[0].lstrip("#").split("|")
+    out = []
+    for l in lines[1:]:
+        t, la, lo, n, s, f = l.split(",")
+        dec = lambda c: cats[int(c)] if c != "" else None
+        out.append({"t": t, "lat": float(la), "lon": float(lo), "north": dec(n), "south": dec(s), "flat": dec(f)})
+    return out
+
+
+if __name__ == "__main__":
+    from collections import Counter
+    d = load()
+    print(f"Oberflächen-Beobachtungen: {len(d)}; Winter: "
+          + ", ".join(f"{k}: {v}" for k, v in sorted(Counter((r['t'][:4] if r['t'][5:7] >= '09' else str(int(r['t'][:4]) - 1)) for r in d).items())))
