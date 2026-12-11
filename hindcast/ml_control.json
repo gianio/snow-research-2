@@ -49,5 +49,6 @@
   "kritik": false,
   "kritik_exp": "c_kt_p120",
   "label_rule": false,
-  "field_eval": true
+  "field_eval": true,
+  "rerun": 1
 }
