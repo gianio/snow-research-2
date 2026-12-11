@@ -10,6 +10,19 @@ Format im Secret (gzip + base64, auf mehrere Secrets verteilt): Kopfzeile «#KAT
 """
 import base64, gzip, os
 
+# Legende wie in SLF Pro, Karte «Schneeoberfläche – Beschaffenheit»
+LEGENDE = {
+    "SURFACE_HOAR_LARGE": "Oberflächenreif gross (> 2 mm)",
+    "SURFACE_HOAR_SMALL": "Oberflächenreif klein (< 2 mm)",
+    "LOOSE_FACETS": "locker (kantig aufgebaut)",
+    "LOOSE_NEW_SNOW": "locker (Neuschnee)",
+    "MOIST": "feucht",
+    "HARD": "tragfähig",
+    "BREAKABLE": "brüchig",
+    "UNEVEN": "unregelmässig (Wind)",
+    "OTHER": "andere",
+}
+
 
 def load(prefix="SF", max_parts=20):
     parts = [os.environ.get(f"{prefix}{i}", "").strip() for i in range(1, max_parts + 1)]
