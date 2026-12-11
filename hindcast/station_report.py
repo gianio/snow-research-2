@@ -19,16 +19,18 @@ from pathlib import Path
 
 import numpy as np
 
+from stload import has, iter_rows
+
 
 def load(pat):
-    rows = []
-    for f in sorted(glob.glob(pat)):
-        for line in open(f):
-            rows.append(json.loads(line))
-    return rows
+    return list(iter_rows(pat, drop=("mod", "obs")))
 
 
 def arr(x):
+    if x is None:
+        return np.array([], float)
+    if isinstance(x, np.ndarray):
+        return x.astype(float)
     return np.array([np.nan if v is None else v for v in x], float)
 
 
@@ -63,8 +65,8 @@ def main(a):
             continue
         r0 = rs[0]
         ot, oh = arr(r0["obs_tss"]), arr(r0["obs_hs"])
-        ta, vw = arr(r0["obs_ta"]), arr(r0.get("obs_vw") or [None] * len(ot))
-        cc = arr(r0["cloud"]) if r0.get("cloud") else np.full(len(ot), np.nan)
+        ta, vw = arr(r0["obs_ta"]), (arr(r0["obs_vw"]) if has(r0.get("obs_vw")) else np.full(len(ot), np.nan))
+        cc = arr(r0["cloud"]) if has(r0.get("cloud")) else np.full(len(ot), np.nan)
         hr = np.array([int(t[11:13]) for t in _hours(r0["t0"], len(ot))])
         ok = (oh >= 20) & (ot <= 0.5) & np.isfinite(ot)
         mods = []
@@ -108,7 +110,7 @@ def main(a):
         noon = np.array([t[11:13] == "12" for t in hrs])
         src = {"SNOWPACK (" + base + ")": arr(r["mod_hs"])}
         for m, v in (r.get("icon_hs") or {}).items():
-            if v and any(x is not None for x in v):
+            if has(v) and np.isfinite(v).any():
                 src[f"ICON snow_depth ({m})"] = arr(v)
         ok = noon & np.isfinite(oh)
         for v in src.values():

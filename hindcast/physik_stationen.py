@@ -25,12 +25,24 @@ from pathlib import Path
 
 import numpy as np
 
+from stload import has, iter_rows
+
 # Messunsicherheit (grob, Literatur/Herstellerangaben) für die Schwere-Einstufung
 UNC = {"ta": 0.5, "ilwr": 15.0, "tss": 1.0, "ts": 0.5, "hs": 3.0, "hn24": 3.0, "albedo": 0.05}
 
 
 def arr(x):
-    return np.array([np.nan if v is None else v for v in (x or [])], float)
+    if x is None:
+        return np.array([], float)
+    if isinstance(x, np.ndarray):
+        return x.astype(float)
+    return np.array([np.nan if v is None else v for v in x], float)
+
+
+def keep(d):
+    """Nur endliche Werte, float32 (Speicher)."""
+    d = np.asarray(d, float)
+    return d[np.isfinite(d)].astype(np.float32)
 
 
 def stat(d):
@@ -58,10 +70,12 @@ def hours(t0, n):
     return [t + timedelta(hours=k) for k in range(n)]
 
 
-def collect(rows):
-    """Je Experiment: Listen von Differenzen je Kennzahl und Lage."""
+def collect(rows, cnt):
+    """Je Experiment: Listen von Differenzen je Kennzahl und Lage (rows darf ein Generator sein)."""
     E = defaultdict(lambda: defaultdict(list))
     for r in rows:
+        cnt[0] += 1
+        cnt[1] += r.get("net") == "SMN"
         e = r["experiment"]
         n = len(r["obs_hs"])
         tt = hours(r["t0"], n)
@@ -71,36 +85,36 @@ def collect(rows):
         obs = r.get("obs") or {}
         ohs, mhs = arr(r["obs_hs"]), arr(r["mod_hs"])
         ots, mts = arr(r["obs_tss"]), arr(r["mod_tss"])
-        cc = arr(r.get("cloud")) if r.get("cloud") else np.full(n, np.nan)
+        cc = arr(r.get("cloud")) if has(r.get("cloud")) else np.full(n, np.nan)
         vw = arr(r["obs_vw"])
         snow = (ohs >= 20) & (mhs >= 10)
         night = (hr >= 18) | (hr <= 4)
         # H7 Antrieb
-        if mod.get("ta"):
+        if has(mod.get("ta")):
             d = arr(mod["ta"]) - arr(r["obs_ta"])
-            E[e]["ta"].append(d)
-        if obs.get("ilwr") and mod.get("ilwr"):
+            E[e]["ta"].append(keep(d))
+        if has(obs.get("ilwr")) and has(mod.get("ilwr")):
             d = arr(mod["ilwr"]) - arr(obs["ilwr"])
-            E[e]["ilwr"].append(d)
-            E[e]["ilwr_klar"].append(np.where(cc < 30, d, np.nan))
-            E[e]["ilwr_bedeckt"].append(np.where(cc > 80, d, np.nan))
+            E[e]["ilwr"].append(keep(d))
+            E[e]["ilwr_klar"].append(keep(np.where(cc < 30, d, np.nan)))
+            E[e]["ilwr_bedeckt"].append(keep(np.where(cc > 80, d, np.nan)))
         if r.get("net") == "SMN":
             continue
         # H1 Energie
         okt = snow & (ots <= 0.5)
         d = np.where(okt, mts - ots, np.nan)
-        E[e]["tss"].append(d)
-        E[e]["tss_nacht"].append(np.where(night, d, np.nan))
-        E[e]["tss_tag"].append(np.where(~night, d, np.nan))
-        E[e]["tss_klar_still"].append(np.where(night & (cc < 30) & (vw < 2), d, np.nan))
+        E[e]["tss"].append(keep(d))
+        E[e]["tss_nacht"].append(keep(np.where(night, d, np.nan)))
+        E[e]["tss_tag"].append(keep(np.where(~night, d, np.nan)))
+        E[e]["tss_klar_still"].append(keep(np.where(night & (cc < 30) & (vw < 2), d, np.nan)))
         for q, m, pos in (("ts25", "t1", 25), ("ts50", "t2", 50), ("ts100", "t3", 100)):
-            if obs.get(q) and mod.get(m):
+            if has(obs.get(q)) and has(mod.get(m)):
                 ok = (ohs >= pos + 15) & (mhs >= pos + 15)
-                E[e]["ts"].append(np.where(ok, arr(mod[m]) - arr(obs[q]), np.nan))
+                E[e]["ts"].append(keep(np.where(ok, arr(mod[m]) - arr(obs[q]), np.nan)))
         # H2 Masse
-        E[e]["hs"].append(np.where(snow, mhs - ohs, np.nan))
+        E[e]["hs"].append(keep(np.where(snow, mhs - ohs, np.nan)))
         # Neuschnee 24 h (Ereignisse aus der gemessenen Schneehöhe, 1x pro Tag um 06 UTC)
-        if mod.get("hn24"):
+        if has(mod.get("hn24")):
             hn = arr(mod["hn24"])
             for k in range(24, n, 24):
                 if hr[k] != 6:
@@ -127,25 +141,25 @@ def collect(rows):
             E[e]["ausaperung_tage"].append(np.array([(km - ko) / 24.0]))
         # H4 Schmelzen (März–Mai, Oberfläche >= -0.3 °C)
         spring = np.isin(mon, (3, 4, 5)) & snow & np.isfinite(ots) & np.isfinite(mts)
-        E[e]["melt_obs"].append(np.where(spring, (ots >= -0.3).astype(float), np.nan))
-        E[e]["melt_mod"].append(np.where(spring, (mts >= -0.3).astype(float), np.nan))
-        E[e]["melt_hour"].append(np.where(spring, hr, np.nan))
+        E[e]["melt_obs"].append((ots[spring] >= -0.3).astype(np.float32))
+        E[e]["melt_mod"].append((mts[spring] >= -0.3).astype(np.float32))
+        E[e]["melt_hour"].append(hr[spring].astype(np.float32))
         # H6 Albedo (10–14 UTC, Modell-Einstrahlung > 300 W/m², tiefer Schnee)
-        if obs.get("rswr") and mod.get("iswr") and mod.get("albedo"):
+        if has(obs.get("rswr")) and has(mod.get("iswr")) and has(mod.get("albedo")):
             isw = arr(mod["iswr"])
             ok = (hr >= 10) & (hr <= 13) & (isw > 300) & (ohs >= 30) & (mhs >= 30)
             a_obs = arr(obs["rswr"]) / np.where(isw > 0, isw, np.nan)
             d = np.where(ok & (a_obs > 0.2) & (a_obs < 1.0), arr(mod["albedo"]) - a_obs, np.nan)
-            E[e]["albedo"].append(d)
+            E[e]["albedo"].append(keep(d))
     return E
 
 
 def main(a):
-    rows = [json.loads(l) for f in sorted(glob.glob(a.rows)) for l in open(f)]
-    E = collect(rows)
+    cnt = [0, 0]
+    E = collect(iter_rows(a.rows), cnt)
     exps = sorted(E, key=lambda e: (e != "c_kt_p120", e))
     L = ["# Physik-Messbogen: Stationen", "",
-         f"{len(rows)} Station-Winter-Läufe ({sum(r.get('net') == 'SMN' for r in rows)} SwissMetNet, Rest IMIS), "
+         f"{cnt[0]} Station-Winter-Läufe ({cnt[1]} SwissMetNet, Rest IMIS), "
          f"Experimente: {', '.join(exps)}. Zellen: Verzerrung (Modell − Messung) / mittlerer Fehler. "
          "Bewertung: Verzerrung ≥ 2× Messunsicherheit = gross, ≥ 1× = mittel.", ""]
     rows_def = [("H7 Antrieb", "Lufttemperatur (°C)", "ta", UNC["ta"]),

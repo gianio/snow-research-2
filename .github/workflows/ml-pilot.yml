@@ -343,7 +343,7 @@ jobs:
         run: |
           python -u hindcast/physik_profile.py --model-dir model --profiles "data/profiles_*.jsonl" \
             ${{ steps.c.outputs.physik_args }} --out ml
-          tee -a "$GITHUB_STEP_SUMMARY" < ml/physik_profile.md > /dev/null
+          cat ml/physik_profile.md >> "$GITHUB_STEP_SUMMARY"
       - name: "Feldpunkte: Modell und App gegen Skifahrer-Urteile (Punkte aus Secret)"
         if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.field_eval == 'true'
         env: {FP_DATA: "${{ secrets.FIELD_POINTS }}"}

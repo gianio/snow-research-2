@@ -35,5 +35,6 @@
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
-  "note": "Phase 1, Schritt 1+2: Physik-Messbogen Stationen (Langwelle SwissMetNet, Schneetemperaturen, Albedo, Neuschnee, Setzung, Schmelzen); ICON- gegen gemessenen Antrieb; Energie-Varianten"
+  "note": "Nur Auswertung neu (speicherschonend) für Lauf 48890116580: Physik-Messbogen Stationen",
+  "report_from_run": 48890116580
 }
