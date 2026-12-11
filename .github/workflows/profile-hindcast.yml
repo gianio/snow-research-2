@@ -50,6 +50,7 @@ jobs:
       app_ref: ${{ steps.c.outputs.app_ref }}
       needs_obs: ${{ steps.c.outputs.needs_obs }}
       terrain: ${{ steps.c.outputs.terrain }}
+      gipfelbuch: ${{ steps.c.outputs.gipfelbuch }}
       obs_start: ${{ steps.c.outputs.obs_start }}
       obs_end: ${{ steps.c.outputs.obs_end }}
     steps:
@@ -149,6 +150,7 @@ jobs:
           print(f"needs_obs={'true' if any(known[e].get('needs_obs') for e in exps) else 'false'}")
           print(f"obs_start={c.get('obs_start') or '2022-08-25'}")
           print(f"obs_end={c.get('obs_end') or '2026-07-02'}")
+          print(f"gipfelbuch={'true' if c.get('gipfelbuch') else 'false'}")
           print(f"terrain={'true' if c.get('terrain') or any(known[e].get('run_mode') for e in exps) else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
@@ -187,6 +189,10 @@ jobs:
             --layers-csv data/profile_layers_${{ matrix.season }}.csv \
             --stats stats/profiles_${{ matrix.season }}.json $M
           { echo "### Profile Winter ${{ matrix.season }}"; echo '```json'; cat stats/profiles_${{ matrix.season }}.json; echo '```'; } >> $GITHUB_STEP_SUMMARY
+      - name: Gipfelbuch-Punkte aus Secret anhängen (nur Anzahl im Log)
+        if: needs.setup.outputs.gipfelbuch == 'true'
+        env: {GB_POINTS: "${{ secrets.GIPFELBUCH_POINTS }}"}
+        run: python -u hindcast/gb_points.py --start ${{ matrix.start }} --end ${{ matrix.end }} --append data/profiles_${{ matrix.season }}.jsonl
       - name: PDF-Cache sichern
         if: always() && hashFiles('data/sds/**') != ''
         uses: actions/cache/save@v4

@@ -64,6 +64,7 @@ jobs:
           print(f"schichten={'true' if c.get('schichten') else 'false'}")
           print(f"kritik={'true' if c.get('kritik') else 'false'}")
           print(f"label_rule={'true' if c.get('label_rule') else 'false'}")
+          print(f"gb_eval={'true' if c.get('gb_eval') else 'false'}")
           print(f"kritik_exp={c.get('kritik_exp') or c.get('experiment') or 'c_kt_p120'}")
           print(f"lernkurve={'true' if c.get('lernkurve') else 'false'}")
           PY
@@ -332,6 +333,16 @@ jobs:
           python -u hindcast/terrain_eval.py --model-dir model --profiles "data/profiles_*.jsonl" \
             --out-glob "dl/out/model_{e}_*.jsonl" $O --out ml
           cat ml/terrain_eval.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "Gipfelbuch-Urteile: Modell und App gegen Skifahrer (Punkte aus Secret)"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.gb_eval == 'true'
+        env: {GB_POINTS: "${{ secrets.GIPFELBUCH_POINTS }}"}
+        run: |
+          : > data/gb_points.jsonl
+          python -u hindcast/gb_points.py --start 2016-09-01 --end 2099-01-01 --append data/gb_points.jsonl
+          python -u hindcast/gb_eval.py --model-dir model --profiles "data/profiles_*.jsonl" --gb data/gb_points.jsonl \
+            --exp "dl/out/model_${{ steps.c.outputs.kritik_exp }}_*.jsonl" --out ml
+          rm -f data/gb_points.jsonl
+          tee -a "$GITHUB_STEP_SUMMARY" < ml/gb_eval.md > /dev/null
       - name: "Vorschlag 1 + 4: Label-Regel und Entscheidungsgewichte"
         if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.label_rule == 'true'
         run: |
