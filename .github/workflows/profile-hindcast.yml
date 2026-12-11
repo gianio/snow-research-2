@@ -52,6 +52,7 @@ jobs:
       terrain: ${{ steps.c.outputs.terrain }}
       field_points: ${{ steps.c.outputs.field_points }}
       field_only: ${{ steps.c.outputs.field_only }}
+      sf_points: ${{ steps.c.outputs.sf_points }}
       obs_start: ${{ steps.c.outputs.obs_start }}
       obs_end: ${{ steps.c.outputs.obs_end }}
     steps:
@@ -153,6 +154,7 @@ jobs:
           print(f"obs_end={c.get('obs_end') or '2026-07-02'}")
           print(f"field_points={'true' if c.get('field_points') else 'false'}")
           print(f"field_only={'true' if c.get('field_only') else 'false'}")
+          print(f"sf_points={'true' if c.get('sf_points') else 'false'}")
           print(f"terrain={'true' if c.get('terrain') or any(known[e].get('run_mode') for e in exps) else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
@@ -195,6 +197,12 @@ jobs:
         if: needs.setup.outputs.field_points == 'true'
         env: {FP_DATA: "${{ secrets.FIELD_POINTS }}"}
         run: python -u hindcast/field_points.py --start ${{ matrix.start }} --end ${{ matrix.end }} --out data/profiles_${{ matrix.season }}.jsonl ${{ needs.setup.outputs.field_only == 'true' && '--replace' || '' }}
+      - name: Beobachtete Oberflächen als Ziele (Secrets SF1.., nur Anzahl im Log)
+        if: needs.setup.outputs.sf_points == 'true' && matrix.season >= 2024
+        env: {SF1: "${{ secrets.SF1 }}", SF2: "${{ secrets.SF2 }}", SF3: "${{ secrets.SF3 }}", SF4: "${{ secrets.SF4 }}", SF5: "${{ secrets.SF5 }}", SF6: "${{ secrets.SF6 }}"}
+        run: |
+          pip install rasterio
+          python -u hindcast/sf_points.py --start ${{ matrix.start }} --end ${{ matrix.end }} --out data/profiles_${{ matrix.season }}.jsonl
       - name: PDF-Cache sichern
         if: always() && hashFiles('data/sds/**') != ''
         uses: actions/cache/save@v4
@@ -256,7 +264,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: obs
-          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+          key: obs-hist-v2-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
       - name: Stationsdaten holen
         if: steps.oc.outputs.cache-hit != 'true'
         run: |
@@ -267,7 +275,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: obs
-          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+          key: obs-hist-v2-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
 
   forcing:
     needs: [setup, profiles]
@@ -364,7 +372,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: obs
-          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+          key: obs-hist-v2-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
           fail-on-cache-miss: true
       - name: Wetterdaten aus Cache (vom forcing-Job)
         if: ${{ !matrix.own_forcing }}
@@ -503,10 +511,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with: {pattern: "stats-profiles-*", path: dl/stats, merge-multiple: true}
       - name: Feldpunkte nicht ins Dashboard (nur in die Auswertung mit Aggregaten)
-        if: needs.setup.outputs.field_points == 'true'
+        if: needs.setup.outputs.field_points == 'true' || needs.setup.outputs.sf_points == 'true'
         run: |
-          for f in data/profiles_*.jsonl; do [ -f "$f" ] && grep -v '"id": "fp_' "$f" > "$f.tmp" && mv "$f.tmp" "$f" || true; done
-          for f in dl/out/model_*.jsonl; do [ -f "$f" ] && grep -v '"profile_id": "fp_' "$f" > "$f.tmp" && mv "$f.tmp" "$f" || true; done
+          for f in data/profiles_*.jsonl; do [ -f "$f" ] && grep -v -E '"id": "(fp|sf)_' "$f" > "$f.tmp" && mv "$f.tmp" "$f" || true; done
+          for f in dl/out/model_*.jsonl; do [ -f "$f" ] && grep -v -E '"profile_id": "(fp|sf)_' "$f" > "$f.tmp" && mv "$f.tmp" "$f" || true; done
       - name: Vergleich und Dashboard
         run: |
           ls data dl/out dl/stats 2>/dev/null || true

@@ -65,7 +65,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: obs
-          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+          key: obs-hist-v2-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
       - name: Stationsdaten holen
         if: steps.oc.outputs.cache-hit != 'true'
         run: |
@@ -76,7 +76,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: obs
-          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+          key: obs-hist-v2-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
 
   stations:
     needs: [setup, obs]
@@ -97,7 +97,7 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: obs
-          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+          key: obs-hist-v2-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
           fail-on-cache-miss: true
       - name: SNOWPACK aus Cache
         id: spcache
@@ -123,7 +123,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: stmeteo
-          key: stforcing-${{ matrix.season }}-${{ matrix.chunk }}of${{ matrix.nchunks }}-${{ needs.setup.outputs.model_ref }}-v1
+          key: stforcing-${{ matrix.season }}-${{ matrix.chunk }}of${{ matrix.nchunks }}-${{ needs.setup.outputs.model_ref }}-v2
       - name: Varianten rechnen
         env:
           SNOWPACK_BIN: ${{ github.workspace }}/snowpack-build/install/bin/snowpack
@@ -152,7 +152,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: stmeteo
-          key: stforcing-${{ matrix.season }}-${{ matrix.chunk }}of${{ matrix.nchunks }}-${{ needs.setup.outputs.model_ref }}-v1
+          key: stforcing-${{ matrix.season }}-${{ matrix.chunk }}of${{ matrix.nchunks }}-${{ needs.setup.outputs.model_ref }}-v2
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -177,6 +177,8 @@ jobs:
           cat dl/fallback_*.txt 2>/dev/null || true
           python hindcast/station_report.py --rows "dl/st_*.jsonl" --out report
           cat report/station_report.md >> $GITHUB_STEP_SUMMARY
+          python hindcast/physik_stationen.py --rows "dl/st_*.jsonl" --out report
+          cat report/physik_stationen.md >> $GITHUB_STEP_SUMMARY
           { echo; echo "### Abstürze NEUTRAL (Rückfälle)"; cat dl/fallback_*.txt 2>/dev/null; } >> $GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with: {name: station-report, path: report/, retention-days: 90}

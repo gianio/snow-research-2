@@ -663,6 +663,9 @@ def main(a):
                 prof = res.get(t.isoformat())
                 if prof is None:
                     continue
+                if pid.startswith("sf_") and prof.get("layers") and prof.get("hs"):
+                    # Oberflächen-Ziele: nur die obersten 60 cm (sonst wird die Ausgabe sehr gross)
+                    prof = {**prof, "layers": [L for L in prof["layers"] if L.get("top", 0) >= prof["hs"] - 60]}
                 n_written += 1
                 fo.write(json.dumps({"profile_id": pid, "experiment": a.experiment, "season": a.season, "run": rid, "wp": r["wp"], "tile": r["tile"],
                                      "run_elev": r["elev"], "run_slope": r["slope"], "run_aspect": r["aspect"],

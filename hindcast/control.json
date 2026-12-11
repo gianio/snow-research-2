@@ -5,6 +5,8 @@
     "c_kt_p120"
   ],
   "seasons": [
+    2022,
+    2023,
     2024,
     2025
   ],
@@ -27,11 +29,12 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Feldpunkte (externe Skifahrer-Urteile, nur aus Secret): Modell an diesen Orten und Zeiten, Winter 2024/25 und 2025/26",
-  "app_ref": "e5680c51828f5e5517748c5cae13e50eca879578",
+  "note": "Phase 1, Schritt 1: Basis an SLF-Profilen (4 Winter) und an beobachteten Oberflächen (SF, 2 Winter) für den Physik-Messbogen",
+  "app_ref": null,
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
   "terrain": false,
-  "field_points": true,
-  "field_only": true
+  "field_points": false,
+  "field_only": false,
+  "sf_points": true
 }

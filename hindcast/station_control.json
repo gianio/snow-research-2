@@ -35,6 +35,5 @@
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
-  "note": "V6 Oberflächen-Energiebilanz an IMIS-TSS (NEUTRAL 5 min, Schlögl, k 0.6/1.0, gemessener Antrieb) + V9 Schneehöhe SNOWPACK gegen ICON snow_depth; Lauf 2: .met ohne .pro gilt als ok",
-  "rerun": 1
+  "note": "Phase 1, Schritt 1+2: Physik-Messbogen Stationen (Langwelle SwissMetNet, Schneetemperaturen, Albedo, Neuschnee, Setzung, Schmelzen); ICON- gegen gemessenen Antrieb; Energie-Varianten"
 }

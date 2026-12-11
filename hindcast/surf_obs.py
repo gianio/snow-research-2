@@ -44,3 +44,13 @@ if __name__ == "__main__":
     d = load()
     print(f"Oberflächen-Beobachtungen: {len(d)}; Winter: "
           + ", ".join(f"{k}: {v}" for k, v in sorted(Counter((r['t'][:4] if r['t'][5:7] >= '09' else str(int(r['t'][:4]) - 1)) for r in d).items())))
+
+
+ASP = {"north": (0.0, 35.0, "n"), "south": (180.0, 35.0, "s"), "flat": (None, 0.0, "f")}
+
+
+def point_id(r, side):
+    """Feste Kennung je Beobachtung und Exposition (gleich im Hindcast und in der Auswertung)."""
+    import hashlib
+    h = hashlib.sha1(f"{r['t']}|{r['lat']:.4f}|{r['lon']:.4f}".encode()).hexdigest()[:12]
+    return f"sf_{h}_{ASP[side][2]}"

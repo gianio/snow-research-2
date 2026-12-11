@@ -65,6 +65,9 @@ jobs:
           print(f"kritik={'true' if c.get('kritik') else 'false'}")
           print(f"label_rule={'true' if c.get('label_rule') else 'false'}")
           print(f"field_eval={'true' if c.get('field_eval') else 'false'}")
+          px = c.get("physik_exps") or []
+          print(f"physik={'true' if px else 'false'}")
+          print("physik_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in px))
           print(f"kritik_exp={c.get('kritik_exp') or c.get('experiment') or 'c_kt_p120'}")
           print(f"lernkurve={'true' if c.get('lernkurve') else 'false'}")
           PY
@@ -326,7 +329,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: obs
-          key: obs-hist-v1-2022-08-25-2026-07-02
+          key: obs-hist-v2-2022-08-25-2026-07-02
       - name: "Gelände ohne Alpine3D: Schatten, Lee/Luv, Wind, Sx, Stationsschneehöhe"
         if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.terrain_eval == 'true'
         run: |
@@ -334,6 +337,13 @@ jobs:
           python -u hindcast/terrain_eval.py --model-dir model --profiles "data/profiles_*.jsonl" \
             --out-glob "dl/out/model_{e}_*.jsonl" $O --out ml
           cat ml/terrain_eval.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "Physik-Messbogen: Profile und beobachtete Oberflächen (SNOWPACK direkt)"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.physik == 'true'
+        env: {SF1: "${{ secrets.SF1 }}", SF2: "${{ secrets.SF2 }}", SF3: "${{ secrets.SF3 }}", SF4: "${{ secrets.SF4 }}", SF5: "${{ secrets.SF5 }}", SF6: "${{ secrets.SF6 }}"}
+        run: |
+          python -u hindcast/physik_profile.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            ${{ steps.c.outputs.physik_args }} --out ml
+          tee -a "$GITHUB_STEP_SUMMARY" < ml/physik_profile.md > /dev/null
       - name: "Feldpunkte: Modell und App gegen Skifahrer-Urteile (Punkte aus Secret)"
         if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.field_eval == 'true'
         env: {FP_DATA: "${{ secrets.FIELD_POINTS }}"}
