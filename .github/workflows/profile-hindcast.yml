@@ -191,7 +191,7 @@ jobs:
           { echo "### Profile Winter ${{ matrix.season }}"; echo '```json'; cat stats/profiles_${{ matrix.season }}.json; echo '```'; } >> $GITHUB_STEP_SUMMARY
       - name: Gipfelbuch-Punkte aus Secret anhängen (nur Anzahl im Log)
         if: needs.setup.outputs.gipfelbuch == 'true'
-        env: {GB_POINTS: "${{ secrets.GIPFELBUCH_POINTS }}"}
+        env: {GB_POINTS: "${{ secrets.FIELD_POINTS }}"}
         run: python -u hindcast/gb_points.py --start ${{ matrix.start }} --end ${{ matrix.end }} --append data/profiles_${{ matrix.season }}.jsonl
       - name: PDF-Cache sichern
         if: always() && hashFiles('data/sds/**') != ''

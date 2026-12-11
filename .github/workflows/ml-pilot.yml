@@ -335,7 +335,7 @@ jobs:
           cat ml/terrain_eval.md >> "$GITHUB_STEP_SUMMARY"
       - name: "Gipfelbuch-Urteile: Modell und App gegen Skifahrer (Punkte aus Secret)"
         if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.gb_eval == 'true'
-        env: {GB_POINTS: "${{ secrets.GIPFELBUCH_POINTS }}"}
+        env: {GB_POINTS: "${{ secrets.FIELD_POINTS }}"}
         run: |
           : > data/gb_points.jsonl
           python -u hindcast/gb_points.py --start 2016-09-01 --end 2099-01-01 --append data/gb_points.jsonl
