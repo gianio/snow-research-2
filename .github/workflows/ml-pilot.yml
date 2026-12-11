@@ -196,7 +196,8 @@ jobs:
           mkdir -p dl/out
           for R in ${{ steps.c.outputs.source_runs }}; do
             gh run download "$R" -R "${{ github.repository }}" -p "model-*" -D "dl/r$R"
-            find "dl/r$R" -name "model_*.jsonl" -exec cp {} dl/out/ \;
+            # Lauf-Kennung anhängen: gleiche Dateinamen aus zwei Läufen dürfen sich nicht überschreiben
+            find "dl/r$R" -name "model_*.jsonl" | while read -r f; do cp "$f" "dl/out/$(basename "$f" .jsonl)_r$R.jsonl"; done
           done
           ls dl/out | wc -l
 
