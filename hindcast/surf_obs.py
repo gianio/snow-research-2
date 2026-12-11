@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Beobachtete Schneeoberfläche (Nord / Süd / flach) aus den Secrets SURF_DATA_1..n lesen.
+"""Beobachtete Schneeoberfläche (Nord / Süd / flach) aus den Secrets SF1..SFn lesen.
 
 Die Daten liegen NICHT im Repo (öffentlich) und dürfen nicht öffentlich werden: nur aus Secrets, nur im
 Arbeitsspeicher des Runners; Ausgaben dieses Moduls und der Auswertungen sind ausschliesslich Aggregate.
@@ -11,11 +11,11 @@ Format im Secret (gzip + base64, auf mehrere Secrets verteilt): Kopfzeile «#KAT
 import base64, gzip, os
 
 
-def load(prefix="SURF_DATA_", max_parts=20):
+def load(prefix="SF", max_parts=20):
     parts = [os.environ.get(f"{prefix}{i}", "").strip() for i in range(1, max_parts + 1)]
     raw = "".join(p for p in parts if p)
     if not raw:
-        raise SystemExit("Secrets SURF_DATA_1.. fehlen")
+        raise SystemExit("Secrets SF1.. fehlen")
     lines = gzip.decompress(base64.b64decode(raw)).decode().splitlines()
     cats = lines[0].lstrip("#").split("|")
     out = []
