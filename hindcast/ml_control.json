@@ -11,9 +11,10 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Phase 1, Schritt 1: Physik-Messbogen an SLF-Profilen und beobachteten Oberflächen (Basis 48890116509)",
+  "note": "Phase 1, Schritt 3: Empfindlichkeit an SLF-Profilen und beobachteten Oberflächen (Basis 48890116509, Varianten 48901465385, gleiche Ziele 2024–2026)",
   "source_runs": [
-    48890116509
+    48890116509,
+    48901465385
   ],
   "ml": false,
   "surface_rule": false,
@@ -49,8 +50,19 @@
   "kritik_exp": "c_kt_p120",
   "label_rule": false,
   "field_eval": false,
-  "rerun": 2,
+  "rerun": 3,
   "physik_exps": [
-    "c_kt_p120"
+    "c_kt_p120",
+    "s_alb_ogs",
+    "s_erosion",
+    "s_hoar_vw5",
+    "s_kojima",
+    "s_metam_nied",
+    "s_p130",
+    "s_rain05",
+    "s_rain20",
+    "s_richards",
+    "s_z0_01",
+    "s_zwart"
   ]
 }

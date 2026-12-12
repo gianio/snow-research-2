@@ -277,8 +277,28 @@ def sf_part(M, L, exps, sf):
             if r[side]:
                 lab[SO.point_id(r, side)] = (r[side], side, int(r["t"][5:7]), int(r["t"][11:13]))
     L += ["## B. Beobachtete Oberflächen (SNOWPACK direkt, feste Physik-Übersetzung)", ""]
-    for e in exps:
-        ids = [i for i in M[e] if i in lab]
+    common = sorted(set.intersection(*[{i for i in M[e] if i in lab} for e in exps]))
+    if len(exps) > 1:
+        keys = ["LOOSE_NEW_SNOW", "LOOSE_FACETS", "SURFACE_HOAR", "MOIST", "HARD", "BREAKABLE"]
+        fl = {e: {i: mod_surface_flags(M[e][i]) for i in common} for e in exps}
+        L += [f"Vergleich aller Varianten auf denselben {len(common)} Zielen. Zellen: Treffer / Fehlalarm.", "",
+              "| Kategorie | n beob. | " + " | ".join(exps) + " |", "|---|---|" + "---|" * len(exps)]
+        for key in keys:
+            yes = [i for i in common if lab[i][0].startswith(key)]
+            no = [i for i in common if not lab[i][0].startswith(key)]
+            if not yes:
+                continue
+            L.append(f"| {key} | {len(yes)} | " + " | ".join(
+                f"{100 * np.mean([fl[e][i].get(key, False) for i in yes]):.0f} % / "
+                f"{100 * np.mean([fl[e][i].get(key, False) for i in no]) if no else float('nan'):.0f} %" for e in exps) + " |")
+        for side in ("south", "north"):
+            yes = [i for i in common if lab[i][0] == "MOIST" and lab[i][1] == side]
+            if len(yes) >= 20:
+                L.append(f"| MOIST {side} | {len(yes)} | " + " | ".join(
+                    f"{100 * np.mean([fl[e][i].get('MOIST', False) for i in yes]):.0f} %" for e in exps) + " |")
+        L.append("")
+    for e in exps[:1] if len(exps) > 1 else exps:
+        ids = common
         L += [f"**{e}**: {len(ids)} Ziele mit Modellwerten.", ""]
         if not ids:
             continue
