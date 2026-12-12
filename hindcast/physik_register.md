@@ -102,3 +102,17 @@ Lesart: Richards senkt die Dichte-Überschätzung deutlich (+40 → +13) und den
 - Feine Neuschnee-Elemente (0.2 cm) holen bei z0 0.01 rund 3 cm HS und 2 Tage Ausaperung zurück → **bester Kompromiss bisher: z0 0.01 + elem 0.2 cm**.
 - Feuchttemperatur-Mittelpunkt: kleine Wirkung auf HS (±2.5 cm), keine auf TSS; 0.5 °C passt leicht besser.
 - Schmelzen abends bleibt bei allen Varianten 15–18 Punkte zu hoch → Diagnose Messung vs. Physik läuft.
+
+### Schmelzen abends: Messung oder Physik? (Neuauswertung 48934457188)
+
+| Stunde UTC | gem. ≥ −0.3 | gem. ≥ −0.5 | gem. ≥ −1.0 | Modell ≥ −0.3 | Modell ≥ −1.0 |
+|---|---|---|---|---|---|
+| 11–13 | 47 % | 53 % | 62 % | 50 % | 55 % |
+| 13–15 | 44 % | 50 % | 58 % | 52 % | 56 % |
+| 15–17 | 35 % | 40 % | 48 % | 46 % | 50 % |
+| 18–20 | 22 % | 25 % | 32 % | 37 % | 39 % |
+
+- Gemessene TSS mittags reicht bis +0.6 °C (90 %) bzw. +1.1 °C (95 %): Die IMIS-Infrarotmessung streut etwa ±0.5 °C um 0 °C.
+- Wenn das Modell abends schmilzt, misst die Station im Median −0.3 °C (25 % bei −1.2 °C): In der Hälfte der Fälle liegt die Oberfläche tatsächlich nahe 0 °C.
+- Bei gleicher Schwelle für Messung und Modell (−1.0 °C) bleibt am Abend ein Überschuss von +7 Punkten (39 % gegen 32 %), mittags praktisch keiner.
+- **Neubewertung Fehler 2: von „gross“ auf „mittel“.** Etwa die Hälfte des Abend-Fehlers ist Messstreuung. Der Rest (Modell friert abends etwas zu langsam wieder) hat in der Rangliste jetzt tiefere Priorität als die kalten klaren Nächte, die Krusten und die Dichte.
