@@ -186,3 +186,35 @@ r2_best = z0 0.01 + elem 0.2 cm + Feuchttemperatur-Mittelpunkt 0.5 °C (plus ilw
 - **Aber die Schneehöhe wird im Prüfwinter um 5–7 cm schlechter** (Toleranz 3 cm). Über alle Winter verbessert z0 0.01 die Stations-HS (+4.0 → −2.7), weil die Basis dort zu hoch lag; im Prüfwinter verschiebt dieselbe Änderung eine schon zu tiefe HS weiter nach unten. Die Basis-HS-Verzerrung schwankt also von Winter zu Winter (Antrieb), die Physik-Änderung verschiebt konstant um rund −7 cm.
 - **Entscheid nach Regel: s4 wird noch nicht übernommen.** Die H2-Kette wird im Prüfwinter über die Toleranz schlechter.
 - Gleichzeitig ist der Wasserwert zu hoch und die mittlere Dichte +37 kg/m³: Der Schnee ist im Modell zu dicht, nicht zu wenig. Runde 3: r3_ogs (Albedo) und **r3_visc (Viskosität CALIBRATION statt DEFAULT)**, um die Setzung im Altschnee zu bremsen und damit HS ohne zusätzliche Masse zurückzuholen.
+
+## Ergebnis Schritt 4 Runde 3 (Stationen 48972904790, Profile 48984399359)
+
+r3_ogs = z0 0.01 + elem 0.2 cm + Schmucki-Albedo (Feuchttemperatur 1.0 °C wie Basis). r3_visc = z0 0.01 + elem 0.2 cm + VISCOSITY_MODEL CALIBRATION.
+
+| Kennzahl (alle Winter / Prüfwinter 2025/26) | Basis | s4 | r3_ogs | r3_visc |
+|---|---|---|---|---|
+| TSS Nacht klar + windstill | −3.4 / −1.9 | −2.6 / −1.1 | **−2.0 / −0.7** | +3.6 / +4.9 |
+| HS Stationen (cm) | +4.0 / **−6.3** | −2.7 / −13.1 | −5.1 / −15.4 | −79 / −88 |
+| Ausaperung (Tage) | +3.3 / **−2.0** | +0.8 / −4.0 | +0.5 / −5.0 | −20 / −34 |
+| Albedo mittags | +0.10 / +0.08 | +0.10 / +0.08 | **+0.08 / +0.06** | – |
+| HS Profile (cm) | −1.4 / **−5.5** | −5.2 / −10.3 | −6.8 / −11.8 | −71 / −74 |
+| Wasserwert-Verhältnis | +0.33 / +0.22 | +0.28 / +0.16 | +0.27 / +0.14 | – |
+| mittlere Dichte | +38 / +37 | +42 / +41 | +46 / +46 | +518 |
+| T Profil Oberfläche | −3.9 / −3.6 | −3.4 / −3.1 | **−3.0 / −2.8** | – |
+| erste harte Schicht: Tiefe | +8.5 / +8.6 | +8.3 / +8.3 | **+6.2 / +5.8** | – |
+| SF HARD (alle Winter) | 45 / 13 % | 45 / 13 % | **56 / 16 %** | 67 / 76 % |
+| SF BREAKABLE (alle Winter) | 17 / 9 % | 21 / 12 % | 25 / 13 % | 0 / 3 % |
+| SF Neuschnee dicken-gew. | 70 / 25 % | 69 / 23 % | 68 / 22 % | 35 / 6 % |
+
+- **r3_visc verwerfen:** Die CALIBRATION-Viskosität verdichtet den Schnee in dieser Konfiguration fast zu Eis (+518 kg/m³, HS −79 cm).
+- **r3_ogs** ist die beste Variante für H1 (Energie) und H4 (Kruste), in beiden Wahrheiten und im Prüfwinter. Ohne Feuchttemperatur 0.5 °C kostet sie 2–3 cm weniger HS als r2_ogs.
+- **Übernahmeregel nicht erfüllt:** Die HS im Prüfwinter wird um 6–9 cm schlechter (Toleranz 3 cm). Gleiches Muster wie s4.
+
+### Stand nach Runde 3: Grundkonflikt
+
+Jede Änderung, die die Energiebilanz verbessert (mehr turbulenter Austausch, tiefere Albedo), kostet konstant 5–9 cm HS. Wasserwert und Dichte zeigen, dass der Schnee im Modell nicht zu wenig, sondern zu dicht ist (Prüfwinter r2_ogs: Wasserwert +1 %, HS −14 cm). Der passende Hebel ist eine langsamere Setzung im Altschnee. Diese lässt sich in SNOWPACK nicht über die ini einstellen (Viskositäts-Faktoren `visc_*_fudge` sind im Quellcode Laws_sn.cc fest), die Alternativmodelle KOJIMA und CALIBRATION verdichten viel zu stark.
+
+Optionen:
+1. **Setzung im Quellcode bremsen** (SNOWPACK-Patch im Hindcast-Build, z. B. Viskosität im Altschnee ×1.3/×1.6), dann r3_ogs damit nachrechnen. Wenn das HS zurückholt, ohne Dichte/Wasserwert zu verschlechtern, erfüllt die Kombination die Regel. Für die App hiesse das: eigener SNOWPACK-Build mit Patch.
+2. **r3_ogs trotz HS-Verlust übernehmen** (Abweichung von der Regel, bewusst entschieden).
+3. **Keine Physik-Änderung übernehmen**, nur Reif-Auslese-Fix und Übersetzungs-Erkenntnisse an die App weitergeben.
