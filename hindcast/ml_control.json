@@ -11,10 +11,10 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Phase 2, erster Lauf: Oberfläche aus beobachteten Schneeoberflächen lernen (intern), Basis und r3_ogs",
+  "note": "Phase 1, Runde 4 an Profilen und Oberflächen (ohne s5_hoar_rh090: Teillauf hing, Lauf abgebrochen)",
   "source_runs": [
     48903027505,
-    48970462254
+    49018032322
   ],
   "ml": false,
   "surface_rule": false,
@@ -50,10 +50,15 @@
   "kritik_exp": "c_kt_p120",
   "label_rule": false,
   "field_eval": false,
-  "rerun": 10,
-  "physik_exps": [],
-  "sf_ml": [
+  "rerun": 11,
+  "physik_exps": [
     "c_kt_p120",
-    "r3_ogs"
-  ]
+    "s5_stab_schl_uni",
+    "s5_stab_schl_multi",
+    "s5_stab_holtslag",
+    "s5_stab_richardson",
+    "s5_hn_bellaire",
+    "s5_hn_pahaut"
+  ],
+  "sf_ml": []
 }
