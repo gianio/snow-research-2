@@ -135,3 +135,30 @@ r2_best = z0 0.01 + elem 0.2 cm + Feuchttemperatur-Mittelpunkt 0.5 °C (plus ilw
 - Schmucki-Albedo (OGS) bringt die beste Oberflächentemperatur in allen Gruppen (klare Nacht −2.0, Mittag −0.7) und die kleinste Albedo-Verzerrung, kostet aber 2.5 cm HS durch mehr Schmelze.
 - Richards macht an den Stationen alles etwas schlechter (kältere Nächte, −1.6 cm HS, Ausaperung 2.4 Tage zu früh).
 - HOAR_THRESH_VW 5 m/s ändert an den Stationen nichts (erwartet: wirkt nur auf die Reifbildung, nicht auf TSS/HS). Bewertung über die Profile.
+
+## Ergebnis Schritt 4 Runde 2 (Profile + beobachtete Oberflächen): ML-Pilot 48966231927 / 48968660917
+
+2068 SLF-Profile, 38'764 beobachtete Oberflächen (Winter 2024/25 und 2025/26), gleiche Ziele für alle Varianten.
+
+| Kennzahl | Basis | s4 (z0 0.01 + elem) | r2_best (+ wb 0.5) | r2_rich | r2_ogs | r2_hoar5 |
+|---|---|---|---|---|---|---|
+| HS (cm) | **−1.3** | −5.2 | −7.6 | −8.3 | −9.4 | = r2_best |
+| Wasserwert-Verhältnis | +0.33 | +0.28 | +0.16 | **+0.11** | +0.17 | = r2_best |
+| mittlere Dichte (kg/m³) | +38 | +42 | +40 | **+24** | +45 | = r2_best |
+| Dichte 0–5 cm | −77 | −64 | −63 | −74 | **−56** | = r2_best |
+| T Oberfläche / 20 cm (°C) | −3.9 / −0.8 | −3.4 / −0.4 | −3.3 / −0.4 | −3.3 / −0.2 | **−3.0 / −0.1** | = r2_best |
+| erste harte Schicht: Tiefe | +8.5 | +8.3 | +7.3 | +7.3 | **+5.1** | = r2_best |
+| Härte 0–5 cm (Stufen) | −0.34 | −0.30 | −0.27 | −0.29 | **−0.16** | = r2_best |
+| SF HARD | 45 / 13 % | 45 / 13 % | 46 / 14 % | 45 / 13 % | **56 / 17 %** | = r2_best |
+| SF BREAKABLE | 17 / 9 % | 21 / 12 % | 22 / 13 % | 19 / 12 % | 24 / 14 % | = r2_best |
+| SF MOIST (Süd) | 38 % (26) | 38 (28) | 38 (29) | **44 (39)** | 39 (29) | = r2_best |
+| SF SURFACE_HOAR | 11 / 3 % | 12 / 3 % | 12 / 3 % | 7 / 2 % | 10 / 3 % | 12 / 4 % |
+| SF LOOSE_NEW_SNOW (alle Elemente oben) | 50 / 17 % | 42 / 15 % | 40 / 14 % | 41 / 14 % | 39 / 13 % | 40 / 14 % |
+| SF LOOSE_NEW_SNOW (dicken-gewichtet) | 70 / 25 % | 68 / 23 % | 67 / 22 % | 66 / 22 % | 66 / 21 % | 67 / 22 % |
+
+- **Neuschnee-Rückgang ist ein Übersetzungs-Artefakt:** Die alte Regel verlangt, dass *jedes* Element in den obersten 2 cm frischer Neuschnee ist. Mit 0.2-cm-Elementen fällt dort öfter eine dünne ältere Schicht hinein. Dicken-gewichtet (≥ 50 % der obersten 2 cm) bleibt Treffer − Fehlalarm bei allen Varianten bei 45 Punkten. Die App rechnet die Pulverauflage ohnehin über die Dicke (classify.py, powder_depth_cm) und ist davon nicht betroffen.
+- **HOAR_THRESH_VW 5 m/s:** ohne Wirkung → verwerfen.
+- **Schmucki-Albedo (OGS):** in beiden Wahrheiten die beste Energiebilanz (Stationen klare Nacht −2.0 °C, Profile Oberfläche −3.0 °C), beste Krusten (Tiefe +5.1 cm, HARD +11 Punkte bei +4 Fehlalarm), beste Dichte oben. Kosten: HS −2.5 cm (Stationen) bzw. −4 cm (Profile), mittlere Dichte +3 bis +7. Die Bewertung aus Schritt 3 („nicht übernehmen“) wird damit revidiert → Runde 3 r3_ogs (ohne Feuchttemperatur 0.5 °C).
+- **Richards:** stärkster Gewinn bei Dichte, Wasserwert und Nässe Süd; an den Stationen aber kältere Nächte, Ausaperung 2.4 Tage zu früh, Reif 7 % statt 12 % → nicht übernehmen, als offene Frage (Dichte) festhalten.
+- **Feuchttemperatur 0.5 °C:** senkt den Wasserwert deutlich (+0.28 → +0.16), aber auch HS an Stationen (−2.7 → −5.0) und Profilen (−5.2 → −7.6); in der zweiten Wahrheit nicht bestätigt → nicht übernehmen.
+- **Grundkonflikt:** Der Wasserwert ist bei fast richtiger Schneehöhe zu hoch, weil der Altschnee zu dicht ist (20–50 cm +46 kg/m³). Mehr Niederschlag würde HS ausgleichen, den Wasserwert aber verschlechtern. Der richtige Hebel ist die Setzung im Altschnee (offen für eine spätere Runde).
