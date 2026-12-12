@@ -218,3 +218,7 @@ Optionen:
 1. **Setzung im Quellcode bremsen** (SNOWPACK-Patch im Hindcast-Build, z. B. Viskosität im Altschnee ×1.3/×1.6), dann r3_ogs damit nachrechnen. Wenn das HS zurückholt, ohne Dichte/Wasserwert zu verschlechtern, erfüllt die Kombination die Regel. Für die App hiesse das: eigener SNOWPACK-Build mit Patch.
 2. **r3_ogs trotz HS-Verlust übernehmen** (Abweichung von der Regel, bewusst entschieden).
 3. **Keine Physik-Änderung übernehmen**, nur Reif-Auslese-Fix und Übersetzungs-Erkenntnisse an die App weitergeben.
+
+## Festlegung für Phase 2 (Entscheid Nutzer, 2026-12-12)
+
+Ein auf den beobachteten Oberflächen trainiertes Modell bleibt **vorerst intern**: Training und Bewertung nur im Hindcast-Lauf, kein trainiertes Modell ins Repo, in Artefakte oder in die App.
