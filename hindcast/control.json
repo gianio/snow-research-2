@@ -2,11 +2,7 @@
   "_hilfe": "Kontrollfile für 'Validierung gegen SLF-Profile'. Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "r2_best",
-    "r2_rich",
-    "r2_ogs",
-    "r2_hoar5",
-    "s4_z0_01_elem02"
+    "r3_ogs"
   ],
   "seasons": [
     2024,
@@ -31,7 +27,7 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Phase 1, Schritt 4 Runde 2 an Profilen und beobachteten Oberflächen (mit Reif-Marker)",
+  "note": "Phase 1, Schritt 4 Runde 3: z0 0.01 + elem 0.2 cm + Schmucki-Albedo",
   "app_ref": null,
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
