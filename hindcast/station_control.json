@@ -3,17 +3,13 @@
   "run": true,
   "experiments": [
     "c_kt_p120",
-    "s_p130",
     "s_z0_01",
-    "s_zwart",
-    "s_kojima",
-    "s_rain05",
-    "s_rain20",
-    "s_richards",
-    "s_alb_ogs",
-    "s_metam_nied",
-    "s_hoar_vw5",
-    "s_erosion"
+    "s4_z0_005",
+    "s4_z0_02",
+    "s4_z0_01_nocomb",
+    "s4_z0_01_elem02",
+    "s4_wb05",
+    "s4_wb15"
   ],
   "seasons": [
     {
@@ -41,6 +37,5 @@
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
-  "note": "Auswertung (mit Neuschnee-Fix) des Empfindlichkeitslaufs 48901465478; läuft nach dessen Ende",
-  "report_from_run": 48901465478
+  "note": "Phase 1, Schritt 4 Runde 1: Rauigkeit eingrenzen, feine Oberfläche gegen Schmelzen abends, Regen/Schnee-Mittelpunkt"
 }

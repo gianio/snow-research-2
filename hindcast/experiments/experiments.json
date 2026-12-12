@@ -717,5 +717,100 @@
       "precip": 1.2
     },
     "beschreibung": "H5: Winderosion (FREE)"
+  },
+  "s4_z0_005": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.005
+    },
+    "beschreibung": "P1-S4: Rauigkeit 0.005 m (zwischen 0.003 und 0.01)"
+  },
+  "s4_z0_02": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.02
+    },
+    "beschreibung": "P1-S4: Rauigkeit 0.02 m (obere Klammer)"
+  },
+  "s4_z0_01_nocomb": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "combine": false
+    },
+    "beschreibung": "P1-S4: Rauigkeit 0.01 m + keine Zusammenlegung der Oberflächenelemente (Schmelzen abends)"
+  },
+  "s4_z0_01_elem02": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002
+    },
+    "beschreibung": "P1-S4: Rauigkeit 0.01 m + Neuschnee-Elemente 0.2 cm (Schmelzen abends)"
+  },
+  "s4_wb05": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "wb_center"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "wb_center": 0.5
+    },
+    "beschreibung": "P1-S4: Regen/Schnee-Mittelpunkt Feuchttemperatur 0.5 °C statt 1.0"
+  },
+  "s4_wb15": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "wb_center"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "wb_center": 1.5
+    },
+    "beschreibung": "P1-S4: Regen/Schnee-Mittelpunkt Feuchttemperatur 1.5 °C statt 1.0"
   }
 }
