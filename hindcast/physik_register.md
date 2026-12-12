@@ -65,3 +65,40 @@ Lesart:
 - **Albedo (Fehler 8):** Schmucki-OGS senkt nur auf +0.08 und erhöht die Schmelzstunden → nicht übernehmen.
 - **Erosion, Kojima, Zwart:** verschlechtern Masse bzw. Setzung → verwerfen.
 - **Richards:** Nächte kälter (−4.1) → verwerfen.
+
+## Ergebnis Schritt 3 (Profile + beobachtete Oberflächen): ML-Pilot 48932188822
+
+Gleiche Ziele für alle Varianten (Winter 2024–2026): 461 SLF-Profile, 13'256 beobachtete Oberflächen. Basis = Lauf 48903027505 **mit Reif-Marker**; die s_*-Läufe entstanden vor dem Marker (Reif dort 0 %).
+
+| Kennzahl | Basis | s_alb_ogs | s_kojima | s_metam_nied | s_richards | s_z0_01 | s_zwart |
+|---|---|---|---|---|---|---|---|
+| HS Profile (cm) | −3.8 | −4.5 | −29.5 | −3.7 | −4.5 | −12.8 | −2.8 |
+| Wasserwert-Verhältnis | +0.35 | +0.36 | +0.45 | +0.41 | +0.25 | **+0.21** | +0.38 |
+| mittlere Dichte (kg/m³) | +40 | +43 | +100 | +47 | **+13** | +34 | +51 |
+| Härte 20–50 cm | −0.33 | −0.31 | **+1.57** | −0.23 | −0.28 | −0.29 | −0.40 |
+| T Oberfläche (°C) | −3.4 | −3.3 | −3.1 | −3.0 | −3.4 | −3.0 | −3.4 |
+| Gradient 0–20 cm (K/m) | −13.0 | −12.8 | −9.5 | −9.6 | −13.1 | −12.7 | −11.1 |
+| erste harte Schicht: Tiefe / Dicke | +6.6 / −7.1 | +5.6 / −6.9 | (alles hart) | +8.9 / −6.8 | +7.1 / −7.1 | +6.3 / −7.3 | +4.9 / −6.1 |
+| SF HARD Treffer / Fehlalarm | 38 / 14 % | **46 / 15 %** | 48 / 20 % | 46 / 15 % | 38 / 15 % | 40 / 14 % | 44 / 17 % |
+| SF BREAKABLE | 13 / 9 % | 16 / 9 % | 10 / 7 % | 14 / 8 % | 12 / 7 % | 14 / 8 % | 15 / 9 % |
+| SF MOIST (Süd) | 47 % (28 %) | 47 (26) | 47 (28) | 47 (26) | 44 (31) | 44 (24) | 45 (28) |
+| SF LOOSE_FACETS | 31 / 17 % | 31 / 16 % | 36 / 18 % | 36 / 15 % | 33 / 17 % | 31 / 16 % | 34 / 19 % |
+
+**Oberflächenreif (Basis mit Marker):** Treffer 11 % / Fehlalarm 4 % (vorher 0 / 0). Gross 14 % (Nord 19 %), klein 9 %, Süd 0 %. Der Auslesefehler ist behoben; die verbleibende Untererkennung ist Physik (Reifbildung zu selten) → s_hoar_vw5 mit Marker nachrechnen.
+
+Lesart: Richards senkt die Dichte-Überschätzung deutlich (+40 → +13) und den Wasserwert (+0.35 → +0.25), macht an den Stationen aber die Nächte kälter. Kojima zerstört die Härte (alles hart) → verwerfen. z0 = 0.01 m senkt den Wasserwert am stärksten, kostet in den (meist schattigen) Profillagen aber 9 cm HS.
+
+## Ergebnis Schritt 4 Runde 1 (Stationen): Lauf 48926958844
+
+| Kennzahl | Basis | z0 0.005 | z0 0.01 | z0 0.01 + elem 0.2 cm | z0 0.01 + nocomb | z0 0.02 | wb 0.5 | wb 1.5 |
+|---|---|---|---|---|---|---|---|---|
+| TSS Nacht klar + windstill | −3.4 | −3.1 | −2.6 | **−2.6** | −2.6 | −2.0 | −3.4 | −3.4 |
+| TSS alle | −1.0 | −0.9 | −0.7 | −0.7 | −0.7 | −0.4 | −1.0 | −1.1 |
+| HS (cm) | +4.0 | +0.3 | −6.0 | **−2.7** | −5.9 | −14.4 | +1.5 | +6.1 |
+| Ausaperung (Tage) | +3.3 | +1.5 | −1.6 | **+0.8** | −1.7 | −5.6 | +2.1 | +4.6 |
+| Schmelzen 18–20 UTC (gem. 19 %) | 37 % | 37 % | 36 % | **34 %** | 36 % | 35 % | 38 % | 36 % |
+
+- COMBINE_ELEMENTS = FALSE wirkt nicht (gleich wie z0 0.01 allein).
+- Feine Neuschnee-Elemente (0.2 cm) holen bei z0 0.01 rund 3 cm HS und 2 Tage Ausaperung zurück → **bester Kompromiss bisher: z0 0.01 + elem 0.2 cm**.
+- Feuchttemperatur-Mittelpunkt: kleine Wirkung auf HS (±2.5 cm), keine auf TSS; 0.5 °C passt leicht besser.
+- Schmelzen abends bleibt bei allen Varianten 15–18 Punkte zu hoch → Diagnose Messung vs. Physik läuft.
