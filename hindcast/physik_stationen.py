@@ -141,8 +141,8 @@ def collect(rows, cnt):
             E[e]["ausaperung_tage"].append(np.array([(km - ko) / 24.0]))
         # H4 Schmelzen (März–Mai, Oberfläche >= -0.3 °C)
         spring = np.isin(mon, (3, 4, 5)) & snow & np.isfinite(ots) & np.isfinite(mts)
-        E[e]["melt_obs"].append((ots[spring] >= -0.3).astype(np.float32))
-        E[e]["melt_mod"].append((mts[spring] >= -0.3).astype(np.float32))
+        E[e]["melt_obs"].append(ots[spring].astype(np.float32))
+        E[e]["melt_mod"].append(mts[spring].astype(np.float32))
         E[e]["melt_hour"].append(hr[spring].astype(np.float32))
         # H6 Albedo (10–14 UTC, Modell-Einstrahlung > 300 W/m², tiefer Schnee)
         if has(obs.get("rswr")) and has(mod.get("iswr")) and has(mod.get("albedo")):
@@ -199,8 +199,8 @@ def main(a):
             hh = np.concatenate(E[e]["melt_hour"]) if E[e]["melt_hour"] else np.array([])
             sel = (hh >= h0) & (hh < h0 + 2)
             if o_ is None and sel.any():
-                o_ = np.nanmean(mo[sel])
-            vals.append(f"{100 * np.nanmean(mm[sel]):.0f} %" if sel.any() else "–")
+                o_ = np.nanmean(mo[sel] >= -0.3)
+            vals.append(f"{100 * np.nanmean(mm[sel] >= -0.3):.0f} %" if sel.any() else "–")
         L.append(f"| {h0}–{h0 + 2} | {'–' if o_ is None else f'{100 * o_:.0f} %'} | " + " | ".join(vals) + " |")
         if h0 >= 15 and o_ is not None and vals[0] != "–":
             gap = float(vals[0].rstrip(" %")) - 100 * o_
@@ -210,6 +210,29 @@ def main(a):
         g = "**gross**" if abs(worst[1]) >= 10 else ("mittel" if abs(worst[1]) >= 5 else "klein")
         L += ["", f"Bewertung (Basis, Nachmittag/Abend): grösste Abweichung {worst[1]:+.0f} Prozentpunkte um {worst[0]}–{worst[0] + 2} UTC → {g} "
                   "(≥ 10 Punkte = gross, ≥ 5 = mittel)."]
+    # Messung oder Physik? Schwellen-Empfindlichkeit und Obergrenze der gemessenen TSS
+    e0 = exps[0]
+    if E[e0]["melt_obs"]:
+        mo = np.concatenate(E[e0]["melt_obs"]); mm = np.concatenate(E[e0]["melt_mod"]); hh = np.concatenate(E[e0]["melt_hour"])
+        L += ["", f"### Schmelzen: Messung oder Physik? (Basis {e0}, März–Mai)", "",
+              "Infrarot-Sensoren zeigen nassen Schnee oft einige Zehntel unter 0 °C. Wenn die gemessene Schmelze mit "
+              "lockererer Schwelle zum Modell aufschliesst, liegt der Abend-Fehler eher in der Messung.", "",
+              "| Stunde UTC | gem. ≥ −0.3 | gem. ≥ −0.5 | gem. ≥ −1.0 | Modell ≥ −0.3 | Modell ≥ −1.0 |", "|---|---|---|---|---|---|"]
+        for h0 in (11, 13, 15, 18):
+            sel = (hh >= h0) & (hh < h0 + 2)
+            if sel.any():
+                L.append(f"| {h0}–{h0 + 2} | " + " | ".join(f"{100 * np.mean(x[sel] >= t):.0f} %" for x, t in
+                         ((mo, -0.3), (mo, -0.5), (mo, -1.0), (mm, -0.3), (mm, -1.0))) + " |")
+        mid = (hh >= 11) & (hh < 15)
+        if mid.any():
+            q = np.nanpercentile(mo[mid], [90, 95, 99])
+            L += ["", f"Gemessene TSS mittags (11–15 UTC), oberes Ende: 90 % {q[0]:+.2f} / 95 % {q[1]:+.2f} / 99 % {q[2]:+.2f} °C "
+                      "(bei schmelzender Oberfläche erwartet ≈ 0)."]
+        ev = (hh >= 18) & (hh < 20) & (mm >= -0.3)
+        if ev.sum() >= 50:
+            q = np.nanpercentile(mo[ev], [25, 50, 75])
+            L += [f"Abends 18–20 UTC, wenn das Modell schmilzt (n {int(ev.sum())}): gemessene TSS 25/50/75 % = "
+                  f"{q[0]:+.1f} / {q[1]:+.1f} / {q[2]:+.1f} °C."]
     L += ["", "_Lesehilfe: Ist eine Kette beim ICON-Antrieb gross und beim gemessenen Antrieb (c_kt_obs) klein, "
               "liegt der Fehler im Antrieb; ist sie in beiden gross, in der Physik._", ""]
     out = Path(a.out)
