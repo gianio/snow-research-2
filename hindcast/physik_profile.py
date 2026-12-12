@@ -110,7 +110,8 @@ def mod_surface_flags(m):
     top = Ls[0]
     f = {}
     f["MOIST"] = (top.get("lw") or 0) > 0.3
-    f["SURFACE_HOAR"] = top.get("form") == "SH"
+    # Reif auf der Oberfläche steht in SNOWPACK nicht als Schicht, sondern als Zusatzwert in 0513 (sh_mark)
+    f["SURFACE_HOAR"] = top.get("form") == "SH" or (m.get("sh_mark") or 0) > 0
     soft = lambda L: (L.get("hard") or 0) < 3 and L.get("form") not in ("MFcr", "IF")
     top2 = [L for L in Ls if hs - L["t"] < 2]
     f["LOOSE_NEW_SNOW"] = bool(top2) and all(L.get("form") in ("PP", "DF") and soft(L) and (L.get("age") or 99) <= 3 for L in top2)

@@ -2,17 +2,7 @@
   "_hilfe": "Kontrollfile für 'Validierung gegen SLF-Profile'. Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "s_p130",
-    "s_z0_01",
-    "s_zwart",
-    "s_kojima",
-    "s_rain05",
-    "s_rain20",
-    "s_richards",
-    "s_alb_ogs",
-    "s_metam_nied",
-    "s_hoar_vw5",
-    "s_erosion"
+    "c_kt_p120"
   ],
   "seasons": [
     2024,
@@ -37,7 +27,7 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Phase 1, Schritt 3: Empfindlichkeit an SLF-Profilen und beobachteten Oberflächen (2 Winter, Basis aus 48890116509)",
+  "note": "Basis neu mit Oberflächenreif-Marker (0513/0514) für den SF-Vergleich; läuft nach dem Empfindlichkeitslauf",
   "app_ref": null,
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",

@@ -31,7 +31,7 @@ import numpy as np
 
 # .pro-Codes, die der Vergleich braucht
 PRO_CODES = {"0501": "heights", "0502": "density", "0503": "temp", "0505": "age", "0506": "lw",
-             "0508": "dd", "0509": "sp", "0512": "rg", "0513": "grain", "0534": "hardness"}
+             "0508": "dd", "0509": "sp", "0512": "rg", "0513": "grain", "0514": "sh_surf", "0534": "hardness"}
 
 
 def read_pro_at(path, times, diag=None):
@@ -109,6 +109,13 @@ def read_pro_at(path, times, diag=None):
                            "hardness": g_("hardness"), "age_d": g_("age"), "dd": g_("dd"), "sp": g_("sp")})
             prev = h[i]
         out[t] = {"dt": rec["dt"].isoformat(), "hs": round(h[-1], 1) if snow else 0.0, "layers": layers}
+        # 0513 führt einen Wert mehr: Oberflächenreif-Marker (Reif auf der Oberfläche, noch nicht eingeschneit)
+        gr, ref = rec.get("grain") or [], rec.get("density") or h
+        if snow and len(gr) > len(ref):
+            out[t]["sh_mark"] = gr[-1]
+        sh = rec.get("sh_surf") or []
+        if snow and len(sh) >= 2:
+            out[t]["sh_mm"] = sh[1]
     return out
 
 
