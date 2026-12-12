@@ -21,3 +21,21 @@ Auswertung: `physik_stationen.py` (Stationen, Workflow «Stations-Hindcast IMIS�
 **Übernahme einer Änderung:** Die Kette verbessert sich in die erwartete Richtung, gesichert im Prüf-Winter
 (Kalibrieren 2022/23–2024/25, Prüfen 2025/26; SF: 2024/25 / 2025/26) und bestätigt in einer zweiten Wahrheit;
 keine andere Kette wird über die Toleranz schlechter.
+
+## Ergebnis Schritt 1+2 (Basis c_kt_p120, Stations-Lauf 48890116580, Profil-Lauf 48890116509)
+
+Reihenfolge nach Schwere × Ski-Relevanz × Häufigkeit. «Antrieb oder Physik» aus dem Vergleich ICON-Antrieb gegen gemessenen Antrieb (c_kt_obs).
+
+| # | Fehler | Zahlen | Antrieb oder Physik | Prüfung in Schritt 3/4 |
+|---|---|---|---|---|
+| 1 | Oberflächenreif an der Oberfläche nie erkannt | 0 % von 3'895 SF-Reifmeldungen | **Auslesefehler**: SNOWPACK meldet Reif als Zusatzwert in .pro 0513 (660) und 0514 (Grösse); Hindcast und App schneiden ihn ab | Marker jetzt übernommen (Lauf nach 5608026); Vorschlag für die App |
+| 2 | Schmelzen hält nachmittags/abends zu lange | Anteil Stunden Oberfläche ≥ −0.3 °C: 15–17 UTC 46 % statt 32 %, 18–20 UTC 37 % statt 19 % | Physik (mit gemessenem Antrieb noch stärker: 52 % / 41 %) | s_richards, s_alb_ogs, s_rain05/20 |
+| 3 | Klare windstille Nacht: Oberfläche zu kalt | TSS −3.4 °C (MAE 5.6); Profile: Oberfläche −3.3 °C, Gradient 0–20 cm −14.6 K/m | Physik: Langwelle klar nur −2 W/m², gemessener Antrieb schlechter (−5.7 °C) → stabile Schichtung, Austausch zu schwach | NEUTRAL zu warm (+2.0) und HS −8 cm; Zwischenlösung (Mindestaustausch) prüfen |
+| 4 | Brüchige / harte Schicht zu dünn und zu tief | erste harte Schicht +8.4 cm tiefer, −6.7 cm dünner; SF BREAKABLE 17 % Treffer, HARD 45 % | Physik (Krustenbildung, Wasser) | s_richards, s_rain05/20, Krustendicke an Stationen |
+| 5 | Dichte: Neuschnee zu locker, Altschnee zu dicht | 0–5 cm −77 kg/m³, 20–50 cm +47 kg/m³; Wasserwert ×1.31 bei richtiger HS | Physik (Neuschneedichte, Setzung) + Niederschlag ×1.2 | s_zwart, s_kojima, s_p130 |
+| 6 | Nass an Südhängen verpasst | SF MOIST Süd 26 %, ab 12 UTC 27 % | offen (Exposition, Zeit) | s_alb_ogs, Strahlung am Hang |
+| 7 | Windgeprägte Oberfläche fehlt | SF UNEVEN 5'492 Meldungen (14 %), im Modell nicht abgebildet | fehlende Physik (H5) | s_erosion, Windgeschichte |
+| 8 | Albedo mittags zu hoch | +0.10 (gemessener Antrieb +0.07) | unsicher: Messung = RSWR / Modell-Einstrahlung | s_alb_ogs |
+| 9 | Lufttemperatur ICON | −0.5 °C (MAE 1.2) | Antrieb | – |
+| 10 | Schneehöhe / Ausaperung | HS +4 cm (MAE 33), Ausaperung +3.3 Tage | Antrieb (Niederschlag am Ort) | s_p130 |
+| – | klein | Langwelle gesamt +2 W/m², Schneetemperatur 25–100 cm +0.2 °C, Setzung 72 h −0.6 cm, Härte −0.4 Stufen | – | – |
