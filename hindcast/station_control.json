@@ -2,13 +2,9 @@
   "_hilfe": "Kontrollfile für 'Stations-Hindcast' (SNOWPACK an IMIS-Stationen gegen TSS und HS). Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "s5_stab_schl_uni",
-    "s5_stab_schl_multi",
-    "s5_stab_holtslag",
-    "s5_stab_richardson",
-    "s5_hn_bellaire",
-    "s5_hn_pahaut",
-    "s5_hoar_rh090"
+    "r5_holt",
+    "r5_holt_ogs",
+    "r5_schl_ogs"
   ],
   "seasons": [
     {
@@ -36,8 +32,10 @@
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
-  "note": "Phase 1, Runde 4: bisher ungetestete Stellschrauben (Stabilität, Neuschneedichte, Reif-Feuchte) auf der Basis; Vergleich mit Basis aus Runde 2",
+  "note": "Phase 1, Runde 5: Rauigkeit + Stabilitätsmodell (HS-Ausgleich), mit/ohne Schmucki-Albedo",
   "merge_runs": [
-    48934537522
+    48934537522,
+    48970462131,
+    49018032390
   ]
 }

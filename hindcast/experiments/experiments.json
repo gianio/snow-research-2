@@ -1056,5 +1056,73 @@
       }
     },
     "beschreibung": "P1 Runde 4: Basis + Reif ab 90 % Feuchte statt 97 % (Reif zu selten)"
+  },
+  "r5_holt": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "stability": "MO_HOLTSLAG"
+    },
+    "beschreibung": "P1 Runde 5: z0 0.01 + elem 0.2 cm + Stabilität Holtslag (HS-Ausgleich)"
+  },
+  "r5_holt_ogs": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "adv_set",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "adv": {
+        "ALBEDO_PARAMETERIZATION": "SCHMUCKI_OGS"
+      },
+      "stability": "MO_HOLTSLAG"
+    },
+    "beschreibung": "P1 Runde 5: z0 0.01 + elem 0.2 cm + Schmucki-Albedo + Stabilität Holtslag"
+  },
+  "r5_schl_ogs": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "adv_set",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "adv": {
+        "ALBEDO_PARAMETERIZATION": "SCHMUCKI_OGS"
+      },
+      "stability": "MO_SCHLOEGL_UNI"
+    },
+    "beschreibung": "P1 Runde 5: z0 0.01 + elem 0.2 cm + Schmucki-Albedo + Stabilität Schlögl einfach"
   }
 }
