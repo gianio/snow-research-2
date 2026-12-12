@@ -11,7 +11,7 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Phase 1, Schritt 4 Runde 2: Kombinationen an SLF-Profilen und beobachteten Oberflächen (Basis mit Reif-Marker 48903027505, Runde 2 48934537539)",
+  "note": "Phase 1, Schritt 4 Runde 2: Kombinationen an SLF-Profilen und beobachteten Oberflächen (Basis mit Reif-Marker 48903027505, Runde 2 48934537539); plus dicken-gewichtete Neuschnee-Regel",
   "source_runs": [
     48903027505,
     48934537539
@@ -50,7 +50,7 @@
   "kritik_exp": "c_kt_p120",
   "label_rule": false,
   "field_eval": false,
-  "rerun": 5,
+  "rerun": 6,
   "physik_exps": [
     "c_kt_p120",
     "s4_z0_01_elem02",

@@ -140,6 +140,11 @@ def mod_surface_flags(m):
     soft = lambda L: (L.get("hard") or 0) < 3 and L.get("form") not in ("MFcr", "IF")
     top2 = [L for L in Ls if hs - L["t"] < 2]
     f["LOOSE_NEW_SNOW"] = bool(top2) and all(L.get("form") in ("PP", "DF") and soft(L) and (L.get("age") or 99) <= 3 for L in top2)
+    # Dicken-gewichtet, unabhängig von der Element-Auflösung: ≥ 50 % der obersten 2 cm sind frischer lockerer Neuschnee
+    ov = lambda L: max(0.0, min(L["t"], hs) - max(L["b"], hs - 2))
+    tot = sum(ov(L) for L in top2)
+    fresh = sum(ov(L) for L in top2 if L.get("form") in ("PP", "DF") and soft(L) and (L.get("age") or 99) <= 3)
+    f["LOOSE_NEW_SNOW_T"] = tot > 0 and fresh / tot >= 0.5
     f["LOOSE_FACETS"] = top.get("form") in ("FC", "DH", "FCxr") and soft(top)
     hard3 = [L for L in Ls if hs - L["t"] < 3 and not soft(L)]
     br = False
@@ -309,13 +314,14 @@ def sf_part(M, L, exps, sf):
     L += ["## B. Beobachtete Oberflächen (SNOWPACK direkt, feste Physik-Übersetzung)", ""]
     common = sorted(set.intersection(*[{i for i in M[e] if i in lab} for e in exps]))
     if len(exps) > 1:
-        keys = ["LOOSE_NEW_SNOW", "LOOSE_FACETS", "SURFACE_HOAR", "MOIST", "HARD", "BREAKABLE"]
+        keys = ["LOOSE_NEW_SNOW", "LOOSE_NEW_SNOW_T", "LOOSE_FACETS", "SURFACE_HOAR", "MOIST", "HARD", "BREAKABLE"]
         fl = {e: {i: mod_surface_flags(M[e][i]) for i in common} for e in exps}
         L += [f"Vergleich aller Varianten auf denselben {len(common)} Zielen. Zellen: Treffer / Fehlalarm.", "",
               "| Kategorie | n beob. | " + " | ".join(exps) + " |", "|---|---|" + "---|" * len(exps)]
         for key in keys:
-            yes = [i for i in common if lab[i][0].startswith(key)]
-            no = [i for i in common if not lab[i][0].startswith(key)]
+            ok = key[:-2] if key.endswith("_T") else key
+            yes = [i for i in common if lab[i][0].startswith(ok)]
+            no = [i for i in common if not lab[i][0].startswith(ok)]
             if not yes:
                 continue
             L.append(f"| {key} | {len(yes)} | " + " | ".join(
@@ -326,6 +332,7 @@ def sf_part(M, L, exps, sf):
             if len(yes) >= 20:
                 L.append(f"| MOIST {side} | {len(yes)} | " + " | ".join(
                     f"{100 * np.mean([fl[e][i].get('MOIST', False) for i in yes]):.0f} %" for e in exps) + " |")
+        L += ["", "_LOOSE_NEW_SNOW_T: gleiche Regel, aber dicken-gewichtet (≥ 50 % der obersten 2 cm), damit feinere Elemente das Ergebnis nicht verschieben._"]
         L.append("")
     for e in exps[:1] if len(exps) > 1 else exps:
         ids = common
