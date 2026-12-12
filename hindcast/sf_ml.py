@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""Phase 2: Oberflächenkategorie aus beobachteten Schneeoberflächen lernen (nur intern).
+
+Ziel: die gemeldete Oberfläche je Punkt und Exposition (8 Kategorien, Secrets SF1..), aus dem
+SNOWPACK-Lauf an genau diesem Punkt (sf_-Ziele des Hindcasts).
+
+Merkmale, nur was die App am Morgen auch kennt:
+  S  SNOWPACK-Zustand: die Merkmale des App-Random-Forest (surface_rf_app.features: oberste
+     Schicht, oberste 10 cm, App-Label, Lage, Monat) + Reif-Marker und Reifgrösse (.pro 0513/0514)
+  W  Wetter der letzten Tage am Punkt (run_model.weather_features, wx_*)
+  T  Gelände (run_model.terrain_features) + Tageszeit
+
+Prüfung:
+  - Aufteilung nach Wintern, nie zufällig: A = Training 2024/25, Test 2025/26 (Prüfwinter);
+    B = umgekehrt. Meldungen am selben Tag hängen zusammen, ein Zufallssplit wäre zu optimistisch.
+  - Hyperparameter vorab fest (kein Abstimmen auf dem Testwinter).
+  - Doppelte Meldungen (gleicher Tag, Ort auf ~1 km, Exposition, Kategorie) zählen einmal.
+  - Messlatten je Kategorie: Mehrheitsklasse und die feste Physik-Übersetzung aus Phase 1
+    (physik_profile.mod_surface_flags). Mass je Kategorie: Treffer − Fehlalarm (Youden J),
+    für ML aus der vorhergesagten Klasse, für die Physik aus dem Ja/Nein.
+  - 95 %-Intervall der Differenz ML − Physik per Bootstrap über Beobachtungstage (gepaart).
+  - Kontrolle: dasselbe Modell mit vertauschten Labels muss auf Zufallsniveau fallen.
+  - Merkmalsgruppen einzeln dazu (S, S+W, S+W+T), damit sichtbar ist, was wirkt.
+  - Mehrere Physik-Varianten (--exp): gleiche Ziele, gleiche Verfahren -> bringt bessere Physik
+    nach dem Lernen noch etwas?
+
+Datenschutz: Daten nur aus Secrets; ausgegeben werden nur Kennzahlen je Gruppe. Kein Modell wird
+gespeichert (Entscheid: vorerst nur intern).
+
+  python hindcast/sf_ml.py --model-dir model --exp c_kt_p120="dl/out/model_c_kt_p120_*.jsonl" --out ml
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import math
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import surface_rf_app as APP  # noqa: E402
+from surface_rf_train import make_ts  # noqa: E402
+from physik_profile import mod_surface_flags  # noqa: E402
+
+CATS = ["LOOSE_NEW_SNOW", "LOOSE_FACETS", "SURFACE_HOAR_SMALL", "SURFACE_HOAR_LARGE",
+        "MOIST", "HARD", "BREAKABLE", "UNEVEN"]
+PHYS_KEY = {"SURFACE_HOAR_SMALL": "SURFACE_HOAR", "SURFACE_HOAR_LARGE": "SURFACE_HOAR",
+            "LOOSE_NEW_SNOW": "LOOSE_NEW_SNOW_T"}
+MISS = -999.0
+SEED = 20261212
+
+
+def season_of(t):
+    y, m = int(t[:4]), int(t[5:7])
+    s = y if m >= 8 else y - 1
+    return f"{s}/{(s + 1) % 100:02d}"
+
+
+def labels():
+    import surf_obs as SO
+    lab, seen = {}, set()
+    for r in SO.load():
+        for side in ("north", "south", "flat"):
+            c = r.get(side)
+            if c not in CATS:
+                continue
+            key = (r["t"][:10], round(r["lat"], 2), round(r["lon"], 2), side, c)
+            if key in seen:
+                continue
+            seen.add(key)
+            lab[SO.point_id(r, side)] = {"y": CATS.index(c), "side": side, "t": r["t"]}
+    return lab
+
+
+def load(cl, pattern, lab, wx_keys=None, tr_keys=None):
+    """Merkmale je Ziel. wx_keys/tr_keys aus dem ersten Experiment, damit alle Varianten gleiche Spalten haben."""
+    rows = {}
+    for f in sorted(glob.glob(pattern)):
+        for line in open(f, encoding="utf-8"):
+            m = json.loads(line)
+            pid = m["profile_id"]
+            if pid not in lab or pid in rows or not m.get("model"):
+                continue
+            L = lab[pid]
+            mm = m["model"]
+            ts = make_ts(mm, False) if mm.get("layers") else {"n": 0}
+            q = cl.assess_ski_quality(ts) if ts["n"] else {"label": "no_snow", "total_hs_cm": 0.0}
+            s = APP.features(ts, q, m.get("run_elev"), m.get("run_slope"), m.get("run_aspect"), int(L["t"][5:7]))
+            s += [float(mm.get("sh_mark") or 0) > 0, float(mm.get("sh_mm") or 0)]
+            h = int(L["t"][11:13])
+            wx = {k: v for k, v in (m.get("wx") or {}).items() if isinstance(v, (int, float))}
+            tr = {k: v for k, v in (m.get("terrain") or {}).items() if isinstance(v, (int, float))}
+            fl = mod_surface_flags(mm) if mm.get("layers") else {}
+            rows[pid] = (s, wx, tr, [math.sin(2 * math.pi * h / 24), math.cos(2 * math.pi * h / 24)], fl)
+    if wx_keys is None:
+        wx_keys = sorted({k for r in rows.values() for k in r[1]})
+        tr_keys = sorted({k for r in rows.values() for k in r[2]})
+    return rows, wx_keys, tr_keys
+
+
+def matrix(rows, ids, wx_keys, tr_keys):
+    S = np.array([rows[i][0] for i in ids], dtype=np.float64)
+    W = np.array([[rows[i][1].get(k, MISS) for k in wx_keys] for i in ids], dtype=np.float64).reshape(len(ids), -1)
+    T = np.array([[rows[i][2].get(k, MISS) for k in tr_keys] + rows[i][3] for i in ids], dtype=np.float64)
+    return [np.where(np.isfinite(x), x, MISS) for x in (S, W, T)]
+
+
+def fit_predict(kind, Xtr, ytr, Xte, K):
+    if kind == "rf":
+        from sklearn.ensemble import RandomForestClassifier
+        m = RandomForestClassifier(n_estimators=300, min_samples_leaf=10, class_weight="balanced_subsample",
+                                   n_jobs=-1, random_state=SEED)
+    elif kind == "lgbm":
+        import lightgbm as lgb
+        m = lgb.LGBMClassifier(n_estimators=400, learning_rate=0.05, num_leaves=31, min_child_samples=20,
+                               subsample=0.8, subsample_freq=1, colsample_bytree=0.8, class_weight="balanced",
+                               random_state=SEED, verbose=-1)
+    elif kind == "logreg":
+        from sklearn.linear_model import LogisticRegression
+        from sklearn.pipeline import make_pipeline
+        from sklearn.preprocessing import StandardScaler
+        med = np.array([np.median(c[c != MISS]) if (c != MISS).any() else 0.0 for c in Xtr.T])
+        fix = lambda X: np.where(X == MISS, med, X)
+        Xtr, Xte = fix(Xtr), fix(Xte)
+        m = make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000, class_weight="balanced"))
+    m.fit(Xtr, ytr)
+    P = np.zeros((len(Xte), K))
+    P[:, m.classes_] = m.predict_proba(Xte)
+    return P, m
+
+
+def per_class(y, pred_bin):
+    """pred_bin[c] = Ja/Nein-Vektor je Kategorie -> (Treffer, Fehlalarm, J) je Kategorie."""
+    out = {}
+    for c in range(len(CATS)):
+        yes, no = y == c, y != c
+        if yes.sum() < 20:
+            continue
+        hit = pred_bin[c][yes].mean()
+        fa = pred_bin[c][no].mean()
+        out[c] = (hit, fa, hit - fa)
+    return out
+
+
+def ml_bin(P):
+    a = P.argmax(1)
+    return {c: a == c for c in range(P.shape[1])}
+
+
+def phys_bin(rows, ids):
+    return {c: np.array([bool(rows[i][4].get(PHYS_KEY.get(CATS[c], CATS[c]), False)) for i in ids])
+            for c in range(len(CATS))}
+
+
+def mean_j(pc, classes):
+    v = [pc[c][2] for c in classes if c in pc]
+    return float(np.mean(v)) if v else float("nan")
+
+
+def boot_diff(y, days, bin_a, bin_b, classes, n=500):
+    rng = np.random.default_rng(SEED)
+    ud = np.unique(days)
+    idx = {d: np.where(days == d)[0] for d in ud}
+    diffs = []
+    for _ in range(n):
+        sel = np.concatenate([idx[d] for d in rng.choice(ud, len(ud))])
+        ys = y[sel]
+        a = per_class(ys, {c: bin_a[c][sel] for c in bin_a})
+        b = per_class(ys, {c: bin_b[c][sel] for c in bin_b})
+        diffs.append(mean_j(a, classes) - mean_j(b, classes))
+    return np.nanpercentile(diffs, [2.5, 97.5])
+
+
+def main(a):
+    sys.path.insert(0, str(Path(a.model_dir).resolve()))
+    from variant_a import classify as cl
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    L = ["# Phase 2: Oberfläche aus beobachteten Schneeoberflächen lernen (intern)", ""]
+    try:
+        lab = labels()
+    except SystemExit as ex:
+        L.append(f"_übersprungen: {ex}_")
+        (out / "sf_ml.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+        print("\n".join(L))
+        return
+    exps = [e.split("=", 1) for e in a.exp]
+    data, wx_keys, tr_keys = {}, None, None
+    for nm, pat in exps:
+        data[nm], wx_keys, tr_keys = load(cl, pat, lab, wx_keys, tr_keys)
+    common = sorted(set.intersection(*[set(d) for d in data.values()]))
+    seas = np.array([season_of(lab[i]["t"]) for i in common])
+    y_all = np.array([lab[i]["y"] for i in common])
+    days_all = np.array([lab[i]["t"][:10] for i in common])
+    side_all = np.array([lab[i]["side"] for i in common])
+    winters = sorted(set(seas))
+    L += [f"{len(common)} Ziele mit Modellwerten in allen Varianten ({', '.join(nm for nm, _ in exps)}), "
+          f"nach Entfernen doppelter Meldungen. Winter: " + ", ".join(f"{w} {int((seas == w).sum())}" for w in winters) + ".",
+          f"Merkmale: S {len(APP.FEATURES) + 2} (SNOWPACK + Reif-Marker), W {len(wx_keys)} (Wetter), "
+          f"T {len(tr_keys) + 2} (Gelände + Tageszeit). Hyperparameter vorab fest.", "",
+          "| Kategorie | " + " | ".join(f"n {w}" for w in winters) + " |", "|---|" + "---|" * len(winters)]
+    for c, nm in enumerate(CATS):
+        L.append(f"| {nm} | " + " | ".join(str(int(((y_all == c) & (seas == w)).sum())) for w in winters) + " |")
+    L.append("")
+    folds = [("A", "2024/25", "2025/26"), ("B", "2025/26", "2024/25")]
+    folds = [f for f in folds if f[1] in winters and f[2] in winters]
+    K = len(CATS)
+    base = exps[0][0]
+    summary = []
+    for fname, wtr, wte in folds:
+        tr, te = seas == wtr, seas == wte
+        ytr, yte = y_all[tr], y_all[te]
+        classes = [c for c in range(K) if (ytr == c).sum() >= 50 and (yte == c).sum() >= 20]
+        days = days_all[te]
+        L += [f"## Aufteilung {fname}: Training {wtr}, Test {wte}" + (" (Prüfwinter)" if fname == "A" else ""), ""]
+        res = {}
+        for nm, _ in exps:
+            S, W, T = matrix(data[nm], common, wx_keys, tr_keys)
+            groups = {"S": S, "S+W": np.hstack([S, W]), "S+W+T": np.hstack([S, W, T])}
+            ids_te = [i for i, k in zip(common, te) if k]
+            res[(nm, "Physik-Übersetzung")] = phys_bin(data[nm], ids_te)
+            maj = np.bincount(ytr, minlength=K).argmax()
+            res[(nm, "Mehrheitsklasse")] = {c: np.full(te.sum(), c == maj) for c in range(K)}
+            kinds = [("lgbm", "S+W+T"), ("rf", "S+W+T"), ("logreg", "S+W+T"), ("lgbm", "S+W"), ("lgbm", "S")] \
+                if nm == base else [("lgbm", "S+W+T")]
+            for kind, g in kinds:
+                X = groups[g]
+                P, m = fit_predict(kind, X[tr], ytr, X[te], K)
+                res[(nm, f"{kind} {g}")] = ml_bin(P)
+                if nm == base and kind == "lgbm" and g == "S+W+T":
+                    names = list(APP.FEATURES) + ["sh_mark", "sh_mm"] + [f"wx_{k}" for k in wx_keys] + \
+                        [f"ter_{k}" for k in tr_keys] + ["hour_sin", "hour_cos"]
+                    imp = sorted(zip(m.booster_.feature_importance("gain"), names), reverse=True)[:15]
+                    tot = sum(m.booster_.feature_importance("gain")) or 1
+                    imp_txt = ", ".join(f"{n} {100 * v / tot:.0f} %" for v, n in imp)
+                    best_bin = res[(nm, f"{kind} {g}")]
+            if nm == base:
+                X = groups["S+W+T"]
+                rng = np.random.default_rng(SEED)
+                P, _ = fit_predict("lgbm", X[tr], rng.permutation(ytr), X[te], K)
+                res[(nm, "Kontrolle: vertauschte Labels")] = ml_bin(P)
+        # Tabelle je Kategorie
+        cols = list(res)
+        L += ["Zellen: Treffer / Fehlalarm. Letzte Zeile: Mittel von Treffer − Fehlalarm über die Kategorien "
+              "(0 = Raten, 1 = perfekt).", "",
+              "| Kategorie | n | " + " | ".join(f"{k[1]}" + (f" ({k[0]})" if len(exps) > 1 else "") for k in cols) + " |",
+              "|---|---|" + "---|" * len(cols)]
+        pcs = {k: per_class(yte, res[k]) for k in cols}
+        for c in classes:
+            L.append(f"| {CATS[c]} | {int((yte == c).sum())} | " + " | ".join(
+                f"{100 * pcs[k][c][0]:.0f} / {100 * pcs[k][c][1]:.0f} %" if c in pcs[k] else "–" for k in cols) + " |")
+        L.append("| **Mittel Treffer − Fehlalarm** | | " + " | ".join(f"**{mean_j(pcs[k], classes):+.2f}**" for k in cols) + " |")
+        acc = {k: float(np.mean([res[k][c][i] for i, c in enumerate(yte)])) for k in cols if "Physik" not in k[1]}
+        L.append("| Anteil richtig (eine Klasse) | | " + " | ".join(f"{100 * acc[k]:.0f} %" if k in acc else "–" for k in cols) + " |")
+        lo, hi = boot_diff(yte, days, best_bin, res[(base, "Physik-Übersetzung")], classes)
+        dj = mean_j(pcs[(base, "lgbm S+W+T")], classes) - mean_j(pcs[(base, "Physik-Übersetzung")], classes)
+        L += ["", f"LightGBM (S+W+T) gegen Physik-Übersetzung ({base}): {dj:+.2f}, 95 %-Intervall {lo:+.2f} bis {hi:+.2f} "
+              f"(Bootstrap über {len(np.unique(days))} Beobachtungstage).",
+              f"Wichtigste Merkmale (LightGBM, Anteil am Gewinn): {imp_txt}.", ""]
+        # nach Exposition
+        L += ["| Exposition | n | Physik-Übersetzung | LightGBM S+W+T |", "|---|---|---|---|"]
+        for sd in ("north", "south", "flat"):
+            sel = side_all[te] == sd
+            if sel.sum() < 100:
+                continue
+            ph = per_class(yte[sel], {c: v[sel] for c, v in res[(base, "Physik-Übersetzung")].items()})
+            ml = per_class(yte[sel], {c: v[sel] for c, v in best_bin.items()})
+            L.append(f"| {sd} | {int(sel.sum())} | {mean_j(ph, classes):+.2f} | {mean_j(ml, classes):+.2f} |")
+        L.append("")
+        summary.append((fname, {k: mean_j(pcs[k], classes) for k in cols}))
+    L += ["_Kein Modell gespeichert. Nur Kennzahlen je Gruppe; keine einzelne Meldung._", ""]
+    (out / "sf_ml.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+    print("\n".join(L))
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model-dir", required=True)
+    ap.add_argument("--exp", action="append", required=True)
+    ap.add_argument("--out", default="ml")
+    main(ap.parse_args())

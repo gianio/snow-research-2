@@ -68,6 +68,9 @@ jobs:
           px = c.get("physik_exps") or []
           print(f"physik={'true' if px else 'false'}")
           print("physik_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in px))
+          sx = c.get("sf_ml") or []
+          print(f"sf_ml={'true' if sx else 'false'}")
+          print("sf_ml_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in sx))
           print(f"kritik_exp={c.get('kritik_exp') or c.get('experiment') or 'c_kt_p120'}")
           print(f"lernkurve={'true' if c.get('lernkurve') else 'false'}")
           PY
@@ -344,6 +347,12 @@ jobs:
           python -u hindcast/physik_profile.py --model-dir model --profiles "data/profiles_*.jsonl" \
             ${{ steps.c.outputs.physik_args }} --out ml
           cat ml/physik_profile.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "Phase 2: Oberfläche aus beobachteten Schneeoberflächen lernen (intern, kein Modell gespeichert)"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.sf_ml == 'true'
+        env: {SF1: "${{ secrets.SF1 }}", SF2: "${{ secrets.SF2 }}", SF3: "${{ secrets.SF3 }}", SF4: "${{ secrets.SF4 }}", SF5: "${{ secrets.SF5 }}", SF6: "${{ secrets.SF6 }}"}
+        run: |
+          python -u hindcast/sf_ml.py --model-dir model ${{ steps.c.outputs.sf_ml_args }} --out ml
+          cat ml/sf_ml.md >> "$GITHUB_STEP_SUMMARY"
       - name: "Feldpunkte: Modell und App gegen Skifahrer-Urteile (Punkte aus Secret)"
         if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.field_eval == 'true'
         env: {FP_DATA: "${{ secrets.FIELD_POINTS }}"}
