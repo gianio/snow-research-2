@@ -3,13 +3,11 @@
   "run": true,
   "experiments": [
     "c_kt_p120",
-    "s_z0_01",
-    "s4_z0_005",
-    "s4_z0_02",
-    "s4_z0_01_nocomb",
     "s4_z0_01_elem02",
-    "s4_wb05",
-    "s4_wb15"
+    "r2_best",
+    "r2_rich",
+    "r2_ogs",
+    "r2_hoar5"
   ],
   "seasons": [
     {
@@ -37,6 +35,5 @@
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
-  "note": "Neuauswertung Schritt 4 Runde 1 (48926958844) mit Schmelz-Diagnose: Messung oder Physik?",
-  "report_from_run": 48926958844
+  "note": "Phase 1, Schritt 4 Runde 2: Kombinationen auf z0 0.01 + elem 0.2 cm + Feuchttemperatur 0.5 °C"
 }

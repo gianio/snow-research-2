@@ -812,5 +812,97 @@
       "wb_center": 1.5
     },
     "beschreibung": "P1-S4: Regen/Schnee-Mittelpunkt Feuchttemperatur 1.5 °C statt 1.0"
+  },
+  "r2_best": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "wb_center"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "wb_center": 0.5
+    },
+    "beschreibung": "P1-S4 Runde 2: z0 0.01 + Neuschnee-Elemente 0.2 cm + Feuchttemperatur-Mittelpunkt 0.5 °C"
+  },
+  "r2_rich": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "wb_center",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "wb_center": 0.5,
+      "adv": {
+        "WATERTRANSPORTMODEL_SNOW": "RICHARDSEQUATION"
+      }
+    },
+    "beschreibung": "P1-S4 Runde 2: r2_best + Wassertransport Richards (Dichte)"
+  },
+  "r2_ogs": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "wb_center",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "wb_center": 0.5,
+      "adv": {
+        "ALBEDO_PARAMETERIZATION": "SCHMUCKI_OGS"
+      }
+    },
+    "beschreibung": "P1-S4 Runde 2: r2_best + Albedo Schmucki OGS (harte Oberflächen)"
+  },
+  "r2_hoar5": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "wb_center",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "wb_center": 0.5,
+      "adv": {
+        "HOAR_THRESH_VW": "5.0"
+      }
+    },
+    "beschreibung": "P1-S4 Runde 2: r2_best + Reif bis 5 m/s Wind"
   }
 }

@@ -2,7 +2,11 @@
   "_hilfe": "Kontrollfile für 'Validierung gegen SLF-Profile'. Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "c_kt_p120"
+    "r2_best",
+    "r2_rich",
+    "r2_ogs",
+    "r2_hoar5",
+    "s4_z0_01_elem02"
   ],
   "seasons": [
     2024,
@@ -27,7 +31,7 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Basis neu mit Oberflächenreif-Marker (0513/0514) für den SF-Vergleich; läuft nach dem Empfindlichkeitslauf",
+  "note": "Phase 1, Schritt 4 Runde 2 an Profilen und beobachteten Oberflächen (mit Reif-Marker)",
   "app_ref": null,
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
