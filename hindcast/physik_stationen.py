@@ -70,6 +70,16 @@ def hours(t0, n):
     return [t + timedelta(hours=k) for k in range(n)]
 
 
+TEST_WINTER = 2025          # Prüfwinter 2025/26 (Kalibrieren 2022/23–2024/25)
+TEST_SUFFIX = "#pruef"
+
+
+def merge(E, targets, T):
+    for t in targets:
+        for k, v in T.items():
+            E[t][k].extend(v)
+
+
 def collect(rows, cnt):
     """Je Experiment: Listen von Differenzen je Kennzahl und Lage (rows darf ein Generator sein)."""
     E = defaultdict(lambda: defaultdict(list))
@@ -77,6 +87,10 @@ def collect(rows, cnt):
         cnt[0] += 1
         cnt[1] += r.get("net") == "SMN"
         e = r["experiment"]
+        T = defaultdict(list)
+        t0 = hours(r["t0"], 1)[0]
+        winter = t0.year if t0.month >= 8 else t0.year - 1
+        targets = [e] + ([e + TEST_SUFFIX] if winter == TEST_WINTER else [])
         n = len(r["obs_hs"])
         tt = hours(r["t0"], n)
         hr = np.array([t.hour for t in tt])
@@ -92,27 +106,28 @@ def collect(rows, cnt):
         # H7 Antrieb
         if has(mod.get("ta")):
             d = arr(mod["ta"]) - arr(r["obs_ta"])
-            E[e]["ta"].append(keep(d))
+            T["ta"].append(keep(d))
         if has(obs.get("ilwr")) and has(mod.get("ilwr")):
             d = arr(mod["ilwr"]) - arr(obs["ilwr"])
-            E[e]["ilwr"].append(keep(d))
-            E[e]["ilwr_klar"].append(keep(np.where(cc < 30, d, np.nan)))
-            E[e]["ilwr_bedeckt"].append(keep(np.where(cc > 80, d, np.nan)))
+            T["ilwr"].append(keep(d))
+            T["ilwr_klar"].append(keep(np.where(cc < 30, d, np.nan)))
+            T["ilwr_bedeckt"].append(keep(np.where(cc > 80, d, np.nan)))
         if r.get("net") == "SMN":
+            merge(E, targets, T)
             continue
         # H1 Energie
         okt = snow & (ots <= 0.5)
         d = np.where(okt, mts - ots, np.nan)
-        E[e]["tss"].append(keep(d))
-        E[e]["tss_nacht"].append(keep(np.where(night, d, np.nan)))
-        E[e]["tss_tag"].append(keep(np.where(~night, d, np.nan)))
-        E[e]["tss_klar_still"].append(keep(np.where(night & (cc < 30) & (vw < 2), d, np.nan)))
+        T["tss"].append(keep(d))
+        T["tss_nacht"].append(keep(np.where(night, d, np.nan)))
+        T["tss_tag"].append(keep(np.where(~night, d, np.nan)))
+        T["tss_klar_still"].append(keep(np.where(night & (cc < 30) & (vw < 2), d, np.nan)))
         for q, m, pos in (("ts25", "t1", 25), ("ts50", "t2", 50), ("ts100", "t3", 100)):
             if has(obs.get(q)) and has(mod.get(m)):
                 ok = (ohs >= pos + 15) & (mhs >= pos + 15)
-                E[e]["ts"].append(keep(np.where(ok, arr(mod[m]) - arr(obs[q]), np.nan)))
+                T["ts"].append(keep(np.where(ok, arr(mod[m]) - arr(obs[q]), np.nan)))
         # H2 Masse
-        E[e]["hs"].append(keep(np.where(snow, mhs - ohs, np.nan)))
+        T["hs"].append(keep(np.where(snow, mhs - ohs, np.nan)))
         # Neuschnee 24 h (Ereignisse aus der gemessenen Schneehöhe, 1x pro Tag um 06 UTC)
         if has(mod.get("hn24")):
             hn = arr(mod["hn24"])
@@ -121,7 +136,7 @@ def collect(rows, cnt):
                     continue
                 dobs = ohs[k] - ohs[k - 24]
                 if np.isfinite(dobs) and dobs >= 10 and np.isfinite(hn[k]):
-                    E[e]["hn24"].append(np.array([hn[k] - dobs]))
+                    T["hn24"].append(np.array([hn[k] - dobs]))
         # H3 Setzung: 72 h nach einem Schneefall (gemessen +>= 15 cm in 24 h)
         for k in range(24, n - 72):
             if hr[k] != 6:
@@ -129,7 +144,7 @@ def collect(rows, cnt):
             if np.isfinite(ohs[k]) and np.isfinite(ohs[k - 24]) and ohs[k] - ohs[k - 24] >= 15:
                 so, sm = ohs[k + 72] - ohs[k], mhs[k + 72] - mhs[k]
                 if np.isfinite(so) and np.isfinite(sm):
-                    E[e]["setzung72"].append(np.array([sm - so]))
+                    T["setzung72"].append(np.array([sm - so]))
         # Ausaperung: erster Tag ab März mit HS < 5 cm (gemessen / Modell)
         def melt_out(h):
             for k in range(n):
@@ -138,26 +153,27 @@ def collect(rows, cnt):
             return None
         ko, km = melt_out(ohs), melt_out(mhs)
         if ko is not None and km is not None:
-            E[e]["ausaperung_tage"].append(np.array([(km - ko) / 24.0]))
+            T["ausaperung_tage"].append(np.array([(km - ko) / 24.0]))
         # H4 Schmelzen (März–Mai, Oberfläche >= -0.3 °C)
         spring = np.isin(mon, (3, 4, 5)) & snow & np.isfinite(ots) & np.isfinite(mts)
-        E[e]["melt_obs"].append(ots[spring].astype(np.float32))
-        E[e]["melt_mod"].append(mts[spring].astype(np.float32))
-        E[e]["melt_hour"].append(hr[spring].astype(np.float32))
+        T["melt_obs"].append(ots[spring].astype(np.float32))
+        T["melt_mod"].append(mts[spring].astype(np.float32))
+        T["melt_hour"].append(hr[spring].astype(np.float32))
         # H6 Albedo (10–14 UTC, Modell-Einstrahlung > 300 W/m², tiefer Schnee)
         if has(obs.get("rswr")) and has(mod.get("iswr")) and has(mod.get("albedo")):
             isw = arr(mod["iswr"])
             ok = (hr >= 10) & (hr <= 13) & (isw > 300) & (ohs >= 30) & (mhs >= 30)
             a_obs = arr(obs["rswr"]) / np.where(isw > 0, isw, np.nan)
             d = np.where(ok & (a_obs > 0.2) & (a_obs < 1.0), arr(mod["albedo"]) - a_obs, np.nan)
-            E[e]["albedo"].append(keep(d))
+            T["albedo"].append(keep(d))
+        merge(E, targets, T)
     return E
 
 
 def main(a):
     cnt = [0, 0]
     E = collect(iter_rows(a.rows), cnt)
-    exps = sorted(E, key=lambda e: (e != "c_kt_p120", e))
+    exps = sorted([e for e in E if not e.endswith(TEST_SUFFIX)], key=lambda e: (e != "c_kt_p120", e))
     L = ["# Physik-Messbogen: Stationen", "",
          f"{cnt[0]} Station-Winter-Läufe ({cnt[1]} SwissMetNet, Rest IMIS), "
          f"Experimente: {', '.join(exps)}. Zellen: Verzerrung (Modell − Messung) / mittlerer Fehler. "
@@ -186,6 +202,30 @@ def main(a):
                 base = s
             cells.append(fmt(s, dec=2 if key == "albedo" else 1))
         L.append(f"| {ch} | {nm} | " + " | ".join(cells) + f" | {grade(base, unc)} |")
+    # Prüfwinter allein (Übernahmeregel: Verbesserung muss im Prüfwinter halten)
+    if any(E.get(e + TEST_SUFFIX) for e in exps):
+        L += ["", f"### Nur Prüfwinter {TEST_WINTER}/{(TEST_WINTER + 1) % 100:02d}", "",
+              "| Kette | Kennzahl | " + " | ".join(exps) + " |", "|---|---|" + "---|" * len(exps)]
+        for ch, nm, key, unc in rows_def:
+            if key in ("ta", "ilwr", "ilwr_klar", "ilwr_bedeckt"):
+                continue
+            cells = []
+            for e in exps:
+                ds = (E.get(e + TEST_SUFFIX) or {}).get(key)
+                cells.append(fmt(stat(np.concatenate(ds)) if ds else None, dec=2 if key == "albedo" else 1))
+            L.append(f"| {ch} | {nm} | " + " | ".join(cells) + " |")
+        for h0 in (15, 18):
+            cells, o_ = [], None
+            for e in exps:
+                T = E.get(e + TEST_SUFFIX) or {}
+                if not T.get("melt_obs"):
+                    cells.append("–"); continue
+                mo, mm, hh = (np.concatenate(T[k]) for k in ("melt_obs", "melt_mod", "melt_hour"))
+                sel = (hh >= h0) & (hh < h0 + 2)
+                if o_ is None and sel.any():
+                    o_ = np.nanmean(mo[sel] >= -0.3)
+                cells.append(f"{100 * np.nanmean(mm[sel] >= -0.3):.0f} %" if sel.any() else "–")
+            L.append(f"| H4 | Schmelzen {h0}–{h0 + 2} UTC (gemessen {'–' if o_ is None else f'{100 * o_:.0f} %'}) | " + " | ".join(cells) + " |")
     # H4 Schmelzen: Anteil Stunden mit schmelzender Oberfläche nach Tageszeit
     L += ["", "## H4 Schmelzen (März–Mai): Anteil Stunden mit Oberfläche ≥ −0.3 °C", "",
           "| Stunde UTC | gemessen | " + " | ".join(exps) + " |", "|---|---|" + "---|" * len(exps)]

@@ -35,5 +35,6 @@
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
-  "note": "Phase 1, Schritt 4 Runde 2: Kombinationen auf z0 0.01 + elem 0.2 cm + Feuchttemperatur 0.5 °C"
+  "note": "Phase 1, Schritt 4 Runde 2: Auswertung neu mit Prüfwinter 2025/26 getrennt",
+  "report_from_run": 48934537522
 }

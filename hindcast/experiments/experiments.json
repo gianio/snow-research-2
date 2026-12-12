@@ -904,5 +904,27 @@
       }
     },
     "beschreibung": "P1-S4 Runde 2: r2_best + Reif bis 5 m/s Wind"
+  },
+  "r3_ogs": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "adv": {
+        "ALBEDO_PARAMETERIZATION": "SCHMUCKI_OGS"
+      }
+    },
+    "beschreibung": "P1-S4 Runde 3: z0 0.01 + elem 0.2 cm + Albedo Schmucki OGS (Feuchttemperatur-Mittelpunkt 1.0 wie Basis)"
   }
 }

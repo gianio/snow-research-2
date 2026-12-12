@@ -33,6 +33,7 @@ jobs:
       obs_start: ${{ steps.c.outputs.obs_start }}
       obs_end: ${{ steps.c.outputs.obs_end }}
       report_run: ${{ steps.c.outputs.report_run }}
+      merge_runs: ${{ steps.c.outputs.merge_runs }}
     steps:
       - uses: actions/checkout@v4
       - id: c
@@ -48,6 +49,8 @@ jobs:
           # report_from_run: nur die Auswertung neu, Zeilen aus einem früheren Lauf
           print(f"run={'true' if c.get('run', True) and exps and not rr else 'false'}")
           print(f"report_run={rr}")
+          # merge_runs: Zeilen früherer Läufe (andere Experimente) zusätzlich in die Auswertung nehmen
+          print(f"merge_runs={' '.join(str(r) for r in (c.get('merge_runs') or []))}")
           print(f"cells={json.dumps(cells)}")
           print(f"exps={' '.join(exps)}")
           print(f"model_ref={c['model_ref']}")
@@ -185,6 +188,17 @@ jobs:
           merge-multiple: true
           run-id: ${{ needs.setup.outputs.report_run }}
           github-token: ${{ github.token }}
+      - name: Zeilen früherer Läufe dazunehmen ${{ needs.setup.outputs.merge_runs }}
+        if: needs.setup.outputs.merge_runs != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dl
+          for R in ${{ needs.setup.outputs.merge_runs }}; do
+            gh run download "$R" -R "${{ github.repository }}" -p "st-*" -D "dlm/r$R"
+            find "dlm/r$R" -name "st_*.jsonl" | while read -r f; do cp "$f" "dl/$(basename "$f" .jsonl)_r$R.jsonl"; done
+          done
+          rm -rf dlm
       - name: Auswertung
         run: |
           ls dl | head -50

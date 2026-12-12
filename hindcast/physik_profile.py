@@ -158,6 +158,9 @@ def mod_surface_flags(m):
     return f
 
 
+TEST_FROM, TEST_TO = "2025-08", "2026-07"   # Prüfwinter 2025/26
+
+
 def mae_bias(pairs):
     d = np.array([m - o for o, m in pairs], float)
     if len(d) < 30:
@@ -386,6 +389,7 @@ def main(a):
         import traceback
         L += ["**Teil A Fehler**", "```", traceback.format_exc()[-1500:], "```"]
     (out / "physik_profile.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+    sf = []
     try:
         import surf_obs as SO
         sf = SO.load()
@@ -395,6 +399,22 @@ def main(a):
     except Exception:
         import traceback
         L += ["**Teil B Fehler**", "```", traceback.format_exc()[-1500:], "```"]
+    # Prüfwinter allein (Übernahmeregel: Verbesserung muss im Prüfwinter halten)
+    in_test = lambda t: bool(t) and TEST_FROM <= t[:7] <= TEST_TO
+    Lt = ["", f"# Nur Prüfwinter {TEST_FROM[:4]}/{TEST_TO[2:4]}", ""]
+    try:
+        slf_part({i: p for i, p in prof.items() if in_test(p.get("t"))}, M, Lt, names)
+    except Exception:
+        import traceback
+        Lt += ["**Prüfwinter Teil A Fehler**", "```", traceback.format_exc()[-1500:], "```"]
+    try:
+        sft = [r for r in sf if in_test(r.get("t"))]
+        if sft:
+            sf_part(M, Lt, names, sft)
+    except Exception:
+        import traceback
+        Lt += ["**Prüfwinter Teil B Fehler**", "```", traceback.format_exc()[-1500:], "```"]
+    L += Lt
     (out / "physik_profile.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     print("\n".join(L))
 
