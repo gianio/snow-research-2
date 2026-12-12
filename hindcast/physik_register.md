@@ -116,3 +116,22 @@ Lesart: Richards senkt die Dichte-Überschätzung deutlich (+40 → +13) und den
 - Wenn das Modell abends schmilzt, misst die Station im Median −0.3 °C (25 % bei −1.2 °C): In der Hälfte der Fälle liegt die Oberfläche tatsächlich nahe 0 °C.
 - Bei gleicher Schwelle für Messung und Modell (−1.0 °C) bleibt am Abend ein Überschuss von +7 Punkten (39 % gegen 32 %), mittags praktisch keiner.
 - **Neubewertung Fehler 2: von „gross“ auf „mittel“.** Etwa die Hälfte des Abend-Fehlers ist Messstreuung. Der Rest (Modell friert abends etwas zu langsam wieder) hat in der Rangliste jetzt tiefere Priorität als die kalten klaren Nächte, die Krusten und die Dichte.
+
+## Ergebnis Schritt 4 Runde 2 (Stationen): Lauf 48934537522
+
+r2_best = z0 0.01 + elem 0.2 cm + Feuchttemperatur-Mittelpunkt 0.5 °C (plus ilwr_cloud/ilwr_k 0.8/terrain_lw/precip 1.2 wie Basis). r2_rich/r2_ogs/r2_hoar5 = r2_best + je ein Zusatz.
+
+| Kennzahl | Basis | s4 (z0 0.01 + elem) | r2_best | r2_rich | r2_ogs | r2_hoar5 |
+|---|---|---|---|---|---|---|
+| TSS Nacht klar + windstill | −3.4 | −2.6 | −2.5 | −3.1 | **−2.0** | = r2_best |
+| TSS alle / Mittag | −1.0 / −1.1 | −0.7 / −1.0 | −0.7 / −1.0 | −0.8 / −1.0 | **−0.4 / −0.7** | = r2_best |
+| TSS Luft < −10 °C | −0.9 | −0.2 | −0.2 | −0.2 | −0.0 | = r2_best |
+| HS (cm) | +4.0 | **−2.7** | −5.0 | −6.6 | −7.5 | = r2_best |
+| Ausaperung (Tage) | +3.3 | +0.8 | **+0.0** | −2.4 | −0.6 | = r2_best |
+| Albedo mittags | +0.10 | +0.10 | +0.10 | +0.10 | **+0.08** | = r2_best |
+| Schmelzen 18–20 UTC (gem. 22 %) | 37 % | **34 %** | 35 % | 38 % | 36 % | = r2_best |
+
+- Feuchttemperatur 0.5 °C zusammen mit z0 0.01 kostet weitere 2.3 cm HS (−2.7 → −5.0); allein war es eine Verbesserung, kombiniert schiesst es unter null. An den Stationen ist s4 (Mittelpunkt 1.0 °C) besser.
+- Schmucki-Albedo (OGS) bringt die beste Oberflächentemperatur in allen Gruppen (klare Nacht −2.0, Mittag −0.7) und die kleinste Albedo-Verzerrung, kostet aber 2.5 cm HS durch mehr Schmelze.
+- Richards macht an den Stationen alles etwas schlechter (kältere Nächte, −1.6 cm HS, Ausaperung 2.4 Tage zu früh).
+- HOAR_THRESH_VW 5 m/s ändert an den Stationen nichts (erwartet: wirkt nur auf die Reifbildung, nicht auf TSS/HS). Bewertung über die Profile.
