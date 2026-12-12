@@ -39,3 +39,29 @@ Reihenfolge nach Schwere × Ski-Relevanz × Häufigkeit. «Antrieb oder Physik»
 | 9 | Lufttemperatur ICON | −0.5 °C (MAE 1.2) | Antrieb | – |
 | 10 | Schneehöhe / Ausaperung | HS +4 cm (MAE 33), Ausaperung +3.3 Tage | Antrieb (Niederschlag am Ort) | s_p130 |
 | – | klein | Langwelle gesamt +2 W/m², Schneetemperatur 25–100 cm +0.2 °C, Setzung 72 h −0.6 cm, Härte −0.4 Stufen | – | – |
+
+## Ergebnis Schritt 3 (Stationen): Empfindlichkeitslauf 48901465478, Bericht 48902382471
+
+574 Station-Winter, 6489 Läufe, ICON-Antrieb. Zellen: Verzerrung (Modell − Messung).
+
+| Kennzahl | Basis | s_alb_ogs | s_erosion | s_kojima | s_metam_nied¹ | s_p130 | s_richards | s_z0_01 | s_zwart |
+|---|---|---|---|---|---|---|---|---|---|
+| TSS alle (°C) | −1.0 | −0.7 | −1.2 | −0.8 | −0.5 | −1.0 | −1.2 | −0.7 | −1.0 |
+| TSS Nacht klar + windstill | **−3.4** | −2.8 | −3.8 | **−2.5** | −2.6 | −3.4 | −4.1 | **−2.6** | −3.3 |
+| Schneehöhe (cm) | +4.0 | +1.3 | **−36.4** | **−18.8** | +4.5 | +14.5 | +3.3 | −6.0 | +4.9 |
+| Neuschnee 24 h (cm) | +1.4 | +1.2 | −2.6 | −3.2 | +2.3 | +3.0 | +1.3 | +1.3 | −3.0 |
+| Setzung 72 h (cm) | −0.6 | −0.7 | −1.7 | −0.6 | −0.3 | −0.8 | −0.5 | −0.9 | +3.1 |
+| Ausaperung (Tage) | +3.3 | +2.6 | **−12.5** | +7.1 | +3.0 | +5.7 | +2.3 | −1.6 | +2.9 |
+| Albedo mittags | **+0.10** | +0.08 | +0.10 | +0.10 | +0.08 | +0.10 | +0.10 | +0.10 | +0.10 |
+| Schmelzstunden 18–20 UTC (gem. 19 %) | 37 % | 39 % | 35 % | 38 % | 40 % | 37 % | 39 % | 36 % | 38 % |
+
+¹ s_metam_nied: nur rund ein Drittel der Läufe vorhanden (NIED bricht oft ab), Zahlen auf kleinerer Menge.
+
+Ohne Wirkung: s_rain05, s_rain20 (THRESH_RAIN wird ignoriert, weil der Antrieb PSUM_PH aus der Feuchttemperatur mitliefert; echter Test = `wetbulb_center_c` verschieben), s_hoar_vw5 (TSS/HS praktisch gleich; Wirkung nur auf Reif, hier nicht messbar).
+
+Lesart:
+- **Kalte klare Nächte (Fehler 3):** Kojima (−2.5) und z0 = 0.01 m (−2.6) mildern um rund 1 °C, ohne NEUTRAL-Überschiessen. Kojima kostet aber 19 cm Schneehöhe (Setzung zu stark) → nicht übernehmen. z0 = 0.01 m: HS −6 cm, Ausaperung −1.6 Tage statt +3.3 → **Kandidat für Schritt 4**.
+- **Schmelzen abends (Fehler 2):** Keine Variante behebt es (35–40 % statt 19 %). Weder Albedo, Wassertransport noch Rauigkeit → Ursache liegt eher in der Energiebilanz am Abend (Langwelle aus, latente Wärme, Wärmeleitung der obersten Schicht) oder in der TSS-Definition bei nassem Schnee. Eigene Untersuchung nötig.
+- **Albedo (Fehler 8):** Schmucki-OGS senkt nur auf +0.08 und erhöht die Schmelzstunden → nicht übernehmen.
+- **Erosion, Kojima, Zwart:** verschlechtern Masse bzw. Setzung → verwerfen.
+- **Richards:** Nächte kälter (−4.1) → verwerfen.
