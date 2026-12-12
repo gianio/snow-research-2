@@ -2,7 +2,7 @@
   "_hilfe": "Kontrollfile für 'Validierung gegen SLF-Profile'. Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "r3_ogs"
+    "r3_visc"
   ],
   "seasons": [
     2024,
@@ -27,7 +27,7 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Phase 1, Schritt 4 Runde 3: z0 0.01 + elem 0.2 cm + Schmucki-Albedo",
+  "note": "Phase 1, Schritt 4 Runde 3: z0 0.01 + elem 0.2 cm + Viskosität CALIBRATION",
   "app_ref": null,
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
