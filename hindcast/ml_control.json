@@ -11,10 +11,10 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Phase 1, Schritt 3: Empfindlichkeit an SLF-Profilen und beobachteten Oberflächen (Basis 48890116509, Varianten 48901465385, gleiche Ziele 2024–2026)",
+  "note": "Phase 1, Schritt 3: Empfindlichkeit an SLF-Profilen und beobachteten Oberflächen (Varianten 48901465385, Basis mit Reif-Marker 48903027505, Winter 2024–2026); speicherschonend",
   "source_runs": [
-    48890116509,
-    48901465385
+    48901465385,
+    48903027505
   ],
   "ml": false,
   "surface_rule": false,
@@ -50,7 +50,7 @@
   "kritik_exp": "c_kt_p120",
   "label_rule": false,
   "field_eval": false,
-  "rerun": 3,
+  "rerun": 4,
   "physik_exps": [
     "c_kt_p120",
     "s_alb_ogs",

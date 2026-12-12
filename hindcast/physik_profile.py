@@ -59,9 +59,32 @@ def obs_layers(p):
     return out
 
 
+LCOLS = ("bottom", "top", "grain", "hardness", "density", "lw", "temp", "age_d")
+
+
+def compact(m):
+    """Modellzustand speicherschonend: Schichten als float32-Tabelle (NaN = fehlt)."""
+    Ls = m.get("layers") or []
+    a = np.array([[np.nan if L.get(k) is None else L[k] for k in LCOLS] for L in Ls], dtype=np.float32)
+    return {"hs": m.get("hs"), "sh_mark": m.get("sh_mark"), "layers": a.reshape(-1, len(LCOLS))}
+
+
+def _layer_dicts(a):
+    if not isinstance(a, np.ndarray):
+        return a or []
+    out = []
+    for r in a:
+        d = {}
+        for k, v in zip(LCOLS, r):
+            if not np.isnan(v):
+                d[k] = int(v) if k == "grain" else float(v)
+        out.append(d)
+    return out
+
+
 def mod_layers(m):
     out = []
-    for L in m.get("layers") or []:
+    for L in _layer_dicts(m.get("layers")):
         g = L.get("grain")
         f = F1.get(g // 100) if g else None
         if g and g // 100 == 7 and g % 10 == 2:
@@ -103,6 +126,8 @@ def first_hard(layers, hs, maxd=50.0):
 
 def mod_surface_flags(m):
     """Feste Physik-Übersetzung des Modellzustands an der Oberfläche (Ja/Nein je SF-Kategorie)."""
+    if "_flags" in m:
+        return m["_flags"]
     hs = m.get("hs") or 0.0
     Ls = sorted(mod_layers(m), key=lambda x: -x["t"])
     if not Ls or hs <= 0:
@@ -147,12 +172,17 @@ def grade(s, unc):
 
 
 def load_model(pat):
+    """Je Ziel nur, was die Auswertung braucht: beobachtete Oberflächen (sf_/fp_) nur die Ja/Nein-Werte,
+    SLF-Profile die Schichten als kompakte Tabelle. So passen viele Varianten in den Speicher."""
     out = {}
     for f in sorted(glob.glob(pat)):
         for line in open(f, encoding="utf-8"):
             m = json.loads(line)
-            if m["profile_id"] not in out and m.get("model"):
-                out[m["profile_id"]] = m["model"]
+            pid = m["profile_id"]
+            if pid in out or not m.get("model"):
+                continue
+            mm = m["model"]
+            out[pid] = {"_flags": mod_surface_flags(mm)} if pid.startswith(("sf_", "fp_")) else compact(mm)
     return out
 
 
