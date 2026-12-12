@@ -948,5 +948,113 @@
       }
     },
     "beschreibung": "P1-S4 Runde 3: z0 0.01 + elem 0.2 cm + Viskosität CALIBRATION (Altschnee zu dicht, HS im Prüfwinter zu tief)"
+  },
+  "s5_stab_schl_uni": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "stability": "MO_SCHLOEGL_UNI"
+    },
+    "beschreibung": "P1 Runde 4: Basis + ATMOSPHERIC_STABILITY MO_SCHLOEGL_UNI (kalte klare Nächte)"
+  },
+  "s5_stab_schl_multi": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "stability": "MO_SCHLOEGL_MULTI"
+    },
+    "beschreibung": "P1 Runde 4: Basis + ATMOSPHERIC_STABILITY MO_SCHLOEGL_MULTI (kalte klare Nächte)"
+  },
+  "s5_stab_holtslag": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "stability": "MO_HOLTSLAG"
+    },
+    "beschreibung": "P1 Runde 4: Basis + ATMOSPHERIC_STABILITY MO_HOLTSLAG (kalte klare Nächte)"
+  },
+  "s5_stab_richardson": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "stability": "RICHARDSON"
+    },
+    "beschreibung": "P1 Runde 4: Basis + ATMOSPHERIC_STABILITY RICHARDSON (kalte klare Nächte)"
+  },
+  "s5_hn_bellaire": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "HN_DENSITY_PARAMETERIZATION": "BELLAIRE"
+      }
+    },
+    "beschreibung": "P1 Runde 4: Basis + Neuschneedichte BELLAIRE (Neuschnee oben zu locker)"
+  },
+  "s5_hn_pahaut": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "hn_pahaut"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2
+    },
+    "beschreibung": "P1 Runde 4: Basis + Neuschneedichte PAHAUT (Neuschnee oben zu locker)"
+  },
+  "s5_hoar_rh090": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "HOAR_THRESH_RH": "0.90"
+      }
+    },
+    "beschreibung": "P1 Runde 4: Basis + Reif ab 90 % Feuchte statt 97 % (Reif zu selten)"
   }
 }
