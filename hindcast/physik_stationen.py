@@ -116,7 +116,7 @@ def collect(rows, cnt):
         # Neuschnee 24 h (Ereignisse aus der gemessenen Schneehöhe, 1x pro Tag um 06 UTC)
         if has(mod.get("hn24")):
             hn = arr(mod["hn24"])
-            for k in range(24, n, 24):
+            for k in range(24, n):
                 if hr[k] != 6:
                     continue
                 dobs = ohs[k] - ohs[k - 24]
@@ -189,6 +189,7 @@ def main(a):
     # H4 Schmelzen: Anteil Stunden mit schmelzender Oberfläche nach Tageszeit
     L += ["", "## H4 Schmelzen (März–Mai): Anteil Stunden mit Oberfläche ≥ −0.3 °C", "",
           "| Stunde UTC | gemessen | " + " | ".join(exps) + " |", "|---|---|" + "---|" * len(exps)]
+    melt_grade = []
     for h0 in (6, 9, 11, 13, 15, 18):
         vals = []
         o_ = None
@@ -201,6 +202,14 @@ def main(a):
                 o_ = np.nanmean(mo[sel])
             vals.append(f"{100 * np.nanmean(mm[sel]):.0f} %" if sel.any() else "–")
         L.append(f"| {h0}–{h0 + 2} | {'–' if o_ is None else f'{100 * o_:.0f} %'} | " + " | ".join(vals) + " |")
+        if h0 >= 15 and o_ is not None and vals[0] != "–":
+            gap = float(vals[0].rstrip(" %")) - 100 * o_
+            melt_grade.append((h0, gap))
+    if melt_grade:
+        worst = max(melt_grade, key=lambda x: abs(x[1]))
+        g = "**gross**" if abs(worst[1]) >= 10 else ("mittel" if abs(worst[1]) >= 5 else "klein")
+        L += ["", f"Bewertung (Basis, Nachmittag/Abend): grösste Abweichung {worst[1]:+.0f} Prozentpunkte um {worst[0]}–{worst[0] + 2} UTC → {g} "
+                  "(≥ 10 Punkte = gross, ≥ 5 = mittel)."]
     L += ["", "_Lesehilfe: Ist eine Kette beim ICON-Antrieb gross und beim gemessenen Antrieb (c_kt_obs) klein, "
               "liegt der Fehler im Antrieb; ist sie in beiden gross, in der Physik._", ""]
     out = Path(a.out)

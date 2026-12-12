@@ -41,5 +41,6 @@
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
-  "note": "Phase 1, Schritt 3: Empfindlichkeit an den Stationen (11 Varianten ausgehend von c_kt_p120)"
+  "note": "Auswertung (mit Neuschnee-Fix) des Empfindlichkeitslaufs 48901465478; läuft nach dessen Ende",
+  "report_from_run": 48901465478
 }
