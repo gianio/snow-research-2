@@ -162,3 +162,27 @@ r2_best = z0 0.01 + elem 0.2 cm + Feuchttemperatur-Mittelpunkt 0.5 °C (plus ilw
 - **Richards:** stärkster Gewinn bei Dichte, Wasserwert und Nässe Süd; an den Stationen aber kältere Nächte, Ausaperung 2.4 Tage zu früh, Reif 7 % statt 12 % → nicht übernehmen, als offene Frage (Dichte) festhalten.
 - **Feuchttemperatur 0.5 °C:** senkt den Wasserwert deutlich (+0.28 → +0.16), aber auch HS an Stationen (−2.7 → −5.0) und Profilen (−5.2 → −7.6); in der zweiten Wahrheit nicht bestätigt → nicht übernehmen.
 - **Grundkonflikt:** Der Wasserwert ist bei fast richtiger Schneehöhe zu hoch, weil der Altschnee zu dicht ist (20–50 cm +46 kg/m³). Mehr Niederschlag würde HS ausgleichen, den Wasserwert aber verschlechtern. Der richtige Hebel ist die Setzung im Altschnee (offen für eine spätere Runde).
+
+## Prüfwinter 2025/26 allein (Stationen 48970426961, Profile 48970426932)
+
+Übernahmeregel verlangt, dass die Verbesserung im Prüfwinter hält. Im Prüfwinter liegt schon die Basis bei der Schneehöhe tief (Stationen −6.3 cm, Profile −5.5 cm; in den Kalibrier-Wintern zu hoch).
+
+| Kennzahl (Prüfwinter) | Basis | s4 (z0 0.01 + elem) | r2_best | r2_rich | r2_ogs |
+|---|---|---|---|---|---|
+| TSS Nacht klar + windstill | −1.9 | −1.1 | −1.1 | −1.8 | **−0.7** |
+| TSS alle | −0.4 | −0.1 | −0.0 | −0.2 | +0.2 |
+| HS Stationen (cm) | **−6.3** | −13.1 | −14.4 | −16.8 | −17.2 |
+| Ausaperung (Tage) | **−2.0** | −4.0 | −4.7 | −7.3 | −6.3 |
+| HS Profile (cm) | **−5.5** | −10.3 | −12.9 | −14.2 | −14.4 |
+| Wasserwert-Verhältnis | +0.22 | +0.16 | +0.03 | −0.02 | **+0.01** |
+| mittlere Dichte | +37 | +41 | +39 | **+22** | +43 |
+| T Profil 0 / 10 / 20 cm | −3.6 / −1.1 / −1.0 | −3.1 / −0.8 / −0.6 | −3.0 / −0.8 / −0.7 | −3.0 / −0.6 / −0.5 | **−2.8 / −0.5 / −0.5** |
+| erste harte Schicht: Tiefe | +8.5 | +8.2 | +7.2 | +6.7 | **+5.3** |
+| SF HARD | 54 / 15 % | 53 / 15 % | 53 / 16 % | 51 / 14 % | **59 / 18 %** |
+| SF LOOSE_NEW_SNOW (dicken-gew.) | 69 / 24 % | 68 / 22 % | 66 / 21 % | 65 / 21 % | 65 / 20 % |
+| Schmelzen 18–20 UTC (gem. 18 %) | 38 % | **34 %** | 35 % | 39 % | 36 % |
+
+- Die Energiebilanz-Gewinne halten im Prüfwinter (H1 in beiden Wahrheiten besser).
+- **Aber die Schneehöhe wird im Prüfwinter um 5–7 cm schlechter** (Toleranz 3 cm). Über alle Winter verbessert z0 0.01 die Stations-HS (+4.0 → −2.7), weil die Basis dort zu hoch lag; im Prüfwinter verschiebt dieselbe Änderung eine schon zu tiefe HS weiter nach unten. Die Basis-HS-Verzerrung schwankt also von Winter zu Winter (Antrieb), die Physik-Änderung verschiebt konstant um rund −7 cm.
+- **Entscheid nach Regel: s4 wird noch nicht übernommen.** Die H2-Kette wird im Prüfwinter über die Toleranz schlechter.
+- Gleichzeitig ist der Wasserwert zu hoch und die mittlere Dichte +37 kg/m³: Der Schnee ist im Modell zu dicht, nicht zu wenig. Runde 3: r3_ogs (Albedo) und **r3_visc (Viskosität CALIBRATION statt DEFAULT)**, um die Setzung im Altschnee zu bremsen und damit HS ohne zusätzliche Masse zurückzuholen.
