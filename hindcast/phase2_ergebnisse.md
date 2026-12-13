@@ -43,3 +43,16 @@ LightGBM gegen Physik-Übersetzung: **+0.09 (95 %-Intervall +0.08 bis +0.10)** i
 - **Schwach bleibt Reif gross**: selten, und die Entscheidung «wahrscheinlichste Klasse» unterdrückt ihn. Die logistische Regression trifft ihn besser (17–43 %), mit mehr Fehlalarm → Entscheidungsgewichte je Klasse als nächster Schritt.
 - **Physik-Variante r3_ogs:** Die feste Übersetzung wird besser (+0.18 → +0.19/+0.21), nach dem Lernen bleibt es gleich (+0.27/+0.28). Das Lernen gleicht die Physik-Unterschiede an der Oberfläche aus; die Physik-Verbesserungen zählen vor allem dort, wo kein gelerntes Modell dazwischen steht (Schichten, Temperaturen, Schneehöhe).
 - Absolut bleibt die Aufgabe schwer: 46 % richtig bei 8 Kategorien (Mehrheitsklasse 32 %). Ein Teil davon ist Beobachter-Unschärfe (benachbarte Kategorien wie hart / Bruchharsch / uneben).
+
+## Lauf 2: Entscheidungsgewichte je Kategorie (Lauf 49043263799)
+
+Gewichte nur aus dem Trainingswinter (Vorhersagen ausserhalb der Stichprobe, 5 Gruppen nach Beobachtungstag). Gefunden: Reif gross ×4, Reif klein und kantig ×1.4, Neuschnee ×0.5–0.7.
+
+| | A (Prüfwinter) | B |
+|---|---|---|
+| LightGBM ohne Gewichte | +0.27 | +0.28 |
+| LightGBM mit Gewichten | +0.28 | +0.28 |
+
+- Im Mittel kein Gewinn: Die Gewichte verschieben nur. Reif gross 3 → 11 % (A) bzw. 9 → 30 % (B), Reif klein und feucht höher; dafür Neuschnee und Bruchharsch tiefer, Anteil richtig 44 / 39 %.
+- Ob die Verschiebung sinnvoll ist, hängt davon ab, was im Gebrauch schlimmer ist (verpasster Reif oder verpasster Neuschnee); das ist eine Entscheidung, keine Messfrage.
+- Mit diesen Merkmalen liegt das Niveau stabil bei +0.27 bis +0.28, unabhängig vom Verfahren (LightGBM, Random Forest, logistische Regression) → die Grenze liegt in den Merkmalen und der Beobachter-Unschärfe, nicht im Verfahren.
