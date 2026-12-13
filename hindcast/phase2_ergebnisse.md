@@ -182,3 +182,51 @@ selbst (Beobachter-Übereinstimmung 63 % am selben Ort und Tag).
 Nebenbefund Gewichte (S+W+T + Gewichte): MOIST 66 % Treffer bei 12–14 % Fehlalarm in beiden
 Aufteilungen, also das Ziel von 67 % praktisch erreicht. BREAKABLE fällt mit den Gewichten
 (Gewicht 0.7, weil häufig); für BREAKABLE müsste das Gewicht erhöht werden.
+
+## Lauf 6 (49143704448): Meldungen ins Modell einrechnen + Spezialisten-Läufe
+
+Basis r6_schl_ogs_pah; Spezialisten (Schneehöhe egal): r7_rich (Richards, nass), c_kt_p120
+(alte Basis, Neuschnee), r6_holt_ogs_pah (Holtslag, Reif). 38212 gemeinsame Ziele.
+Nachführung: Abweichung Meldung − Modell (Modell ohne diese Meldung gelernt) der Meldungen der
+Vortage (1–3 Tage, ≤ 30 km, gleiche Exposition), gewichtet mit den gemessenen Halbwertslängen
+3 km / 2 Tage / 175 m; Korrektur P + Abw.·Gewicht/(Gewicht + w0), w0 und Stärke nur im
+Trainingswinter gewählt. Kunstdaten-Kontrolle (zufällige Meldungen): Gewinn 0.00–0.01.
+
+Mittel Treffer − Fehlalarm (A: Test 2025/26 / B: Test 2024/25):
+
+| Variante | A | B |
+|---|---|---|
+| S+W+T | +0.27 | +0.28 |
+| + Spezialist Richards | +0.27 | +0.27 |
+| + Spezialist alte Basis | +0.27 | +0.28 |
+| + Spezialist Holtslag | +0.27 | +0.28 |
+| + alle Spezialisten | +0.27 | +0.27 |
+| S+W+T+O (Meldungsanteile als Merkmale, bisher) | +0.40 | +0.44 |
+| **Nachführung S+W+T** | **+0.43** | **+0.46** |
+| S+W+T+O+I (Abweichungen als Merkmale) | +0.39 | +0.42 |
+| Nachführung S+W+T+R(alle) | +0.40 | +0.46 |
+| alles S+W+T+R+O+I | +0.39 | +0.41 |
+
+Nachführung gegen S+W+T: +0.16 (+0.14 bis +0.18) / +0.19 (+0.17 bis +0.21). Anteil richtig 57 / 56 %
+(Beobachter-Übereinstimmung 67 %).
+
+Fehlalarm bei 67 % Treffer (A / B):
+
+| Klasse | S+W+T | S+W+T+O | Nachführung |
+|---|---|---|---|
+| MOIST | 11 / 13 % | 10 / 11 % | 10 / 12 % |
+| HARD | 14 / 12 % | 7 / 6 % | 7 / 6 % |
+| BREAKABLE | 28 / 29 % | 16 / 15 % | 17 / 17 % |
+| Reif gross | 22 / 23 % | 9 / 8 % | 10 / 9 % |
+
+Ergebnis:
+- **Spezialisten bringen nichts** (alle ±0.01). Der Nass-Vorsprung von Richards in der festen
+  Physik-Übersetzung (42 → 50 %) verschwindet nach dem Lernen: das Lernen holt die Nässe schon aus
+  Oberflächentemperatur, Einstrahlung und Wetter. Zusammen mit dem Krusten-Test: mehr Physik auf
+  denselben Wetterdaten hebt die Skiklassen nicht mehr.
+- **Meldungen einrechnen ist der Hebel**: +0.16 bis +0.19. Die einfache Nachführung ist am besten
+  (vor allem Reif und kantige Körner) und braucht kein neues Lernen mit Meldungen: sie korrigiert
+  jede Modellwahrscheinlichkeit nachträglich. Merkmale aus Abweichungen bringen über die
+  Meldungsanteile hinaus nichts.
+- Ziel 67 % Treffer: nass bei 10–12 %, hart bei 6–7 %, Bruchharsch bei 16–17 % Fehlalarm, sofern
+  Meldungen der Vortage in der Nähe sind (90 % der Ziele).
