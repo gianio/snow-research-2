@@ -2,8 +2,8 @@
   "_hilfe": "Kontrollfile für 'Validierung gegen SLF-Profile'. Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "r5_holt_ogs",
-    "r5_schl_ogs"
+    "r6_holt_ogs_pah",
+    "r6_schl_ogs_pah"
   ],
   "seasons": [
     2024,
@@ -28,7 +28,7 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Phase 1, Runde 5 an Profilen: Rauigkeit + feine Elemente + Schmucki-Albedo + Stabilität Holtslag bzw. Schlögl einfach",
+  "note": "Phase 1, Runde 6 an Profilen: Runde-5-Kombinationen + Neuschneedichte PAHAUT",
   "app_ref": null,
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
