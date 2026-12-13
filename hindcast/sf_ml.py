@@ -34,6 +34,14 @@ Prüfung:
   - --krusten: Krusten-Test. Merkmalsgruppe K = Krusten-Geschichte am Hang aus dem Antrieb (cr_*:
     Hang-Einstrahlung, Schmelzenergie, Schmelz-Gefrier-Zyklen, Regen seit Schneefall). Bringt K über
     S+W+T hinaus etwas für hart / Bruchharsch / feucht, lohnt ein eigenes Oberflächenmodul; sonst nicht.
+  - --spez: Spezialisten. Alle --exp nach dem ersten sind Spezialisten-Läufe (z.B. Richards für nass,
+    alte Basis für Neuschnee, Holtslag für Reif); ihr SNOWPACK-Zustand (S) kommt als Gruppe R dazu.
+    Schneehöhe der Spezialisten ist egal, das Lernen nimmt nur, was hilft.
+  - --assim (mit --obs): Meldungen ins Modell einrechnen (Nachführung wie optimale Interpolation):
+    je Meldung der Vortage die Abweichung Meldung − Modellwahrscheinlichkeit (Modell ohne diese Meldung
+    gerechnet), gewichtet mit den gemessenen Halbwertslängen (3 km, 2 Tage, 175 m), gleiche Exposition.
+    (a) Nachführung direkt: P + Abweichung · Gewicht/(Gewicht + w0), w0 und Stärke nur im Trainingswinter
+    gewählt; (b) Abweichungen als Merkmale I fürs Lernen.
 
 Datenschutz: Daten nur aus Secrets; ausgegeben werden nur Kennzahlen je Gruppe. Kein Modell wird
 gespeichert (Entscheid: vorerst nur intern).
@@ -345,6 +353,152 @@ def boot_diff(y, days, bin_a, bin_b, classes, n=500):
     return np.nanpercentile(diffs, [2.5, 97.5])
 
 
+HALF_KM, HALF_D, HALF_M = 3.0, 2.0, 175.0   # gemessene Halbwertslängen einer Meldung (Phase 2, Lauf 5)
+
+
+def oof_probs(X, y, tr, te, days, K):
+    """Modellwahrscheinlichkeit je Ziel, immer ohne das Ziel selbst gelernt: Trainingswinter in 5 Gruppen
+    nach Tag (ausserhalb der Stichprobe), Testwinter aus dem ganzen Trainingswinter."""
+    from sklearn.model_selection import GroupKFold
+    P = np.zeros((len(y), K))
+    itr, ite = np.where(tr)[0], np.where(te)[0]
+    for a_, b_ in GroupKFold(n_splits=5).split(X[itr], y[itr], days[itr]):
+        P[itr[b_]], _ = fit_predict("lgbm", X[itr[a_]], y[itr[a_]], X[itr[b_]], K)
+    P[ite], _ = fit_predict("lgbm", X[itr], y[itr], X[ite], K)
+    return P
+
+
+class Innov:
+    """Abweichung Meldung − Modell der Meldungen der Vortage (1–3 Tage, ≤ 30 km, gleiche Exposition)."""
+
+    def __init__(self, common, lab, elev):
+        self.n = len(common)
+        self.lat = np.array([lab[p]["lat"] for p in common])
+        self.lon = np.array([lab[p]["lon"] for p in common])
+        self.side = np.array([SIDES.index(lab[p]["side"]) for p in common])
+        self.el = np.array([elev.get(p, np.nan) for p in common], dtype=float)
+        self.day = [lab[p]["t"][:10] for p in common]
+        by = defaultdict(list)
+        for j, d in enumerate(self.day):
+            by[d].append(j)
+        self.by = {d: np.array(v) for d, v in by.items()}
+        from datetime import date, timedelta
+        self.nb = []   # je Ziel: (Index der Nachbarmeldungen, Gewichte)
+        for j in range(self.n):
+            d0 = date.fromisoformat(self.day[j])
+            cl = math.cos(math.radians(self.lat[j]))
+            vs, ws = [], []
+            for k in range(1, 4):
+                v = self.by.get((d0 - timedelta(days=k)).isoformat())
+                if v is None:
+                    continue
+                v = v[self.side[v] == self.side[j]]
+                dist = np.sqrt(((self.lat[v] - self.lat[j]) * 111.2) ** 2 + ((self.lon[v] - self.lon[j]) * 111.2 * cl) ** 2)
+                m = dist <= 30.0
+                if not m.any():
+                    continue
+                v, dist = v[m], dist[m]
+                dz = np.abs(self.el[v] - self.el[j])
+                dz = np.where(np.isfinite(dz), dz, 300.0)
+                vs.append(v)
+                ws.append(0.5 ** (dist / HALF_KM) * 0.5 ** (k / HALF_D) * 0.5 ** (dz / HALF_M))
+            self.nb.append((np.concatenate(vs), np.concatenate(ws)) if vs else (np.zeros(0, int), np.zeros(0)))
+
+    def compute(self, P, y, K):
+        D = np.eye(K)[y] - P
+        F, Ws = np.zeros((self.n, K)), np.zeros(self.n)
+        for j, (v, w) in enumerate(self.nb):
+            if len(v):
+                F[j] = (w[:, None] * D[v]).sum(0)
+                Ws[j] = w.sum()
+        return F, Ws
+
+
+def nudge(P, F, Ws, w0, g):
+    return P + g * F / (Ws + w0)[:, None]
+
+
+def assim_block(a, fname, base, data, exps, common, lab, wx_keys, tr_keys, seas, y_all, days_all, tr, te,
+                OB, classes, K, inn):
+    yte, ytr = y_all[te], y_all[tr]
+    days = days_all[te]
+    S, W, T = matrix(data[base], common, wx_keys, tr_keys)
+    X0 = np.hstack([S, W, T])
+    cand = {"S+W+T": X0}
+    R_all = None
+    if a.spez and len(exps) > 1:
+        Rs = {nm: matrix(data[nm], common, wx_keys, tr_keys)[0] for nm, _ in exps[1:]}
+        for nm, R in Rs.items():
+            cand[f"S+W+T+R({nm})"] = np.hstack([X0, R])
+        if len(Rs) > 1:
+            R_all = np.hstack(list(Rs.values()))
+            cand["S+W+T+R(alle)"] = np.hstack([X0, R_all])
+    out, P_of = {}, {}
+    for g, X in cand.items():
+        P, _ = fit_predict("lgbm", X[tr], ytr, X[te], K)
+        out[g], P_of[g] = ml_bin(P), P
+    if OB is not None:
+        X = np.hstack([X0, OB])
+        P, _ = fit_predict("lgbm", X[tr], ytr, X[te], K)
+        out["S+W+T+O"], P_of["S+W+T+O"] = ml_bin(P), P
+    info = []
+    if a.assim and OB is not None:
+        best_g = "S+W+T+R(alle)" if "S+W+T+R(alle)" in cand else "S+W+T"
+        for g in dict.fromkeys(["S+W+T", best_g]):
+            Xg = cand[g]
+            Pf = oof_probs(Xg, y_all, tr, te, days_all, K)
+            F, Ws = inn.compute(Pf, y_all, K)
+            # (a) direkte Nachführung, w0/Stärke nur im Trainingswinter gewählt
+            bestsc, bw = -9, (1.0, 1.0)
+            for w0 in (0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0):
+                for st in (0.5, 1.0, 1.5):
+                    sc = mean_j(per_class(ytr, ml_bin(nudge(Pf[tr], F[tr], Ws[tr], w0, st))), classes)
+                    if sc > bestsc:
+                        bestsc, bw = sc, (w0, st)
+            Pn = nudge(Pf[te], F[te], Ws[te], *bw)
+            out[f"Nachführung {g}"], P_of[f"Nachführung {g}"] = ml_bin(Pn), Pn
+            info.append(f"Nachführung {g}: w0 {bw[0]}, Stärke {bw[1]} (aus dem Trainingswinter)")
+            # (b) Abweichungen als Merkmale
+            I = np.hstack([F / (Ws + 1e-6)[:, None], Ws[:, None]])
+            X = np.hstack([Xg, OB, I])
+            P, _ = fit_predict("lgbm", X[tr], ytr, X[te], K)
+            nm = "S+W+T+O+I" if g == "S+W+T" else "alles: S+W+T+R+O+I"
+            out[nm], P_of[nm] = ml_bin(P), P
+        cov = (Ws[te] > 0.05).mean()
+        info.append(f"Ziele im Testwinter mit Nachführungs-Gewicht > 0.05 (≈ eine Meldung auf ~10 km am Vortag): {100 * cov:.0f} %")
+    cols = list(out)
+    pcs = {k: per_class(yte, out[k]) for k in cols}
+    L = [f"### Spezialisten und Nachführung, Aufteilung {fname}", "",
+         "Zellen: Treffer / Fehlalarm (vorhergesagte Klasse).", "",
+         "| Kategorie | n | " + " | ".join(cols) + " |", "|---|---|" + "---|" * len(cols)]
+    for c in classes:
+        L.append(f"| {CATS[c]} | {int((yte == c).sum())} | " + " | ".join(
+            f"{100 * pcs[k][c][0]:.0f} / {100 * pcs[k][c][1]:.0f} %" if c in pcs[k] else "–" for k in cols) + " |")
+    L.append("| **Mittel Treffer − Fehlalarm** | | " + " | ".join(f"**{mean_j(pcs[k], classes):+.2f}**" for k in cols) + " |")
+    L.append("| Anteil richtig | | " + " | ".join(
+        f"{100 * float(np.mean([out[k][c][i] for i, c in enumerate(yte)])):.0f} %" for k in cols) + " |")
+    L += [""] + [f"- {t}" for t in info] + [""]
+    pairs = [(k, "S+W+T") for k in cols if k.startswith("S+W+T+R")]
+    if "S+W+T+O+I" in out:
+        pairs += [("Nachführung S+W+T", "S+W+T"), ("S+W+T+O+I", "S+W+T+O")]
+    if "alles: S+W+T+R+O+I" in out:
+        pairs += [("alles: S+W+T+R+O+I", "S+W+T"), ("alles: S+W+T+R+O+I", "S+W+T+O")]
+    for k1, k2 in pairs:
+        lo, hi = boot_diff(yte, days, out[k1], out[k2], classes)
+        L.append(f"- {k1} gegen {k2}: {mean_j(pcs[k1], classes) - mean_j(pcs[k2], classes):+.2f} "
+                 f"(95 %-Intervall {lo:+.2f} bis {hi:+.2f})")
+    L += ["", "Fehlalarm bei 67 % Treffer (Schwelle je Kategorie) / Treffer bei 10 % Fehlalarm:", "",
+          "| Kategorie | " + " | ".join(cols) + " |", "|---|" + "---|" * len(cols)]
+    for c in classes:
+        cells = []
+        for k in cols:
+            r = roc_points(yte, P_of[k], c)
+            cells.append(f"{100 * r[3]:.0f} % / {100 * r[1]:.0f} %")
+        L.append(f"| {CATS[c]} | " + " | ".join(cells) + " |")
+    L.append("")
+    return L
+
+
 def main(a):
     sys.path.insert(0, str(Path(a.model_dir).resolve()))
     from variant_a import classify as cl
@@ -423,6 +577,10 @@ def main(a):
                 if ecnt[b, 0] >= 30:
                     L.append(f"| {lo}–{hi if hi < 5000 else '…'} m | {100 * ecnt[b, 1] / ecnt[b, 0]:.0f} % ({int(ecnt[b, 0])}) |")
             L.append("")
+    inn = None
+    if a.assim and OB is not None:
+        elev = {pid: float(r[5]) for pid, r in data[exps[0][0]].items() if r[5] is not None}
+        inn = Innov(common, lab, elev)
     folds = [("A", "2024/25", "2025/26"), ("B", "2025/26", "2024/25")]
     folds = [f for f in folds if f[1] in winters and f[2] in winters]
     K = len(CATS)
@@ -445,10 +603,14 @@ def main(a):
                 groups["S+W+T+K"] = np.hstack([S, W, T, KR])
             ids_te = [i for i, k in zip(common, te) if k]
             res[(nm, "Physik-Übersetzung")] = phys_bin(data[nm], ids_te)
+            if a.spez and nm != base:
+                continue
             maj = np.bincount(ytr, minlength=K).argmax()
             res[(nm, "Mehrheitsklasse")] = {c: np.full(te.sum(), c == maj) for c in range(K)}
             kinds = [("lgbm", "S+W+T"), ("rf", "S+W+T"), ("logreg", "S+W+T"), ("lgbm", "S+W"), ("lgbm", "S")] \
                 if nm == base else [("lgbm", "S+W+T")]
+            if a.spez or a.assim:
+                kinds = [("lgbm", "S+W+T")]
             if KR is not None and nm == base:
                 kinds = [k for k in kinds if k[0] == "lgbm" and k[1] == "S+W+T"] + [("lgbm", "S+W+T+K")]
             if OB is not None:
@@ -553,6 +715,9 @@ def main(a):
                 r1 = roc_points(yte, probs[(base, "lgbm S+W+T")], c)
                 r2 = roc_points(yte, probs[kk], c)
                 L.append(f"| {CATS[c]} | {100 * r1[1]:.0f} % | {100 * r1[3]:.0f} % | {100 * r2[1]:.0f} % | {100 * r2[3]:.0f} % |")
+        if a.spez or a.assim:
+            L += assim_block(a, fname, base, data, exps, common, lab, wx_keys, tr_keys, seas, y_all, days_all,
+                             tr, te, OB, classes, K, inn)
         lo, hi = boot_diff(yte, days, best_bin, res[(base, "Physik-Übersetzung")], classes)
         dj = mean_j(pcs[(base, "lgbm S+W+T")], classes) - mean_j(pcs[(base, "Physik-Übersetzung")], classes)
         L += ["", f"LightGBM (S+W+T) gegen Physik-Übersetzung ({base}): {dj:+.2f}, 95 %-Intervall {lo:+.2f} bis {hi:+.2f} "
@@ -583,4 +748,6 @@ if __name__ == "__main__":
     ap.add_argument("--obs", action="store_true")
     ap.add_argument("--dichte", action="store_true")
     ap.add_argument("--krusten", action="store_true")
+    ap.add_argument("--spez", action="store_true")
+    ap.add_argument("--assim", action="store_true")
     main(ap.parse_args())
