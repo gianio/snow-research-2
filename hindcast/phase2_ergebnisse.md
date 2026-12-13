@@ -73,3 +73,37 @@ Gewichte nur aus dem Trainingswinter (Vorhersagen ausserhalb der Stichprobe, 5 G
 - Die feste Physik-Übersetzung wird mit der neuen Physik in beiden Wintern besser (+0.02 bis +0.05): hart 53 → 61 %, Bruchharsch 18 → 28 %, feucht 37 → 42 %, weniger Neuschnee-Fehlalarm (24 → 20 %). Das ist der Teil, der in der App ohne gelerntes Modell direkt wirkt.
 - Nach dem Lernen bleibt es bei +0.27/+0.28, gleich wie in Lauf 1 und mit r3_ogs. Die bessere Physik liefert dem Lernen also keine neue Information, die es nicht schon aus Wetter und Basis-Physik zieht.
 - Folgerung: Weitere Physik-Feinarbeit hebt das gelernte Oberflächenmodell nicht. Grenzen sind Merkmale (was am Ort und am Tag tatsächlich passiert ist) und die Unschärfe der Beobachtung.
+
+## Lauf 4: Obergrenze und Meldungen der Vortage (Lauf 49063042908)
+
+### Beobachter-Übereinstimmung
+
+521 Paare von Meldungen am selben Tag, auf ~1 km, gleiche Exposition (481 Gruppen):
+- gleiche Kategorie: **67 %** (mit zusammengelegten Nachbarn hart/brüchig/uneben und Reif klein/gross: 74 %).
+- je Kategorie: Neuschnee 76 %, feucht 71 %, Bruchharsch 64 %, hart 63 %, uneben 61 %, kantig 52 %, Reif 51–52 %.
+- Ein Teil der Paare kann von derselben Person stammen → eher zu hoch. Grobe Obergrenze für «Anteil richtig»: rund zwei Drittel.
+
+### Merkmalsgruppe O: Meldungen der Vortage im Umkreis (gleiche Exposition, nie derselbe Tag)
+
+Abdeckung: 85 % der Ziele haben am Vortag eine Meldung ≤ 10 km, 93 % in 3 Tagen ≤ 10 km, 99 % ≤ 30 km.
+
+| Mittel Treffer − Fehlalarm (Anteil richtig) | A: Prüfwinter | B |
+|---|---|---|
+| Physik-Übersetzung (Basis / Runde 6) | +0.18 / +0.20 | +0.18 / +0.22 |
+| LightGBM S+W+T (Physik + Wetter + Gelände) | +0.27 (46 %) | +0.27 (44 %) |
+| Persistenz: häufigste Kategorie der Vortage | **+0.36** (50 %) | **+0.36** (47 %) |
+| LightGBM nur O | +0.33 (43 %) | +0.34 (42 %) |
+| **LightGBM S+W+T+O** | **+0.40 (56 %)** | **+0.43 (55 %)** |
+| Gewinn durch O (Bootstrap 95 %) | +0.13 (+0.12 bis +0.14) | +0.16 (+0.15 bis +0.18) |
+| Kontrolle vertauschte Labels | −0.00 | +0.00 |
+
+- Mit Meldung am Vortag ≤ 10 km: +0.28 → +0.42 (A), +0.27 → +0.45 (B); ohne: +0.24 → +0.30 bzw. +0.27 → +0.34.
+- Gewinne vor allem dort, wo die Physik schwach ist: Reif klein 12 → 30 %, Reif gross 3 → 18 % (A), kantig 19 → 32 %, Bruchharsch 39 → 52 %, uneben 41 → 51 %, hart Fehlalarm 7 → 5 %.
+- Mit Runde-6-Physik gleich (+0.39 / +0.43).
+
+### Lesart
+
+- Die einfache Regel «was die Nachbarn gestern meldeten» schlägt Physik + Wetter + Lernen (+0.36 gegen +0.27). Die Oberfläche ist räumlich und zeitlich zusammenhängender, als Modell und Antrieb abbilden.
+- Am besten ist die Kombination: Physik/Wetter sagen, was sich seit gestern ändert (Neuschnee, feucht), die Meldungen sagen, wie es war. Mit 56 % richtig liegt sie nahe an der Beobachter-Übereinstimmung (~67 %).
+- **Voraussetzung im Gebrauch:** Meldungen müssen live vorliegen. Diese Auswertung nutzt die SF-Daten, die nicht öffentlich werden dürfen; für die App kämen nur eigene Meldungen (Community) in Frage. Deren Dichte entscheidet, wie viel vom Gewinn übrig bleibt (ohne Meldung in der Nähe: +0.03 bis +0.07).
+- Ein Teil des Gewinns kann daher kommen, dass dieselben Personen am selben Ort mehrfach melden (Gewohnheit der Meldenden); auch das wäre im Gebrauch so.
