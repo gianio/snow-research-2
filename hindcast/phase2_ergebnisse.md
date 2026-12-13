@@ -154,3 +154,31 @@ Höhenunterschied (< 10 km, selber/nächster Tag): < 150 m 55 %, 150–400 m 42 
 
 - 67 % Treffer sind für feucht und hart schon ohne Meldungen mit 12–15 % Fehlalarm erreichbar; Bruchharsch kostet ohne Meldungen 28–30 %, mit Meldungen 15–17 %.
 - Die Kurven sind auf dem Prüfwinter abgelesen (beschreibend); im Gebrauch würde die Schwelle im Trainingswinter festgelegt, leicht schlechter.
+
+## Krusten-Test (Profil-Lauf 49089715374 mit CRUST_FEATURES, Auswertung 49121893870)
+
+Frage: Steckt in Einstrahlung, Temperatur und Wind mehr Krusten-Information, als SNOWPACK
+und die bisherigen Wettermerkmale liefern? Dafür 12 Krusten-Merkmale (K) direkt aus dem
+Antrieb am echten Hang: Kurzwelle auf den 35°-Hang (24 h, 72 h, seit Schneefall), Stunden
+und Energie mit Schmelzbilanz > 0, Stunden seit letztem Schmelzen, Schmelz-Gefrier-Zyklen
+seit Schneefall, «jetzt wieder gefroren», Regen seit Schneefall. Vorhanden für alle 38248 Ziele.
+
+| | Aufteilung A (Test 2025/26) | Aufteilung B (Test 2024/25) |
+|---|---|---|
+| S+W+T | +0.27 | +0.27 |
+| S+W+T+K | +0.27 | +0.27 |
+| Gewinn durch K (95 %-Intervall) | −0.00 (−0.01 bis +0.00) | −0.00 (−0.01 bis +0.00) |
+| BREAKABLE: FA bei 67 % Treffer, ohne/mit K | 28 / 28 % | 29 / 30 % |
+| HARD: FA bei 67 % Treffer, ohne/mit K | 15 / 15 % | 12 / 14 % |
+| MOIST: FA bei 67 % Treffer, ohne/mit K | 12 / 11 % | 13 / 14 % |
+
+Ergebnis: **kein Gewinn**, in keiner Klasse. Was der Antrieb über Krusten weiss, haben
+SNOWPACK und die Wettermerkmale (Kurzwelle 24/72 h, Maximaltemperatur, Wind seit Schnee)
+bereits. Ein eigenes Oberflächen-Modul auf demselben Antrieb würde Bruchharsch nicht
+wesentlich heben. Der Rest des Fehlers liegt in Dingen, die im Antrieb fehlen (kleinräumiger
+Wind und Verfrachtung, lokale Bewölkung, Befahrung) oder in der Unschärfe der Meldungen
+selbst (Beobachter-Übereinstimmung 63 % am selben Ort und Tag).
+
+Nebenbefund Gewichte (S+W+T + Gewichte): MOIST 66 % Treffer bei 12–14 % Fehlalarm in beiden
+Aufteilungen, also das Ziel von 67 % praktisch erreicht. BREAKABLE fällt mit den Gewichten
+(Gewicht 0.7, weil häufig); für BREAKABLE müsste das Gewicht erhöht werden.
