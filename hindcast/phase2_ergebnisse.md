@@ -107,3 +107,50 @@ Abdeckung: 85 % der Ziele haben am Vortag eine Meldung ≤ 10 km, 93 % in 3 Tage
 - Am besten ist die Kombination: Physik/Wetter sagen, was sich seit gestern ändert (Neuschnee, feucht), die Meldungen sagen, wie es war. Mit 56 % richtig liegt sie nahe an der Beobachter-Übereinstimmung (~67 %).
 - **Voraussetzung im Gebrauch:** Meldungen müssen live vorliegen. Diese Auswertung nutzt die SF-Daten, die nicht öffentlich werden dürfen; für die App kämen nur eigene Meldungen (Community) in Frage. Deren Dichte entscheidet, wie viel vom Gewinn übrig bleibt (ohne Meldung in der Nähe: +0.03 bis +0.07).
 - Ein Teil des Gewinns kann daher kommen, dass dieselben Personen am selben Ort mehrfach melden (Gewohnheit der Meldenden); auch das wäre im Gebrauch so.
+
+## Lauf 5: Reichweite einer Meldung, Meldedichte, Treffer je Fehlalarm (Lauf 49086915208)
+
+### Wie weit reicht eine Meldung? (gleiche Exposition, Anteil gleicher Kategorie)
+
+| Abstand | selber Tag | +1 Tag | +2 Tage | +3 Tage |
+|---|---|---|---|---|
+| 0–1 km | 63 % | 58 % | 46 % | 40 % |
+| 1–3 km | 53 % | 48 % | 41 % | 35 % |
+| 3–10 km | 44 % | 38 % | 32 % | 28 % |
+| 10–30 km | 40 % | 33 % | 29 % | 27 % |
+| 100–300 km (Zufallsniveau der Jahreszeit) | 34 % | 29 % | 26 % | 24 % |
+
+Höhenunterschied (< 10 km, selber/nächster Tag): < 150 m 55 %, 150–400 m 42 %, > 400 m 40 %.
+
+- Der Vorsprung über dem Zufallsniveau halbiert sich nach rund **3 km**, rund **2 Tagen** und rund **150–200 m** Höhenunterschied.
+- Grobe Dichte für ein flächendeckendes Bild nur aus Meldungen: eine Meldung je ~30 km² (Radius 3 km) × 3 Expositionen × 2–3 Höhenbänder,
+  alle 2 Tage erneuert → rund **15–25 Meldungen je 100 km² und Tag**. Die SF-Daten haben dort, wo gemeldet wird, rund 0.4 je 100 km² und Tag.
+- Vorbehalt: Viele Paare am selben Ort am Folgetag stammen wohl von derselben Person (Hütte, Hausberg).
+
+### Ausdünnen (A / B, Mittel Treffer − Fehlalarm)
+
+| behalten | Meldungen Vortag ≤ 10 km je Ziel | Ziele mit ≥ 1 | Persistenz | Modell + Meldungen |
+|---|---|---|---|---|
+| 100 % | 1.3 | 85 % | +0.36 / +0.36 | +0.40 / +0.43 |
+| 50 % | 0.7 | 52 % | +0.29 / +0.30 | +0.35 / +0.37 |
+| 20 % | 0.3 | 24 % | +0.19 / +0.20 | +0.30 / +0.32 |
+| 5 % | 0.1 | 6 % | +0.07 / +0.08 | +0.28 / +0.28 |
+| ohne | – | – | – | +0.27 / +0.28 |
+
+- Der Gewinn wächst etwa mit dem Anteil der Ziele, die am Vortag eine Meldung ≤ 10 km haben. Es gibt keine Schwelle; jede Meldung zählt dort, wo sie liegt.
+- Mit dem Modell als Grundlage fällt man bei wenigen Meldungen nie unter das Modell allein (die reine Persistenz schon).
+
+### Was Schwellen/Gewichte je Kategorie erreichen (Prüfwinter A; B ähnlich)
+
+| Kategorie | ohne Meldungen: Treffer bei 10 % FA | Fehlalarm bei 67 % Treffer | mit Meldungen: Treffer bei 10 % FA | Fehlalarm bei 67 % Treffer |
+|---|---|---|---|---|
+| feucht | 61 % | **12 %** | 67 % | **10 %** |
+| hart | 57 % | **15 %** | 77 % | **6 %** |
+| Bruchharsch | 35 % | **28 %** | 58 % | **15 %** |
+| Neuschnee | 55 % | 15 % | 63 % | 12 % |
+| kantig | 33 % | 27 % | 56 % | 15 % |
+| Reif klein / gross | 36 / 43 % | 27 / 21 % | 55 / 66 % | 16 / 10 % |
+| uneben | 34 % | 30 % | 52 % | 18 % |
+
+- 67 % Treffer sind für feucht und hart schon ohne Meldungen mit 12–15 % Fehlalarm erreichbar; Bruchharsch kostet ohne Meldungen 28–30 %, mit Meldungen 15–17 %.
+- Die Kurven sind auf dem Prüfwinter abgelesen (beschreibend); im Gebrauch würde die Schwelle im Trainingswinter festgelegt, leicht schlechter.
