@@ -296,4 +296,57 @@ r5_holt_ogs erfüllt an den Stationen die Übernahmeregel (alle Verschlechterung
 - Beide r6-Varianten bestehen an den Stationen: alle Verschlechterungen innerhalb der Toleranz (HS ≤ 3 cm, Ausaperung ≤ 3 Tage).
   r6_schl_ogs_pah bleibt im Prüfwinter mit −8.1 cm (Basis −6.3) jetzt knapp innerhalb; PAHAUT gibt dort 1.4 cm zurück.
 - Setzung 72 h +3.7 im Prüfwinter (Basis +1.3): 2.4 cm schlechter, innerhalb Toleranz, aber am Rand.
-- Entscheid folgt nach den Profilen (Lauf 49045456807).
+
+### Runde 6 an den Profilen (Profil-Lauf 49045456807, Auswertung 49059283297)
+
+| Kennzahl (alle Winter / Prüfwinter) | Basis | PAHAUT | r5_holt_ogs | r5_schl_ogs | r6_holt_ogs_pah | **r6_schl_ogs_pah** |
+|---|---|---|---|---|---|---|
+| HS Profile (cm) | −1.5 / −5.8 | −1.0 / −4.7 | +0.3 / −2.4 | −3.5 / −7.4 | +1.2 / −1.9 | −3.5 / −7.5 |
+| Wasserwert Modell / Profil | +0.33 / +0.21 | +0.32 / +0.19 | +0.46 / +0.39 | +0.31 / +0.16 | +0.37 / +0.28 | **+0.28 / +0.16** |
+| mittlere Dichte (kg/m³) | +39 / +38 | +40 / +42 | +54 / +57 | +50 / +49 | +54 / +56 | +50 / +53 |
+| Dichte 0–5 cm | −77 / −75 | −56 / −58 | −65 / −67 | −60 / −66 | −46 / −50 | **−42 / −50** |
+| Dichte 20–50 cm | +46 / +41 | +40 / +35 | +56 / +49 | +59 / +54 | +51 / +47 | +53 / +49 |
+| Oberfläche (°C) | −3.9 / −3.6 | −3.9 / −3.6 | −3.0 / −2.8 | −2.8 / −2.7 | −2.8 / −2.7 | **−2.7 / −2.6** |
+| Gradient 0–20 cm (K/m) | −16.2 / −13.0 | −15.1 / −12.2 | −14.4 / −11.7 | −14.5 / −11.8 | −12.4 / −10.1 | −12.7 / −10.4 |
+| erste harte Schicht: Tiefe (cm) | +8.6 / +8.7 | +6.2 / +6.1 | +5.6 / +5.3 | +5.3 / +5.4 | +3.0 / +3.2 | +3.2 / +3.5 |
+| harte Schicht vorhanden: erkennt / Fehlalarm | 59 / 61 % | 52 / 59 % | 70 / 70 % | 71 / 70 % | 65 / 69 % | 66 / 68 % |
+| SF Neuschnee (dicken-gew.) | 70 / 25 % | 73 / 24 % | 68 / 22 % | 67 / 22 % | 69 / 21 % | 69 / 21 % |
+| SF Reif (Prüfwinter) | 11 / 3 % (6 / 1 %) | 12 / 3 % | 21 / 6 % (12 / 3 %) | 15 / 4 % (8 / 2 %) | 21 / 6 % (12 / 3 %) | 14 / 4 % (8 / 2 %) |
+| SF MOIST | 37 / 7 % | 37 / 6 % | 43 / 8 % | 41 / 7 % | 42 / 7 % | 41 / 7 % |
+| SF HARD | 45 / 13 % | 47 / 14 % | 56 / 16 % | 55 / 16 % | 58 / 18 % | 57 / 18 % |
+| SF BREAKABLE | 17 / 9 % | 17 / 10 % | 28 / 15 % | 29 / 15 % | 28 / 17 % | 28 / 17 % |
+
+- PAHAUT in der Kombination wirkt stärker als allein: Neuschnee oben −77 → −42 kg/m³, Kruste +8.6 → +3.2 cm, Gradient −16 → −13 K/m,
+  und der Wasserwert der Holtslag-Variante fällt von +0.46 auf +0.37.
+
+## Entscheid Phase 1 (Runde 6)
+
+**Übernommen als neue Hindcast-Basis: `r6_schl_ogs_pah`**
+(`ROUGHNESS_LENGTH = 0.01`, `MINIMUM_L_ELEMENT = 0.001`, `HEIGHT_NEW_ELEM = 0.002`, `ALBEDO_PARAMETERIZATION = SCHMUCKI_OGS`,
+`ATMOSPHERIC_STABILITY = MO_SCHLOEGL_UNI`, `HN_DENSITY = PARAMETERIZED`, `HN_DENSITY_PARAMETERIZATION = PAHAUT`; Rest wie c_kt_p120).
+
+Prüfung nach Übernahmeregel:
+
+| Kette | erwartete Richtung, Prüfwinter | zweite Wahrheit | Ergebnis |
+|---|---|---|---|
+| H1 Nacht zu kalt | Stationen TSS klar+windstill −1.9 → −0.5 °C | Profile Oberfläche −3.6 → −2.6 °C, Gradient −13.0 → −10.4 K/m | **besser, bestätigt** |
+| H3 Neuschnee zu locker | Profile 0–5 cm −75 → −50 kg/m³ | SF Neuschnee Treffer − Fehlalarm 45 → 49 Punkte (Prüfwinter) | **besser, bestätigt** |
+| H4 Kruste zu tief | Profile +8.7 → +3.5 cm | SF HARD 53/15 → 61/18 %, BREAKABLE 18/9 → 28/17 % (Prüfwinter) | **besser, bestätigt** |
+| H6 Albedo | Stationen +0.08 → +0.06 | SF MOIST 37/7 → 41/8 % | besser |
+| H1 Reif | SF Reif 6/1 → 8/2 % | – | leicht besser |
+
+Nebenwirkungen (Prüfwinter, Toleranz in Klammern):
+- HS Stationen −6.3 → −8.1 cm (1.8 ≤ 3), HS Profile −5.8 → −7.5 cm (1.7 ≤ 3); über alle Winter Stationen +4.0 → +0.9 (besser).
+- Ausaperung −2.0 → −3.3 Tage (1.3 ≤ 3). Wasserwert +0.21 → +0.16 (besser).
+- Neuschnee 24 h −1.4 → −3.8 cm (2.4 ≤ 3), Setzung 72 h +1.3 → +3.6 cm (2.3 ≤ 3): **am Rand**.
+- Mittlere Dichte +38 → +53 kg/m³ und Dichte 20–50 cm +41 → +49: schlechter. Keine feste Toleranz festgelegt; folgt rechnerisch
+  aus tieferer HS bei fast gleicher Masse. Bleibt als offener Fehler 5 (Altschnee zu dicht).
+- Harte Schicht vorhanden: Fehlalarm 62 → 71 % bei Erkennung 63 → 67 % (Treffer − Fehlalarm gleich).
+- Schmelzen 15–17 UTC 46 → 48 % (gemessen 35 %): leicht schlechter.
+
+**Warum nicht Holtslag (`r6_holt_ogs_pah`)?** Sie besteht die Regel ebenfalls (Wasserwert Prüfwinter +7 Punkte ≤ 10) und ist bei HS
+(Profile −1.9 statt −7.5) und Reif (21 statt 14 %) besser. Sie holt die HS aber über zusätzliche Masse in ein Modell, das schon zu viel
+Wasserwert hat (+0.28 statt +0.16 im Prüfwinter). Schlögl ist physikalisch konsistenter; Holtslag bleibt die Alternative, falls
+Reif wichtiger ist als Wasserwert.
+
+Offen: Altschnee zu dicht (Setzung), nur über SNOWPACK-Quellcode lösbar; Reif-Feuchteschwelle (s5_hoar_rh090) nicht ausgewertet.

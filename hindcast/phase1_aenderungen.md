@@ -85,9 +85,35 @@ Vorzeichen: + heisst Modell zu hoch, zu warm oder zu spät; − heisst zu tief, 
 | Schneehöhe Stationen | **+4,0 / −6,3 cm** | −5,1 / −15,4 cm |
 | Schneehöhe Profile | **−1,4 / −5,5 cm** | −6,8 / −11,8 cm |
 
-**Entscheid nach der Übernahmeregel:** noch keine Physik-Änderung übernommen. Die Schneehöhe wird im Prüfwinter um 6–9 cm schlechter, die Toleranz sind 3 cm.
+**Entscheid nach der Übernahmeregel (Runde 3):** noch keine Physik-Änderung übernommen. Die Schneehöhe wird im Prüfwinter um 6–9 cm schlechter, die Toleranz sind 3 cm. Gelöst in Runde 4–6, siehe Abschnitt 5b.
 
 **Grundkonflikt:** Jede Änderung, die die Energiebilanz verbessert, kostet 5–9 cm Schneehöhe. Wasserwert und Dichte zeigen, dass der Schnee zu dicht ist, nicht zu knapp. Im Prüfwinter trifft die Albedo-Variante den Wasserwert fast genau (+1 %), die Schneehöhe ist trotzdem 14 cm zu tief. Der passende Hebel wäre eine langsamere Setzung im Altschnee. Die lässt sich in SNOWPACK nur im Quellcode ändern (`Laws_sn.cc`, `visc_*_fudge`).
+
+## 5b. Runde 4–6: Konflikt gelöst
+
+**Runde 4** prüfte die bisher nicht getesteten Stellschrauben einzeln: Stabilitätsmodelle (Schlögl einfach/mehrfach, Holtslag, Richardson), Neuschneedichte (BELLAIRE, PAHAUT), Reif-Feuchteschwelle.
+- PAHAUT: Neuschnee oben −77 → −56 kg/m³, Kruste +8,5 → +6,1 cm, ohne HS-Verlust → übernahmefähig.
+- Holtslag / Schlögl einfach: geben Schneehöhe zurück und verdoppeln die Reif-Erkennung, erhöhen aber den Wasserwert.
+- Schlögl mehrfach, Richardson, BELLAIRE verworfen; Reif-Feuchteschwelle nicht ausgewertet (Teillauf hing).
+
+**Runde 5** kombinierte Rauigkeit + Albedo mit Holtslag oder Schlögl: Holtslag bringt die HS überall in Ordnung, treibt aber den Wasserwert über die Toleranz (+33 → +45 %).
+
+**Runde 6** = Runde 5 + PAHAUT. Übernommen: **`r6_schl_ogs_pah`** (Prüfwinter):
+
+| Kennzahl | Basis | neu |
+|---|---|---|
+| Oberfläche klare windstille Nacht (Stationen) | −1,9 °C | **−0,5 °C** |
+| Oberfläche Profil | −3,6 °C | **−2,6 °C** |
+| Neuschnee oben 0–5 cm | −75 kg/m³ | **−50 kg/m³** |
+| erste harte Schicht zu tief um | 8,7 cm | **3,5 cm** |
+| Wasserwert zu hoch um | 21 % | **16 %** |
+| Hart erkannt / Fehlalarm (SF) | 53 / 15 % | **61 / 18 %** |
+| Bruchharsch erkannt / Fehlalarm (SF) | 18 / 9 % | **28 / 17 %** |
+| Schneehöhe Stationen / Profile | −6,3 / −5,8 cm | −8,1 / −7,5 cm (innerhalb 3 cm) |
+| Neuschnee 24 h / Setzung 72 h | −1,4 / +1,3 cm | −3,8 / +3,6 cm (am Rand) |
+| mittlere Dichte | +38 kg/m³ | +53 kg/m³ (schlechter, offener Fehler 5) |
+
+Alternative mit Holtslag statt Schlögl: bessere Schneehöhe und doppelte Reif-Erkennung, aber Wasserwert +28 statt +16 %. Details im Physik-Register.
 
 ## 6. Fehlerliste nach Phase 1
 
@@ -95,9 +121,9 @@ Vorzeichen: + heisst Modell zu hoch, zu warm oder zu spät; − heisst zu tief, 
 |---|---|---|
 | 1 | Oberflächenreif nie erkannt | **im Hindcast behoben** (Auslesefehler); App offen. Rest-Untererkennung ist Physik: Reif bildet sich zu selten |
 | 2 | Schmelzen abends zu lange | **mittel** statt gross (halb Messstreuung); Rest +7 Punkte |
-| 3 | klare windstille Nacht zu kalt | gross; lösbar mit Kompromiss plus Schmucki-Albedo (−1,4 °C besser), Konflikt mit Schneehöhe |
-| 4 | harte Schicht zu dünn und zu tief | gross; mit Schmucki-Albedo besser (+8,5 → +6,2 cm), Dicke unverändert |
-| 5 | Dichte: Neuschnee zu locker, Altschnee zu dicht | gross; Kern des Grundkonflikts |
+| 3 | klare windstille Nacht zu kalt | **mit Runde 6 klein** (Prüfwinter −1,9 → −0,5 °C) |
+| 4 | harte Schicht zu dünn und zu tief | Tiefe mit Runde 6 deutlich besser (+8,6 → +3,2 cm), Dicke unverändert |
+| 5 | Dichte: Neuschnee zu locker, Altschnee zu dicht | Neuschnee mit PAHAUT besser (−77 → −42); Altschnee bleibt zu dicht (nur per Quellcode lösbar) |
 | 6 | Nässe Südhang verpasst | offen (nur Richards hilft, hat aber Nebenwirkungen) |
 | 7 | windgeprägte Oberfläche fehlt | im Modell nicht abgebildet |
 | 8 | Albedo mittags zu hoch | mit Schmucki-Albedo kleiner (+0,10 → +0,08) |
@@ -107,5 +133,5 @@ Vorzeichen: + heisst Modell zu hoch, zu warm oder zu spät; − heisst zu tief, 
 ## 7. Vorschläge für snow-mapper-v17 (umsetzen nur durch dich)
 
 1. **Reif auslesen** (`variant_a/classify.py`): Wenn der .pro-Code 0513 den Zusatzwert 660 trägt, liegt Oberflächenreif; die Grösse steht in 0514. Heute wird beides abgeschnitten. Sofort umsetzbar, ohne Nebenwirkungen.
-2. **Physik-Konfiguration:** noch nicht. Falls du die bessere Energiebilanz und die besseren Krusten bewusst gegen 6–9 cm weniger Schneehöhe tauschen willst: `ROUGHNESS_LENGTH = 0.01`, `[SnowpackAdvanced] MINIMUM_L_ELEMENT = 0.001`, `HEIGHT_NEW_ELEM = 0.002`, `ALBEDO_PARAMETERIZATION = SCHMUCKI_OGS`.
+2. **Physik-Konfiguration (Runde 6, übernahmefähig):** `ROUGHNESS_LENGTH = 0.01`, `ATMOSPHERIC_STABILITY = MO_SCHLOEGL_UNI`; in `[SnowpackAdvanced]`: `MINIMUM_L_ELEMENT = 0.001`, `HEIGHT_NEW_ELEM = 0.002`, `ALBEDO_PARAMETERIZATION = SCHMUCKI_OGS`, `HN_DENSITY = PARAMETERIZED`, `HN_DENSITY_PARAMETERIZATION = PAHAUT`. Die feineren Elemente verlängern die Rechenzeit; vorher in der App-Pipeline messen.
 3. **Offener Punkt Setzung:** Für eine saubere Lösung braucht es einen SNOWPACK-Patch, der die Setzung im Altschnee bremst. Erst im Hindcast testen, dann entscheiden.
