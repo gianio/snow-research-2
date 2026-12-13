@@ -252,4 +252,48 @@ s5_hoar_rh090 (Reif ab 90 % Feuchte): ein Teillauf hing über 2.5 h, Lauf abgebr
 | Ausaperung | +3.3 / −2.0 | +0.5 / −5.0 | +6.3 / +3.1 | +6.0 / +2.3 | +2.6 / −2.1 |
 | Albedo | +0.10 / +0.08 | +0.08 / +0.06 | +0.11 / +0.09 | +0.08 / +0.06 | +0.08 / +0.06 |
 
-r5_holt_ogs erfüllt an den Stationen die Übernahmeregel (alle Verschlechterungen innerhalb Toleranz). Profile: Lauf 49036311065 (läuft). Runde 6 = Runde 5 + PAHAUT (Stationen 49045424420, Profile 49045456807).
+r5_holt_ogs erfüllt an den Stationen die Übernahmeregel (alle Verschlechterungen innerhalb Toleranz). Runde 6 = Runde 5 + PAHAUT (Stationen 49045424420, Profile 49045456807).
+
+### Runde 5 an den Profilen (Profil-Lauf 49036311065, Auswertung 49051049181)
+
+| Kennzahl (alle Winter / Prüfwinter) | Basis | r3_ogs | Holtslag | PAHAUT | r5_holt_ogs | r5_schl_ogs |
+|---|---|---|---|---|---|---|
+| HS Profile (cm) | −1.5 / −5.9 | −7.0 / −12.2 | +3.6 / +0.4 | −1.1 / −4.8 | **+0.3 / −2.5** | −3.5 / −7.5 |
+| Wasserwert Modell / Profil | +0.33 / +0.19 | +0.27 / +0.12 | +0.39 / +0.32 | +0.32 / +0.17 | **+0.45 / +0.38** | +0.31 / +0.14 |
+| mittlere Dichte (kg/m³) | +39 / +38 | +46 / +46 | +43 / +45 | +40 / +42 | +54 / +56 | +50 / +48 |
+| Oberfläche (°C) | −3.9 / −3.6 | −3.0 / −2.8 | −3.8 / −3.5 | −3.9 / −3.6 | −3.0 / −2.8 | −2.8 / −2.7 |
+| Gradient 0–20 cm (K/m) | −16.2 / −13.1 | −15.2 / −12.4 | −15.6 / −12.8 | −15.1 / −12.2 | −14.5 / −11.7 | −14.5 / −11.8 |
+| erste harte Schicht: Tiefe (cm) | +8.6 / +8.7 | +6.2 / +5.9 | +9.1 / +8.8 | +6.2 / +6.1 | +5.6 / +5.3 | +5.3 / +5.4 |
+| harte Schicht vorhanden: erkennt / Fehlalarm | 59 / 61 % | 68 / 66 % | 60 / 64 % | 52 / 59 % | 70 / 70 % | 71 / 70 % |
+| SF Reif | 11 / 3 % (6 / 1 %) | 11 / 3 % | 23 / 7 % (14 / 3 %) | 12 / 3 % | 21 / 6 % (12 / 3 %) | 15 / 4 % (8 / 2 %) |
+| SF Neuschnee (dicken-gew.) | 70 / 25 % | 67 / 22 % | 70 / 25 % | 73 / 24 % | 67 / 22 % | 67 / 22 % |
+| SF BREAKABLE | 17 / 9 % | 25 / 13 % | 17 / 10 % | 17 / 10 % | 28 / 15 % | 29 / 15 % |
+| SF MOIST | 37 / 7 % | 39 / 7 % | 39 / 7 % | 37 / 6 % | 42 / 8 % | 40 / 7 % |
+| SF HARD | 45 / 13 % | 55 / 16 % | 43 / 13 % | 47 / 14 % | 56 / 16 % | 54 / 16 % |
+
+(SF-Zeilen: Treffer / Fehlalarm alle Winter; in Klammern Prüfwinter, wo nötig.)
+
+- **r5_holt_ogs löst den HS-Konflikt, erzeugt aber einen neuen beim Wasserwert:** Die HS stimmt jetzt an Stationen *und* Profilen,
+  der Wasserwert steigt aber um 12 Punkte (Prüfwinter +19 Punkte) und die mittlere Dichte um 15 kg/m³. Das ist über der Toleranz
+  (±10 %). Holtslag fügt Masse zu (mehr Ablagerung in stabilen Nächten, darum auch mehr Reif), die Höhe kommt aber nicht als
+  lockerer Schnee dazu, sondern als zu dichter.
+- **r5_schl_ogs** hält den Wasserwert (sogar leicht besser), verliert aber 2 cm HS an den Profilen und 3.2 cm im Prüfwinter an den Stationen (Grenzfall).
+- **Grundbefund:** Schon die Basis hat bei fast richtiger HS +33 % Wasserwert (mittlere Dichte +39 kg/m³). Die Masse/Dichte-Kette (H3 Setzung,
+  Niederschlagsfaktor ×1.2) ist das eigentliche Problem; jede Änderung, die HS über mehr Masse zurückgibt, verschlechtert den Wasserwert.
+
+## Runde 6 an den Stationen (49045424420): Runde 5 + Neuschneedichte PAHAUT
+
+| Kennzahl (alle Winter / Prüfwinter) | Basis | r5_holt_ogs | r5_schl_ogs | r6_holt_ogs_pah | r6_schl_ogs_pah |
+|---|---|---|---|---|---|
+| TSS Nacht klar + windstill | −3.4 / −1.9 | −2.0 / −0.9 | −1.6 / −0.5 | −2.0 / −0.9 | **−1.6 / −0.5** |
+| HS Stationen | +4.0 / −6.3 | +5.3 / −3.0 | +0.4 / −9.5 | +5.3 / −3.7 | **+0.9 / −8.1** |
+| Ausaperung (Tage) | +3.3 / −2.0 | +6.0 / +2.3 | +2.6 / −2.1 | +4.9 / +0.1 | **+2.1 / −3.3** |
+| Neuschnee 24 h | +1.4 / −1.4 | +1.0 / −1.6 | +0.9 / −1.7 | −2.9 / −3.8 | −2.9 / −3.8 |
+| Setzung 72 h | −0.6 / +1.3 | −0.6 / +1.3 | −0.7 / +1.1 | +2.8 / +3.7 | +2.7 / +3.6 |
+| Albedo | +0.10 / +0.08 | +0.08 / +0.06 | +0.08 / +0.06 | +0.08 / +0.06 | +0.08 / +0.06 |
+| Schmelzen 15–17 UTC (gem. 35 %) | 46 % | 48 % | 48 % | 49 % | 48 % |
+
+- Beide r6-Varianten bestehen an den Stationen: alle Verschlechterungen innerhalb der Toleranz (HS ≤ 3 cm, Ausaperung ≤ 3 Tage).
+  r6_schl_ogs_pah bleibt im Prüfwinter mit −8.1 cm (Basis −6.3) jetzt knapp innerhalb; PAHAUT gibt dort 1.4 cm zurück.
+- Setzung 72 h +3.7 im Prüfwinter (Basis +1.3): 2.4 cm schlechter, innerhalb Toleranz, aber am Rand.
+- Entscheid folgt nach den Profilen (Lauf 49045456807).
