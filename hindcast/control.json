@@ -2,8 +2,9 @@
   "_hilfe": "Kontrollfile für 'Validierung gegen SLF-Profile'. Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "r6_holt_ogs_pah",
-    "r6_schl_ogs_pah"
+    "r7_rich",
+    "r7_hard_bel",
+    "r7_hard_asarc"
   ],
   "seasons": [
     2024,
@@ -28,7 +29,7 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Phase 1, Runde 6 an Profilen: Runde-5-Kombinationen + Neuschneedichte PAHAUT",
+  "note": "Phase 1, Runde 7 an Profilen: Richards, Härte-Parametrisierung BELLAIRE/ASARC auf neuer Basis",
   "app_ref": null,
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",

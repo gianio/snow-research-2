@@ -27,6 +27,10 @@ Prüfung:
     wie oft nennen zwei Meldungen dieselbe Kategorie (Obergrenze für «Anteil richtig»);
     (2) Merkmalsgruppe O: Anteile der Kategorien in Meldungen der VORTAGE im Umkreis (gleiche Exposition),
     nie vom selben Tag -> wie viel bringen Meldungen aus der Umgebung (setzt Live-Meldungen voraus).
+  - --dichte (mit --obs): (3) Übereinstimmung zweier Meldungen nach Abstand, Tagen und Höhenunterschied
+    (räumlich-zeitliche Korrelation, Zufallsniveau aus 100–300 km); (4) Ausdünnen der Vortagesmeldungen
+    (100/50/20/5 %) -> Gewinn gegen Meldedichte; (5) je Kategorie: Treffer bei 5/10/20 % Fehlalarm und
+    Fehlalarm bei 67 % Treffer (was Gewichte/Schwellen höchstens erreichen können).
 
 Datenschutz: Daten nur aus Secrets; ausgegeben werden nur Kennzahlen je Gruppe. Kein Modell wird
 gespeichert (Entscheid: vorerst nur intern).
@@ -123,6 +127,69 @@ def obs_features(idx, lab, ids):
     return F
 
 
+DIST_BINS = [(0, 1), (1, 3), (3, 10), (10, 30), (100, 300)]
+
+
+def agreement_curve(raw, lab, elev):
+    """Anteil gleicher Kategorie bei zwei Meldungen (gleiche Exposition) nach Abstand und Tagen Abstand.
+    Paare aus verschiedenen Meldungen; 100–300 km am selben Tag = Zufallsniveau der Jahreszeit."""
+    from datetime import date, timedelta
+    from collections import defaultdict as dd
+    import surf_obs as SO
+    by = dd(list)
+    for r in raw:
+        for side in SIDES:
+            c = r.get(side)
+            if c in CATS:
+                pid = SO.point_id(r, side)
+                by[r["t"][:10]].append((r["lat"], r["lon"], SIDES.index(side), CATS.index(c), r["t"],
+                                        elev.get(pid, np.nan)))
+    arr = {d: [np.array(x) for x in zip(*v)] for d, v in by.items()}
+    cnt = np.zeros((len(DIST_BINS), 4, 2))
+    EB = [(0, 150), (150, 400), (400, 5000)]
+    ecnt = np.zeros((len(EB), 2))
+    for d, A in arr.items():
+        d0 = date.fromisoformat(d)
+        for k in range(4):
+            B = arr.get((d0 + timedelta(days=k)).isoformat())
+            if B is None:
+                continue
+            la1, lo1, s1, c1, t1, e1 = A
+            la2, lo2, s2, c2, t2, e2 = B
+            cl = math.cos(math.radians(float(np.mean(la1))))
+            D = np.sqrt(((la1[:, None] - la2[None, :]) * 111.2) ** 2 + ((lo1[:, None] - lo2[None, :]) * 111.2 * cl) ** 2)
+            ok = s1[:, None] == s2[None, :]
+            if k == 0:
+                ok &= np.triu(np.ones_like(ok, dtype=bool), 1)
+                ok &= ~((t1[:, None] == t2[None, :]) & (D < 0.01))
+            same = c1[:, None] == c2[None, :]
+            for b, (lo, hi) in enumerate(DIST_BINS):
+                m_ = ok & (D >= lo) & (D < hi)
+                cnt[b, k, 0] += m_.sum()
+                cnt[b, k, 1] += (m_ & same).sum()
+            if k <= 1:
+                dE = np.abs(e1[:, None] - e2[None, :])
+                m0 = ok & (D < 10) & np.isfinite(dE)
+                for b, (lo, hi) in enumerate(EB):
+                    m_ = m0 & (dE >= lo) & (dE < hi)
+                    ecnt[b, 0] += m_.sum()
+                    ecnt[b, 1] += (m_ & same).sum()
+    return cnt, EB, ecnt
+
+
+def roc_points(y, P, c):
+    """Treffer bei 5/10/20 % Fehlalarm und Fehlalarm bei 67 % Treffer, aus der Wahrscheinlichkeit für c."""
+    sc = P[:, c]
+    pos, neg = np.sort(sc[y == c])[::-1], np.sort(sc[y != c])[::-1]
+    out = []
+    for fa in (0.05, 0.10, 0.20):
+        thr = neg[min(len(neg) - 1, int(fa * len(neg)))]
+        out.append(float((pos > thr).mean()))
+    thr = pos[min(len(pos) - 1, int(0.67 * len(pos)))]
+    out.append(float((neg > thr).mean()))
+    return out
+
+
 def observer_agreement(raw):
     """Meldungen am selben Tag, Ort auf 0.01° (~1 km), gleiche Exposition, verschiedene Meldungen (Zeit oder Ort):
     Anteil der Paare mit gleicher Kategorie, gesamt und je Kategorie; dazu mit zusammengelegten Nachbarn."""
@@ -172,7 +239,8 @@ def load(cl, pattern, lab, wx_keys=None, tr_keys=None):
             wx = {k: v for k, v in (m.get("wx") or {}).items() if isinstance(v, (int, float))}
             tr = {k: v for k, v in (m.get("terrain") or {}).items() if isinstance(v, (int, float))}
             fl = mod_surface_flags(mm) if mm.get("layers") else {}
-            rows[pid] = (s, wx, tr, [math.sin(2 * math.pi * h / 24), math.cos(2 * math.pi * h / 24)], fl)
+            rows[pid] = (s, wx, tr, [math.sin(2 * math.pi * h / 24), math.cos(2 * math.pi * h / 24)], fl,
+                         m.get("run_elev"))
     if wx_keys is None:
         wx_keys = sorted({k for r in rows.values() for k in r[1]})
         tr_keys = sorted({k for r in rows.values() for k in r[2]})
@@ -326,6 +394,24 @@ def main(a):
         cov = [(OB[:, w * (len(CATS) + 1) + len(CATS)] > 0).mean() for w in range(len(OBS_WIN))]
         L += ["Merkmalsgruppe O (Meldungen der Vortage, gleiche Exposition): Ziele mit mindestens einer Meldung im Fenster: "
               + ", ".join(f"{nd} Tag(e) / {rad:.0f} km {100 * c:.0f} %" for (nd, rad), c in zip(OBS_WIN, cov)) + ".", ""]
+        if a.dichte:
+            elev = {pid: float(r[5]) for pid, r in data[exps[0][0]].items() if r[5] is not None}
+            cnt, EB, ecnt = agreement_curve(raw, lab, elev)
+            chance = cnt[-1, 0, 1] / max(cnt[-1, 0, 0], 1)
+            L += ["## Wie weit reicht eine Meldung? (gleiche Exposition)", "",
+                  "Anteil gleicher Kategorie bei zwei verschiedenen Meldungen; Zelle: Anteil (Paare). "
+                  f"Zufallsniveau (100–300 km, selber Tag): {100 * chance:.0f} %.", "",
+                  "| Abstand | selber Tag | 1 Tag später | 2 Tage | 3 Tage |", "|---|---|---|---|---|"]
+            for b, (lo, hi) in enumerate(DIST_BINS):
+                L.append(f"| {lo}–{hi} km | " + " | ".join(
+                    f"{100 * cnt[b, k, 1] / cnt[b, k, 0]:.0f} % ({int(cnt[b, k, 0])})" if cnt[b, k, 0] >= 30 else "–"
+                    for k in range(4)) + " |")
+            L += ["", "Höhenunterschied (Abstand < 10 km, selber oder nächster Tag; Höhe des Modellpunkts):", "",
+                  "| Höhenunterschied | Anteil gleich (Paare) |", "|---|---|"]
+            for b, (lo, hi) in enumerate(EB):
+                if ecnt[b, 0] >= 30:
+                    L.append(f"| {lo}–{hi if hi < 5000 else '…'} m | {100 * ecnt[b, 1] / ecnt[b, 0]:.0f} % ({int(ecnt[b, 0])}) |")
+            L.append("")
     folds = [("A", "2024/25", "2025/26"), ("B", "2025/26", "2024/25")]
     folds = [f for f in folds if f[1] in winters and f[2] in winters]
     K = len(CATS)
@@ -337,7 +423,7 @@ def main(a):
         classes = [c for c in range(K) if (ytr == c).sum() >= 50 and (yte == c).sum() >= 20]
         days = days_all[te]
         L += [f"## Aufteilung {fname}: Training {wtr}, Test {wte}" + (" (Prüfwinter)" if fname == "A" else ""), ""]
-        res = {}
+        res, probs = {}, {}
         for nm, _ in exps:
             S, W, T = matrix(data[nm], common, wx_keys, tr_keys)
             groups = {"S": S, "S+W": np.hstack([S, W]), "S+W+T": np.hstack([S, W, T])}
@@ -366,6 +452,7 @@ def main(a):
                 X = groups[g]
                 P, m = fit_predict(kind, X[tr], ytr, X[te], K)
                 res[(nm, f"{kind} {g}")] = ml_bin(P)
+                probs[(nm, f"{kind} {g}")] = P
                 if nm == base and kind == "lgbm" and g == "S+W+T":
                     wts = class_weights("lgbm", X[tr], ytr, days_all[tr], K, classes)
                     res[(nm, "lgbm S+W+T + Gewichte")] = ml_bin(P * wts)
@@ -404,6 +491,41 @@ def main(a):
                     a1 = per_class(yte[msk], {c: v[msk] for c, v in res[(base, "lgbm S+W+T")].items()})
                     a2 = per_class(yte[msk], {c: v[msk] for c, v in res[(base, "lgbm S+W+T+O")].items()})
                     L.append(f"- {lbl} (n {int(msk.sum())}): S+W+T {mean_j(a1, classes):+.2f}, S+W+T+O {mean_j(a2, classes):+.2f}")
+            if a.dichte:
+                S_, W_, T_ = matrix(data[base], common, wx_keys, tr_keys)
+                X0 = np.hstack([S_, W_, T_])
+                L += ["", "**Ausdünnen der Vortagesmeldungen** (zufällig, Training und Test gleich; Mittel Treffer − Fehlalarm):", "",
+                      "| behalten | Meldungen Vortag ≤ 10 km je Ziel (Mittel) | je 100 km² und Tag | Ziele mit ≥ 1 | Persistenz | S+W+T+O |",
+                      "|---|---|---|---|---|---|"]
+                rng2 = np.random.default_rng(SEED + 1)
+                u = rng2.random(len(raw))
+                for frac in (1.0, 0.5, 0.2, 0.05):
+                    raw_f = [r for r, v in zip(raw, u) if v < frac]
+                    OBf = obs_features(obs_index(raw_f), lab, common)
+                    Kc = len(CATS)
+                    Ot = OBf[te]
+                    pred = np.full(te.sum(), np.bincount(ytr, minlength=K).argmax())
+                    for w in reversed(range(len(OBS_WIN))):
+                        o = w * (Kc + 1)
+                        has = Ot[:, o + Kc] > 0
+                        pred[has] = Ot[has, o:o + Kc].argmax(1)
+                    jp = mean_j(per_class(yte, {c: pred == c for c in range(K)}), classes)
+                    Xf = np.hstack([X0, OBf])
+                    Pf, _ = fit_predict("lgbm", Xf[tr], ytr, Xf[te], K)
+                    jm = mean_j(per_class(yte, ml_bin(Pf)), classes)
+                    n1 = Ot[:, Kc]
+                    L.append(f"| {100 * frac:.0f} % | {n1.mean():.1f} | {n1.mean() / (math.pi * 100) * 100:.1f} | "
+                             f"{100 * (n1 > 0).mean():.0f} % | {jp:+.2f} | {jm:+.2f} |")
+                L += ["", f"Ohne Meldungen (S+W+T): {mean_j(pcs[(base, 'lgbm S+W+T')], classes):+.2f}.", "",
+                      "**Was Schwellen/Gewichte je Kategorie höchstens erreichen** (Prüf-Wahrscheinlichkeit der Kategorie, "
+                      "alle Schwellen): Treffer bei 5 / 10 / 20 % Fehlalarm; Fehlalarm, wenn 67 % Treffer verlangt.", "",
+                      "| Kategorie | S+W+T: Treffer bei 5/10/20 % FA | FA bei 67 % Treffer | S+W+T+O: Treffer bei 5/10/20 % FA | FA bei 67 % Treffer |",
+                      "|---|---|---|---|---|"]
+                for c in classes:
+                    r1 = roc_points(yte, probs[(base, "lgbm S+W+T")], c)
+                    r2 = roc_points(yte, probs[(base, "lgbm S+W+T+O")], c)
+                    L.append(f"| {CATS[c]} | {100 * r1[0]:.0f} / {100 * r1[1]:.0f} / {100 * r1[2]:.0f} % | {100 * r1[3]:.0f} % | "
+                             f"{100 * r2[0]:.0f} / {100 * r2[1]:.0f} / {100 * r2[2]:.0f} % | {100 * r2[3]:.0f} % |")
         lo, hi = boot_diff(yte, days, best_bin, res[(base, "Physik-Übersetzung")], classes)
         dj = mean_j(pcs[(base, "lgbm S+W+T")], classes) - mean_j(pcs[(base, "Physik-Übersetzung")], classes)
         L += ["", f"LightGBM (S+W+T) gegen Physik-Übersetzung ({base}): {dj:+.2f}, 95 %-Intervall {lo:+.2f} bis {hi:+.2f} "
@@ -432,4 +554,5 @@ if __name__ == "__main__":
     ap.add_argument("--exp", action="append", required=True)
     ap.add_argument("--out", default="ml")
     ap.add_argument("--obs", action="store_true")
+    ap.add_argument("--dichte", action="store_true")
     main(ap.parse_args())

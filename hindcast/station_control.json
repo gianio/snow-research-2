@@ -2,8 +2,7 @@
   "_hilfe": "Kontrollfile für 'Stations-Hindcast' (SNOWPACK an IMIS-Stationen gegen TSS und HS). Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "r6_holt_ogs_pah",
-    "r6_schl_ogs_pah"
+    "r7_rich"
   ],
   "seasons": [
     {
@@ -36,6 +35,7 @@
     48934537522,
     48970462131,
     49018032390,
-    49025265200
+    49025265200,
+    49045424420
   ]
 }

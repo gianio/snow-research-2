@@ -11,10 +11,9 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Phase 2, Lauf 4: Beobachter-Übereinstimmung und Meldungen der Vortage (O)",
+  "note": "Phase 2, Lauf 5: Reichweite einer Meldung, Meldedichte, Treffer je Fehlalarm",
   "source_runs": [
-    48903027505,
-    49045456807
+    48903027505
   ],
   "ml": false,
   "surface_rule": false,
@@ -50,11 +49,11 @@
   "kritik_exp": "c_kt_p120",
   "label_rule": false,
   "field_eval": false,
-  "rerun": 16,
+  "rerun": 17,
   "physik_exps": [],
   "sf_ml": [
-    "c_kt_p120",
-    "r6_schl_ogs_pah"
+    "c_kt_p120"
   ],
-  "sf_ml_obs": true
+  "sf_ml_obs": true,
+  "sf_ml_dichte": true
 }
