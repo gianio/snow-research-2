@@ -230,3 +230,31 @@ Ergebnis:
   Meldungsanteile hinaus nichts.
 - Ziel 67 % Treffer: nass bei 10–12 %, hart bei 6–7 %, Bruchharsch bei 16–17 % Fehlalarm, sofern
   Meldungen der Vortage in der Nähe sind (90 % der Ziele).
+
+## Skiklassen-Engine, Ziel 85 % Treffer (49166676570)
+
+Gemeinsame Klassen Stufe 1: Pulver (Neuschnee, kantig, Reif) / Nass / Kruste (hart, Bruchharsch);
+uneben weggelassen. Engine = Random Forest der App (an SLF-Profilen gelernt, nie an SF), Klassen
+zusammengelegt; Nachführung mit Meldungen der Vortage; Schwelle je Klasse im Trainingswinter auf
+85 % Treffer gesetzt, im anderen Winter geprüft («möglich», mehrere Klassen je Ort erlaubt).
+
+Treffer / Fehlalarm im Testwinter (A: 2025/26 · B: 2024/25):
+
+| Klasse | App-RF | App-RF + Nachführung | intern LightGBM + Nachführung |
+|---|---|---|---|
+| Pulver | 85/38 · 85/45 | 84/20 · 86/25 | 84/19 · 81/16 |
+| Nass | 84/35 · 86/37 | 82/28 · 87/34 | 86/23 · 87/26 |
+| Kruste | 77/59 · 93/74 | 86/32 · 84/31 | 86/25 · 84/28 |
+| eine Klasse richtig | 64 · 62 % | 76 · 74 % | 77 · 76 % |
+| Orte mit ≥ 2 Klassen | 63 · 77 % | 40 · 46 % | 30 · 31 % |
+
+- 85 % Treffer je Klasse sind mit der App-Engine erreichbar. Ohne Meldungen kostet das 35–74 %
+  Fehlalarm (Kruste fast überall «möglich»), mit Nachführung 20–34 %.
+- Mit Nachführung ist die App-Engine fast so gut wie ein intern gelerntes Modell: ein gelerntes
+  Modell in der App ist für Stufe 1 nicht nötig.
+- Stufe 2 geht nicht: Bruchharsch wird nur in 4–5 % als brechend erkannt (App-Label), Pulver alt
+  wird in 76–86 % als frisch angezeigt.
+- Schwellen App-RF (Mittel A/B): Pulver 0.14, Nass 0.027, Kruste 0.24.
+
+Karte (Artefakt, privat): App-Live-Lauf 13.12.2026 10 UTC, Raum Davos, Schwellen App-RF, ohne
+Nachführung (live nur 3 Community-Meldungen). Kruste «möglich» auf 98 % der verschneiten Fläche.
