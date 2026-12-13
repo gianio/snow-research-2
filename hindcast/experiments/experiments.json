@@ -1124,5 +1124,57 @@
       "stability": "MO_SCHLOEGL_UNI"
     },
     "beschreibung": "P1 Runde 5: z0 0.01 + elem 0.2 cm + Schmucki-Albedo + Stabilität Schlögl einfach"
+  },
+  "r6_holt_ogs_pah": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "adv_set",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "adv": {
+        "ALBEDO_PARAMETERIZATION": "SCHMUCKI_OGS",
+        "HN_DENSITY": "PARAMETERIZED",
+        "HN_DENSITY_PARAMETERIZATION": "PAHAUT"
+      },
+      "stability": "MO_HOLTSLAG"
+    },
+    "beschreibung": "P1 Runde 6: z0 0.01 + elem 0.2 cm + Schmucki-Albedo + Holtslag + Neuschneedichte PAHAUT"
+  },
+  "r6_schl_ogs_pah": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "adv_set",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "adv": {
+        "ALBEDO_PARAMETERIZATION": "SCHMUCKI_OGS",
+        "HN_DENSITY": "PARAMETERIZED",
+        "HN_DENSITY_PARAMETERIZATION": "PAHAUT"
+      },
+      "stability": "MO_SCHLOEGL_UNI"
+    },
+    "beschreibung": "P1 Runde 6: z0 0.01 + elem 0.2 cm + Schmucki-Albedo + Schlögl einfach + Neuschneedichte PAHAUT"
   }
 }
