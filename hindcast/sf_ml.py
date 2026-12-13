@@ -31,6 +31,9 @@ Prüfung:
     (räumlich-zeitliche Korrelation, Zufallsniveau aus 100–300 km); (4) Ausdünnen der Vortagesmeldungen
     (100/50/20/5 %) -> Gewinn gegen Meldedichte; (5) je Kategorie: Treffer bei 5/10/20 % Fehlalarm und
     Fehlalarm bei 67 % Treffer (was Gewichte/Schwellen höchstens erreichen können).
+  - --krusten: Krusten-Test. Merkmalsgruppe K = Krusten-Geschichte am Hang aus dem Antrieb (cr_*:
+    Hang-Einstrahlung, Schmelzenergie, Schmelz-Gefrier-Zyklen, Regen seit Schneefall). Bringt K über
+    S+W+T hinaus etwas für hart / Bruchharsch / feucht, lohnt ein eigenes Oberflächenmodul; sonst nicht.
 
 Datenschutz: Daten nur aus Secrets; ausgegeben werden nur Kennzahlen je Gruppe. Kein Modell wird
 gespeichert (Entscheid: vorerst nur intern).
@@ -242,7 +245,7 @@ def load(cl, pattern, lab, wx_keys=None, tr_keys=None):
             rows[pid] = (s, wx, tr, [math.sin(2 * math.pi * h / 24), math.cos(2 * math.pi * h / 24)], fl,
                          m.get("run_elev"))
     if wx_keys is None:
-        wx_keys = sorted({k for r in rows.values() for k in r[1]})
+        wx_keys = sorted({k for r in rows.values() for k in r[1] if not k.startswith("cr_")})
         tr_keys = sorted({k for r in rows.values() for k in r[2]})
     return rows, wx_keys, tr_keys
 
@@ -362,6 +365,14 @@ def main(a):
     for nm, pat in exps:
         data[nm], wx_keys, tr_keys = load(cl, pat, lab, wx_keys, tr_keys)
     common = sorted(set.intersection(*[set(d) for d in data.values()]))
+    cr_keys = sorted({k for i in common for k in data[exps[0][0]][i][1] if k.startswith("cr_")}) if a.krusten else []
+    KR = None
+    if cr_keys:
+        KR = np.array([[data[exps[0][0]][i][1].get(k, MISS) for k in cr_keys] for i in common], dtype=np.float64)
+        KR = np.where(np.isfinite(KR), KR, MISS)
+        n_with = int((KR[:, 0] != MISS).sum())
+    elif a.krusten:
+        n_with = 0
     seas = np.array([season_of(lab[i]["t"]) for i in common])
     y_all = np.array([lab[i]["y"] for i in common])
     days_all = np.array([lab[i]["t"][:10] for i in common])
@@ -430,12 +441,16 @@ def main(a):
             if OB is not None:
                 groups["O"] = OB
                 groups["S+W+T+O"] = np.hstack([S, W, T, OB])
+            if KR is not None and nm == base:
+                groups["S+W+T+K"] = np.hstack([S, W, T, KR])
             ids_te = [i for i, k in zip(common, te) if k]
             res[(nm, "Physik-Übersetzung")] = phys_bin(data[nm], ids_te)
             maj = np.bincount(ytr, minlength=K).argmax()
             res[(nm, "Mehrheitsklasse")] = {c: np.full(te.sum(), c == maj) for c in range(K)}
             kinds = [("lgbm", "S+W+T"), ("rf", "S+W+T"), ("logreg", "S+W+T"), ("lgbm", "S+W"), ("lgbm", "S")] \
                 if nm == base else [("lgbm", "S+W+T")]
+            if KR is not None and nm == base:
+                kinds = [k for k in kinds if k[0] == "lgbm" and k[1] == "S+W+T"] + [("lgbm", "S+W+T+K")]
             if OB is not None:
                 kinds = [k for k in kinds if k[0] == "lgbm"] + [("lgbm", "O"), ("lgbm", "S+W+T+O")]
                 if nm == base:
@@ -526,6 +541,18 @@ def main(a):
                     r2 = roc_points(yte, probs[(base, "lgbm S+W+T+O")], c)
                     L.append(f"| {CATS[c]} | {100 * r1[0]:.0f} / {100 * r1[1]:.0f} / {100 * r1[2]:.0f} % | {100 * r1[3]:.0f} % | "
                              f"{100 * r2[0]:.0f} / {100 * r2[1]:.0f} / {100 * r2[2]:.0f} % | {100 * r2[3]:.0f} % |")
+        if KR is not None:
+            kk = (base, "lgbm S+W+T+K")
+            lo3, hi3 = boot_diff(yte, days, res[kk], res[(base, "lgbm S+W+T")], classes)
+            dj3 = mean_j(pcs[kk], classes) - mean_j(pcs[(base, "lgbm S+W+T")], classes)
+            L += ["", f"**Krusten-Test** (K = {len(cr_keys)} Krusten-Merkmale aus dem Antrieb, vorhanden für {n_with} von {len(common)} Zielen): "
+                  f"S+W+T+K gegen S+W+T {dj3:+.2f}, 95 %-Intervall {lo3:+.2f} bis {hi3:+.2f}.", "",
+                  "| Kategorie | S+W+T: Treffer bei 10 % FA | FA bei 67 % Treffer | S+W+T+K: Treffer bei 10 % FA | FA bei 67 % Treffer |",
+                  "|---|---|---|---|---|"]
+            for c in classes:
+                r1 = roc_points(yte, probs[(base, "lgbm S+W+T")], c)
+                r2 = roc_points(yte, probs[kk], c)
+                L.append(f"| {CATS[c]} | {100 * r1[1]:.0f} % | {100 * r1[3]:.0f} % | {100 * r2[1]:.0f} % | {100 * r2[3]:.0f} % |")
         lo, hi = boot_diff(yte, days, best_bin, res[(base, "Physik-Übersetzung")], classes)
         dj = mean_j(pcs[(base, "lgbm S+W+T")], classes) - mean_j(pcs[(base, "Physik-Übersetzung")], classes)
         L += ["", f"LightGBM (S+W+T) gegen Physik-Übersetzung ({base}): {dj:+.2f}, 95 %-Intervall {lo:+.2f} bis {hi:+.2f} "
@@ -555,4 +582,5 @@ if __name__ == "__main__":
     ap.add_argument("--out", default="ml")
     ap.add_argument("--obs", action="store_true")
     ap.add_argument("--dichte", action="store_true")
+    ap.add_argument("--krusten", action="store_true")
     main(ap.parse_args())

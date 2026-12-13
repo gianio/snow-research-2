@@ -2,9 +2,7 @@
   "_hilfe": "Kontrollfile für 'Validierung gegen SLF-Profile'. Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "r7_rich",
-    "r7_hard_bel",
-    "r7_hard_asarc"
+    "r6_schl_ogs_pah"
   ],
   "seasons": [
     2024,
@@ -29,12 +27,13 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Phase 1, Runde 7 an Profilen: Richards, Härte-Parametrisierung BELLAIRE/ASARC auf neuer Basis",
+  "note": "Phase 2 Krusten-Test: neue Basis mit Krusten-Geschichte am Hang (cr_*) für die SF-Punkte",
   "app_ref": null,
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
   "terrain": false,
   "field_points": false,
   "field_only": false,
-  "sf_points": true
+  "sf_points": true,
+  "crust_features": true
 }

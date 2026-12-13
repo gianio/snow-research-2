@@ -53,6 +53,7 @@ jobs:
       field_points: ${{ steps.c.outputs.field_points }}
       field_only: ${{ steps.c.outputs.field_only }}
       sf_points: ${{ steps.c.outputs.sf_points }}
+      crust: ${{ steps.c.outputs.crust }}
       obs_start: ${{ steps.c.outputs.obs_start }}
       obs_end: ${{ steps.c.outputs.obs_end }}
     steps:
@@ -155,6 +156,7 @@ jobs:
           print(f"field_points={'true' if c.get('field_points') else 'false'}")
           print(f"field_only={'true' if c.get('field_only') else 'false'}")
           print(f"sf_points={'true' if c.get('sf_points') else 'false'}")
+          print(f"crust={'1' if c.get('crust_features') else '0'}")
           print(f"terrain={'true' if c.get('terrain') or any(known[e].get('run_mode') for e in exps) else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
@@ -451,6 +453,7 @@ jobs:
           SNOWPACK_BIN: ${{ github.workspace }}/snowpack-build/install/bin/snowpack
           SNOWPACK_LIBS: ${{ github.workspace }}/snowpack-build/install/lib
           OBS_HIST_FILE: ${{ github.workspace }}/obs/obs_hist.npz
+          CRUST_FEATURES: ${{ needs.setup.outputs.crust }}
         run: |
           set -o pipefail
           mkdir -p out stats

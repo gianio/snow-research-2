@@ -256,7 +256,84 @@ def terrain_features(smet, ter, times):
     return out
 
 
-def weather_features(smet_path, wp_hourly, times, aspect, slope):
+def _lv_to_wgs(e, n):
+    """Schweizer Koordinaten (LV95 oder LV03) -> (lat, lon), Näherung swisstopo."""
+    y = (e - (2600000 if e > 1e6 else 600000)) / 1e6
+    x = (n - (1200000 if n > 1e6 else 200000)) / 1e6
+    lat = 16.9023892 + 3.238272 * x - 0.270978 * y * y - 0.002528 * x * x - 0.0447 * y * y * x - 0.0140 * x ** 3
+    lon = 2.6779094 + 4.728982 * y + 0.791484 * y * x + 0.1306 * y * x * x - 0.0436 * y ** 3
+    return lat * 100 / 36, lon * 100 / 36
+
+
+def _sun(lat, lon, t):
+    """(cos Zenit, Sonnenazimut in Grad ab Nord) für die Stundenmitte vor t (UTC), grob."""
+    doy = t.timetuple().tm_yday
+    d = math.radians(23.44) * math.sin(2 * math.pi * (284 + doy) / 365)
+    hr = t.hour + t.minute / 60 - 0.5 + lon / 15
+    h = math.radians(15 * (hr - 12))
+    la = math.radians(lat)
+    cz = math.sin(la) * math.sin(d) + math.cos(la) * math.cos(d) * math.cos(h)
+    sz = math.sqrt(max(1e-9, 1 - cz * cz))
+    ca = (math.sin(d) - math.sin(la) * cz) / (math.cos(la) * sz)
+    az = math.degrees(math.acos(max(-1.0, min(1.0, ca))))
+    return cz, (az if h <= 0 else 360 - az)
+
+
+def crust_features(ts, TA, VW, RH, P, PH, IS, IL, cc_of, aspect, slope, lat, lon, k, ns):
+    """Krusten-Geschichte am Hang (cr_*), nur aus dem Antrieb, für den Krusten-Test (Phase 2):
+    Einstrahlung auf die Hangfläche (Direkt/diffus nach Bewölkung), grobe Energiebilanz einer 0-°C-Oberfläche
+    (Albedo 0.75, Emission 309 W/m², fühlbare Wärme 5·(1+u)·T), Schmelzstunden und -energie, Schmelz-Gefrier-
+    Zyklen, Regen und Stunden seit dem letzten Schmelzen, je seit dem letzten Schneefall (höchstens 14 Tage)."""
+    sl = math.radians(slope or 0.0)
+    asp = aspect if aspect is not None else 180.0
+    E, SWs = [], []
+    for i in range(max(0, k - max(ns, 72)), k):
+        t = ts[i]
+        isw = IS[i] if IS and IS[i] is not None else 0.0
+        if isw > 0 and sl > 0:
+            cz, az = _sun(lat, lon, t)
+            cv = cc_of(t)
+            kd = 0.2 + 0.7 * (cv / 100.0) if cv is not None else 0.4
+            ci = cz * math.cos(sl) + math.sqrt(max(0.0, 1 - cz * cz)) * math.sin(sl) * math.cos(math.radians(az - asp))
+            fac = kd * (1 + math.cos(sl)) / 2 + (1 - kd) * (max(0.0, ci) / max(cz, 0.1) if cz > 0.02 else 0.0)
+            sws = isw * min(fac, 5.0)
+        else:
+            sws = isw
+        ta = (TA[i] - 273.15) if TA and TA[i] is not None else None
+        il = IL[i] if IL and IL[i] is not None else 250.0
+        u = VW[i] if VW and VW[i] is not None else 2.0
+        e = 0.25 * sws + il - 309.0 + (5.0 * (1 + u) * ta if ta is not None else 0.0)
+        E.append((t, e, ta))
+        SWs.append(sws)
+    f = {}
+    f["cr_sw_slope24"] = round(sum(SWs[-24:]) * 3600 / 1e6, 2)
+    f["cr_sw_slope72"] = round(sum(SWs[-72:]) * 3600 / 1e6, 2)
+    since = E[-ns:] if ns > 0 else []
+    f["cr_sw_slope_since_snow"] = round(sum(SWs[-ns:]) * 3600 / 1e6, 2) if ns > 0 else 0.0
+    f["cr_melt_h24"] = sum(1 for _, e, _ in E[-24:] if e > 0)
+    f["cr_melt_h72"] = sum(1 for _, e, _ in E[-72:] if e > 0)
+    f["cr_melt_h_since_snow"] = sum(1 for _, e, _ in since if e > 0)
+    f["cr_melt_mj_since_snow"] = round(sum(max(e, 0.0) for _, e, _ in since) * 3600 / 1e6, 2)
+    f["cr_melt_mj72"] = round(sum(max(e, 0.0) for _, e, _ in E[-72:]) * 3600 / 1e6, 2)
+    last = next((j for j, (_, e, _) in enumerate(reversed(E)) if e > 0), None)
+    f["cr_h_since_melt"] = last if last is not None else 720
+    # Schmelz-Gefrier-Zyklen: Schmelzphase (≥ 1 h E > 0), danach ≥ 6 h mit E < 0 und Luft < -1 °C
+    cyc, melted, cold = 0, False, 0
+    for _, e, ta in since:
+        if e > 0:
+            melted, cold = True, 0
+        elif melted and ta is not None and ta < -1:
+            cold += 1
+            if cold >= 6:
+                cyc, melted, cold = cyc + 1, False, 0
+    f["cr_refreeze_cycles_since_snow"] = cyc
+    f["cr_refrozen_now"] = int(last is not None and last >= 6 and E and E[-1][2] is not None and E[-1][2] < -1)
+    rain = [(P[i] or 0) * (PH[i] or 0) for i in range(max(0, k - ns), k)] if P and PH and ns > 0 else []
+    f["cr_rain_since_snow"] = round(sum(rain), 1)
+    return f
+
+
+def weather_features(smet_path, wp_hourly, times, aspect, slope, latlon=None):
     """Wetter der letzten Stunden/Tage vor jedem Profilzeitpunkt, aus der Hang-SMET (höhenkorrigiert)
     und den Wetterpunktdaten (Bewölkung, Wind auf 700 hPa). {Zeit-ISO: {Merkmal: Wert}}."""
     import bisect
@@ -359,6 +436,12 @@ def weather_features(smet_path, wp_hourly, times, aspect, slope):
                     cl7 += 1
         f["hoar_hours168"] = cl7 if cc else None
         f["clear_night_h168"] = rad7 if cc else None
+        if latlon:
+            try:
+                f.update(crust_features(ts, TA, VW, RH, P, PH, IS, IL, lambda tt: wp(cc, tt), aspect, slope,
+                                        latlon[0], latlon[1], k, min(f["h_since_snow"], 336)))
+            except Exception:                              # Zusatz, kein Abbruch
+                pass
         out[t.isoformat()] = f
     return out
 
@@ -631,6 +714,7 @@ def main(a):
     n_ok, fails, n_written, early_end = 0, [], 0, []
     wp_cache, n_wx_fail, n_app_fail = {}, 0, 0
     by_id = {r["id"]: r for r in sel}
+    wp_by_id = {w["id"]: w for w in wps_all}
     with open(a.out, "w", encoding="utf-8") as fo, \
             ProcessPoolExecutor(max_workers=a.workers or os.cpu_count() or 4) as ex:
         futs = [ex.submit(_run, j) for j in jobs]
@@ -651,8 +735,11 @@ def main(a):
                 if r["wp"] not in wp_cache:
                     wj = meteo_dir / f"{r['wp']}.json"
                     wp_cache[r["wp"]] = json.loads(wj.read_text()).get("hourly") if wj.exists() else None
+                wpr = wp_by_id.get(r["wp"]) or {}
+                ll = _lv_to_wgs(wpr["e"], wpr["n"]) if os.environ.get("CRUST_FEATURES") == "1" and \
+                    wpr.get("e") is not None and wpr.get("n") is not None else None
                 wx = weather_features(meteo_dir / f"{rid}.smet", wp_cache[r["wp"]], [t for _, t in targets[rid]],
-                                      r.get("aspect"), r.get("slope"))
+                                      r.get("aspect"), r.get("slope"), ll)
             except Exception as e:                       # Wetter-Merkmale sind Zusatz, kein Abbruch
                 n_wx_fail += 1
                 if n_wx_fail <= 3:
