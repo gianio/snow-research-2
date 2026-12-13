@@ -1,7 +1,7 @@
 {
   "_hilfe": "Kontrollfile für den ML-Pilot (Random Forest / Gradient Boosting). Ändern + pushen startet ihn.",
   "run": true,
-  "experiment": "c_kt_p120",
+  "experiment": "r6_schl_ogs_pah",
   "seasons": [
     2022,
     2023,
@@ -11,11 +11,9 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Runde 7 an den Profilen: Richards, Härte BELLAIRE/ASARC gegen r6_schl_ogs_pah",
+  "note": "Phase 2 Krusten-Test: Krusten-Geschichte aus dem Antrieb als Merkmale (mit/ohne)",
   "source_runs": [
-    48903027505,
-    49045456807,
-    49086915279
+    49089715374
   ],
   "ml": false,
   "surface_rule": false,
@@ -51,15 +49,12 @@
   "kritik_exp": "c_kt_p120",
   "label_rule": false,
   "field_eval": false,
-  "rerun": 18,
-  "physik_exps": [
-    "c_kt_p120",
-    "r6_schl_ogs_pah",
-    "r7_rich",
-    "r7_hard_bel",
-    "r7_hard_asarc"
+  "rerun": 19,
+  "physik_exps": [],
+  "sf_ml": [
+    "r6_schl_ogs_pah"
   ],
-  "sf_ml": [],
   "sf_ml_obs": false,
-  "sf_ml_dichte": false
+  "sf_ml_dichte": false,
+  "sf_ml_krusten": true
 }
