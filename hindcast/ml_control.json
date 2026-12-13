@@ -11,11 +11,9 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Phase 1 Runde 6: Profil-Auswertung",
+  "note": "Phase 2, Lauf 3: Oberflächenlernen auf der neuen Physik (Runde 6)",
   "source_runs": [
     48903027505,
-    49018032322,
-    49036311065,
     49045456807
   ],
   "ml": false,
@@ -52,14 +50,11 @@
   "kritik_exp": "c_kt_p120",
   "label_rule": false,
   "field_eval": false,
-  "rerun": 14,
-  "physik_exps": [
+  "rerun": 15,
+  "physik_exps": [],
+  "sf_ml": [
     "c_kt_p120",
-    "s5_hn_pahaut",
-    "r5_holt_ogs",
-    "r5_schl_ogs",
-    "r6_holt_ogs_pah",
-    "r6_schl_ogs_pah"
-  ],
-  "sf_ml": []
+    "r6_schl_ogs_pah",
+    "r6_holt_ogs_pah"
+  ]
 }
