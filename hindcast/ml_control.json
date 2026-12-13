@@ -11,9 +11,12 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Phase 2, Lauf 2: Entscheidungsgewichte je Kategorie (aus dem Trainingswinter)",
+  "note": "Phase 1 Runde 5: Profil-Auswertung der Kombinationen",
   "source_runs": [
-    48903027505
+    48903027505,
+    48970462254,
+    49018032322,
+    49036311065
   ],
   "ml": false,
   "surface_rule": false,
@@ -49,9 +52,14 @@
   "kritik_exp": "c_kt_p120",
   "label_rule": false,
   "field_eval": false,
-  "rerun": 12,
-  "physik_exps": [],
-  "sf_ml": [
-    "c_kt_p120"
-  ]
+  "rerun": 13,
+  "physik_exps": [
+    "c_kt_p120",
+    "r3_ogs",
+    "s5_stab_holtslag",
+    "s5_hn_pahaut",
+    "r5_holt_ogs",
+    "r5_schl_ogs"
+  ],
+  "sf_ml": []
 }
