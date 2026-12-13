@@ -222,3 +222,34 @@ Optionen:
 ## Festlegung für Phase 2 (Entscheid Nutzer, 2026-12-12)
 
 Ein auf den beobachteten Oberflächen trainiertes Modell bleibt **vorerst intern**: Training und Bewertung nur im Hindcast-Lauf, kein trainiertes Modell ins Repo, in Artefakte oder in die App.
+
+## Runde 4 (bisher ungetestete Stellschrauben, auf der Basis): Stationen 49018032390, Profile 49018032322 / Auswertung 49043139424
+
+s5_hoar_rh090 (Reif ab 90 % Feuchte): ein Teillauf hing über 2.5 h, Lauf abgebrochen → nicht ausgewertet.
+
+| Kennzahl (alle Winter / Prüfwinter) | Basis | Schlögl einfach | Schlögl mehrfach | Holtslag | Richardson | BELLAIRE | PAHAUT |
+|---|---|---|---|---|---|---|---|
+| TSS Nacht klar + windstill | −3.4 / −1.9 | **−3.0 / −1.6** | −4.2 / −3.0 | −3.2 / −1.9 | −5.1 / −3.5 | −3.4 / −1.9 | −3.4 / −1.9 |
+| HS Stationen | +4.0 / −6.3 | +7.3 / −2.6 | +18.8 / +10.1 | +10.7 / +1.2 | +7.6 / −2.3 | +4.4 / −5.8 | +4.9 / −4.3 |
+| HS Profile | −1.5 / −5.8 | +0.6 / −2.9 | +8.5 / +7.0 | +3.7 / +0.6 | +2.8 / −1.1 | −0.8 / −4.4 | −1.0 / −4.8 |
+| Wasserwert | +0.33 / +0.19 | +0.38 / +0.26 | +0.51 / +0.45 | +0.40 / +0.32 | +0.39 / +0.27 | +0.34 / +0.24 | **+0.31 / +0.16** |
+| Dichte 0–5 cm | −77 / −75 | −79 | −84 | −79 | −76 | −88 | **−56 / −58** |
+| erste harte Schicht: Tiefe | +8.5 / +8.6 | +8.9 | +9.8 | +9.0 | +8.2 | +9.6 | **+6.1 / +5.9** |
+| SF Reif | 11 / 3 % | 17 / 5 % | 34 / 10 % | **23 / 7 %** | 1 / 0 % | 12 / 3 % | 12 / 3 % |
+| SF Neuschnee (dicken-gew.) | 70 / 25 % | 69 / 25 % | 70 / 25 % | 70 / 25 % | 69 / 25 % | 69 / 25 % | **73 / 24 %** |
+| Neuschnee 24 h / Setzung 72 h (Stationen) | +1.4 / −0.6 | +1.3 / −0.5 | +1.5 / −0.2 | +1.4 / −0.5 | +1.5 / −0.6 | +3.3 / −2.0 | −2.7 / +2.9 |
+
+- **PAHAUT** (Neuschneedichte) verbessert Neuschnee oben (−77 → −56 kg/m³), Kruste (+8.5 → +6.1 cm), Neuschnee-Erkennung und Wasserwert, ohne HS-Verlust; Neuschnee 24 h und Setzung 72 h an Stationen ändern sich um 2–3 cm (innerhalb Toleranz). → **übernahmefähig**.
+- **Holtslag / Schlögl einfach** geben HS zurück (Gegenstück zu z0 0.01) und verbessern Reif stark (11 → 23 % bzw. 17 %), erhöhen aber den Wasserwert (Holtslag Prüfwinter +0.19 → +0.32, über Toleranz). → nur in Kombination mit z0/OGS sinnvoll (Runde 5/6).
+- Schlögl mehrfach, Richardson, BELLAIRE: verworfen.
+
+## Runde 5 (Stationen 49025265200): z0 0.01 + elem + Stabilitätsmodell
+
+| Kennzahl (alle Winter / Prüfwinter) | Basis | r3_ogs | r5_holt | **r5_holt_ogs** | r5_schl_ogs |
+|---|---|---|---|---|---|
+| TSS Nacht klar + windstill | −3.4 / −1.9 | −2.0 / −0.7 | −2.6 / −1.3 | **−2.0 / −0.9** | −1.6 / −0.5 |
+| HS Stationen | +4.0 / −6.3 | −5.1 / −15.4 | +8.3 / −0.5 | **+5.3 / −3.0** | +0.4 / −9.5 |
+| Ausaperung | +3.3 / −2.0 | +0.5 / −5.0 | +6.3 / +3.1 | +6.0 / +2.3 | +2.6 / −2.1 |
+| Albedo | +0.10 / +0.08 | +0.08 / +0.06 | +0.11 / +0.09 | +0.08 / +0.06 | +0.08 / +0.06 |
+
+r5_holt_ogs erfüllt an den Stationen die Übernahmeregel (alle Verschlechterungen innerhalb Toleranz). Profile: Lauf 49036311065 (läuft). Runde 6 = Runde 5 + PAHAUT (Stationen 49045424420, Profile 49045456807).
