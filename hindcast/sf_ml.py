@@ -133,6 +133,28 @@ def fit_predict(kind, Xtr, ytr, Xte, K):
     return P, m
 
 
+def class_weights(kind, X, y, days, K, classes):
+    """Gewicht je Kategorie auf die Wahrscheinlichkeiten (argmax(P * w)), nur aus dem Trainingswinter:
+    Vorhersagen ausserhalb der Stichprobe (5 Gruppen nach Beobachtungstag), dann Gewichte so, dass das
+    Mittel von Treffer − Fehlalarm dort am grössten ist (Koordinatensuche, 2 Durchgänge)."""
+    from sklearn.model_selection import GroupKFold
+    P = np.zeros((len(y), K))
+    for a, b in GroupKFold(n_splits=5).split(X, y, days):
+        P[b], _ = fit_predict(kind, X[a], y[a], X[b], K)
+    w = np.ones(K)
+    grid = [0.5, 0.7, 1.0, 1.4, 2.0, 2.8, 4.0, 5.6]
+    score = lambda w: mean_j(per_class(y, ml_bin(P * w)), classes)
+    for _ in range(2):
+        for c in classes:
+            cur = score(w)
+            for g in grid:
+                cand = np.where(np.arange(K) == c, g, w)
+                sc = score(cand)
+                if sc > cur + 1e-4:
+                    cur, w = sc, cand
+    return w
+
+
 def per_class(y, pred_bin):
     """pred_bin[c] = Ja/Nein-Vektor je Kategorie -> (Treffer, Fehlalarm, J) je Kategorie."""
     out = {}
@@ -232,6 +254,9 @@ def main(a):
                 P, m = fit_predict(kind, X[tr], ytr, X[te], K)
                 res[(nm, f"{kind} {g}")] = ml_bin(P)
                 if nm == base and kind == "lgbm" and g == "S+W+T":
+                    wts = class_weights("lgbm", X[tr], ytr, days_all[tr], K, classes)
+                    res[(nm, "lgbm S+W+T + Gewichte")] = ml_bin(P * wts)
+                    wts_txt = ", ".join(f"{CATS[c]} {wts[c]:.1f}" for c in classes)
                     names = list(APP.FEATURES) + ["sh_mark", "sh_mm"] + [f"wx_{k}" for k in wx_keys] + \
                         [f"ter_{k}" for k in tr_keys] + ["hour_sin", "hour_cos"]
                     imp = sorted(zip(m.booster_.feature_importance("gain"), names), reverse=True)[:15]
@@ -260,7 +285,8 @@ def main(a):
         dj = mean_j(pcs[(base, "lgbm S+W+T")], classes) - mean_j(pcs[(base, "Physik-Übersetzung")], classes)
         L += ["", f"LightGBM (S+W+T) gegen Physik-Übersetzung ({base}): {dj:+.2f}, 95 %-Intervall {lo:+.2f} bis {hi:+.2f} "
               f"(Bootstrap über {len(np.unique(days))} Beobachtungstage).",
-              f"Wichtigste Merkmale (LightGBM, Anteil am Gewinn): {imp_txt}.", ""]
+              f"Wichtigste Merkmale (LightGBM, Anteil am Gewinn): {imp_txt}.",
+              f"Gewichte je Kategorie (aus dem Trainingswinter): {wts_txt}.", ""]
         # nach Exposition
         L += ["| Exposition | n | Physik-Übersetzung | LightGBM S+W+T |", "|---|---|---|---|"]
         for sd in ("north", "south", "flat"):

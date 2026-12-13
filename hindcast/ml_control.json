@@ -11,10 +11,9 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Phase 1, Runde 4 an Profilen und Oberflächen (ohne s5_hoar_rh090: Teillauf hing, Lauf abgebrochen)",
+  "note": "Phase 2, Lauf 2: Entscheidungsgewichte je Kategorie (aus dem Trainingswinter)",
   "source_runs": [
-    48903027505,
-    49018032322
+    48903027505
   ],
   "ml": false,
   "surface_rule": false,
@@ -50,15 +49,9 @@
   "kritik_exp": "c_kt_p120",
   "label_rule": false,
   "field_eval": false,
-  "rerun": 11,
-  "physik_exps": [
-    "c_kt_p120",
-    "s5_stab_schl_uni",
-    "s5_stab_schl_multi",
-    "s5_stab_holtslag",
-    "s5_stab_richardson",
-    "s5_hn_bellaire",
-    "s5_hn_pahaut"
-  ],
-  "sf_ml": []
+  "rerun": 12,
+  "physik_exps": [],
+  "sf_ml": [
+    "c_kt_p120"
+  ]
 }
