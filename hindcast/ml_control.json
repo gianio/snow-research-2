@@ -1,7 +1,7 @@
 {
   "_hilfe": "Kontrollfile für den ML-Pilot (Random Forest / Gradient Boosting). Ändern + pushen startet ihn.",
   "run": true,
-  "experiment": "r6_schl_ogs_pah",
+  "experiment": "c_kt_p120",
   "seasons": [
     2022,
     2023,
@@ -11,10 +11,8 @@
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "Phase 2, Lauf 6: Meldungen ins Modell einrechnen (Nachführung) + Spezialisten-Läufe (Richards nass, alte Basis Neuschnee, Holtslag Reif)",
+  "note": "Skiklassen-Engine: App-RF auf gemeinsame Klassen, Nachführung, Schwellen für 85 % Treffer",
   "source_runs": [
-    49045456807,
-    49086915279,
     48903027505
   ],
   "ml": false,
@@ -51,17 +49,15 @@
   "kritik_exp": "c_kt_p120",
   "label_rule": false,
   "field_eval": false,
-  "rerun": 20,
+  "rerun": 21,
   "physik_exps": [],
   "sf_ml": [
-    "r6_schl_ogs_pah",
-    "r7_rich",
-    "c_kt_p120",
-    "r6_holt_ogs_pah"
+    "c_kt_p120"
   ],
-  "sf_ml_obs": true,
+  "sf_ml_obs": false,
   "sf_ml_dichte": false,
   "sf_ml_krusten": false,
-  "sf_ml_spez": true,
-  "sf_ml_assim": true
+  "sf_ml_spez": false,
+  "sf_ml_assim": false,
+  "sf_ml_rf_ref": "0e9ce32"
 }

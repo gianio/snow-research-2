@@ -42,6 +42,12 @@ Prüfung:
     gerechnet), gewichtet mit den gemessenen Halbwertslängen (3 km, 2 Tage, 175 m), gleiche Exposition.
     (a) Nachführung direkt: P + Abweichung · Gewicht/(Gewicht + w0), w0 und Stärke nur im Trainingswinter
     gewählt; (b) Abweichungen als Merkmale I fürs Lernen.
+  - --skiklassen --rf <surface_rf.json.gz>: gemeinsame Skiklassen (Stufe 1: Pulver / Nass / Kruste;
+    Stufe 2: Pulver frisch/alt, Kruste brechend/tragend). Engine = App-Random-Forest (nicht an SF gelernt)
+    auf die gemeinsamen Klassen abgebildet, mit und ohne Nachführung; Schwelle je Klasse so, dass im
+    Trainingswinter 85 % Treffer erreicht werden («möglich»-Anzeige, mehrere Klassen je Ort erlaubt);
+    gemessen im Testwinter: Treffer, Fehlalarm, wie oft mehr als eine Klasse angezeigt wird.
+    Vergleich: internes LightGBM auf denselben Klassen.
 
 Datenschutz: Daten nur aus Secrets; ausgegeben werden nur Kennzahlen je Gruppe. Kein Modell wird
 gespeichert (Entscheid: vorerst nur intern).
@@ -231,7 +237,7 @@ def observer_agreement(raw):
     return n_grp, pairs, same, same_m, per
 
 
-def load(cl, pattern, lab, wx_keys=None, tr_keys=None):
+def load(cl, pattern, lab, wx_keys=None, tr_keys=None, rf=None):
     """Merkmale je Ziel. wx_keys/tr_keys aus dem ersten Experiment, damit alle Varianten gleiche Spalten haben."""
     rows = {}
     for f in sorted(glob.glob(pattern)):
@@ -250,8 +256,9 @@ def load(cl, pattern, lab, wx_keys=None, tr_keys=None):
             wx = {k: v for k, v in (m.get("wx") or {}).items() if isinstance(v, (int, float))}
             tr = {k: v for k, v in (m.get("terrain") or {}).items() if isinstance(v, (int, float))}
             fl = mod_surface_flags(mm) if mm.get("layers") else {}
+            prf = APP.proba_calibrated(rf, s[:len(APP.FEATURES)]) if rf is not None else None
             rows[pid] = (s, wx, tr, [math.sin(2 * math.pi * h / 24), math.cos(2 * math.pi * h / 24)], fl,
-                         m.get("run_elev"))
+                         m.get("run_elev"), prf, q.get("label"))
     if wx_keys is None:
         wx_keys = sorted({k for r in rows.values() for k in r[1] if not k.startswith("cr_")})
         tr_keys = sorted({k for r in rows.values() for k in r[2]})
@@ -499,6 +506,112 @@ def assim_block(a, fname, base, data, exps, common, lab, wx_keys, tr_keys, seas,
     return L
 
 
+G1 = ["Pulver", "Nass", "Kruste"]
+SF_TO_G1 = {"LOOSE_NEW_SNOW": 0, "LOOSE_FACETS": 0, "SURFACE_HOAR_SMALL": 0, "SURFACE_HOAR_LARGE": 0,
+            "MOIST": 1, "HARD": 2, "BREAKABLE": 2}
+RF_TO_G1 = {"powder": 0, "faceted": 0, "wet": 1, "crust": 2, "hard": 2}     # thin/none: wenig Schnee
+BREAK_LABELS = {"breaking_crust", "fine_crust", "fine_crust_over_powder", "breaking_crust_over_powder",
+                "fine_crust_over_weak", "breaking_crust_over_weak"}
+CARRY_LABELS = {"carrying_crust", "carrying_crust_over_weak", "ice", "hard_pack", "settled", "wind_packed", "wind_slab"}
+HIT_GOAL = 0.85
+
+
+def rf_g1(P7, classes):
+    out = np.zeros((len(P7), len(G1)))
+    for j, c in enumerate(classes):
+        if c in RF_TO_G1:
+            out[:, RF_TO_G1[c]] += P7[:, j]
+    return out
+
+
+def thr_eval(Ptr, ytr, Pte, yte, goal=HIT_GOAL):
+    """Schwelle je Klasse aus dem Trainingswinter (goal Treffer), dann im Testwinter: Treffer, Fehlalarm, Flags."""
+    K = Ptr.shape[1]
+    thr = np.array([np.quantile(Ptr[ytr == c, c], 1 - goal) if (ytr == c).sum() >= 20 else 1.0 for c in range(K)])
+    F = Pte >= thr
+    res = {c: ((F[yte == c, c]).mean(), (F[yte != c, c]).mean()) for c in range(K) if (yte == c).sum() >= 20}
+    nflag = F.sum(1)
+    return thr, res, [float((nflag == k).mean()) for k in range(K + 1)]
+
+
+def skiklassen_block(fname, base, data, common, lab, wx_keys, tr_keys, y_all, days_all, tr, te, RF):
+    rows = data[base]
+    keep = np.array([CATS[y_all[i]] in SF_TO_G1 for i in range(len(common))])
+    ids = [p for p, k in zip(common, keep) if k]
+    y = np.array([SF_TO_G1[CATS[y_all[i]]] for i in range(len(common)) if keep[i]])
+    trk, tek, dk = tr[keep], te[keep], days_all[keep]
+    K = len(G1)
+    P7 = np.array([rows[p][6] for p in ids], dtype=float)
+    Prf = rf_g1(P7, RF["classes"])
+    S, W, T = matrix(rows, ids, wx_keys, tr_keys)
+    X = np.hstack([S, W, T])
+    elev = {p: float(rows[p][5]) for p in ids if rows[p][5] is not None}
+    inn = Innov(ids, lab, elev)
+    eng = {"App-RF": Prf}
+    Plg = oof_probs(X, y, trk, tek, dk, K)
+    eng["intern LightGBM"] = Plg
+    info = []
+    for nm, P in list(eng.items()):
+        F_, Ws = inn.compute(P, y, K)
+        best, bw = -9, (1.0, 1.0)
+        for w0 in (0.05, 0.1, 0.2, 0.5, 1.0, 2.0):
+            for st in (0.5, 1.0, 1.5):
+                sc = mean_j(per_class(y[trk], ml_bin(nudge(P[trk], F_[trk], Ws[trk], w0, st))), range(K))
+                if sc > best:
+                    best, bw = sc, (w0, st)
+        eng[nm + " + Nachführung"] = nudge(P, F_, Ws, *bw)
+        info.append(f"{nm} + Nachführung: w0 {bw[0]}, Stärke {bw[1]}")
+    yte = y[tek]
+    L = [f"### Skiklassen Stufe 1 (Pulver / Nass / Kruste), Aufteilung {fname}", "",
+         f"{int(keep.sum())} Ziele (uneben weggelassen). Testwinter: " +
+         ", ".join(f"{G1[c]} {int((yte == c).sum())}" for c in range(K)) + ". "
+         "Engine App-RF: Random Forest der App (an SLF-Profilen gelernt, nie an diesen Meldungen), Klassen zusammengelegt.", "",
+         "**Eine Klasse je Ort** (höchste Wahrscheinlichkeit): Treffer / Fehlalarm", "",
+         "| Klasse | " + " | ".join(eng) + " |", "|---|" + "---|" * len(eng)]
+    pcs = {nm: per_class(yte, ml_bin(P[tek])) for nm, P in eng.items()}
+    for c in range(K):
+        L.append(f"| {G1[c]} | " + " | ".join(f"{100 * pcs[n][c][0]:.0f} / {100 * pcs[n][c][1]:.0f} %" for n in eng) + " |")
+    L.append("| Anteil richtig | " + " | ".join(
+        f"{100 * float((P[tek].argmax(1) == yte).mean()):.0f} %" for P in eng.values()) + " |")
+    L += ["", f"**Ziel {int(100 * HIT_GOAL)} % Treffer je Klasse** («möglich», Schwelle aus dem Trainingswinter, "
+          "mehrere Klassen je Ort erlaubt): Treffer im Testwinter / Fehlalarm", "",
+          "| Klasse | " + " | ".join(eng) + " |", "|---|" + "---|" * len(eng)]
+    te_res, flags = {}, {}
+    for nm, P in eng.items():
+        thr, r, fl = thr_eval(P[trk], y[trk], P[tek], yte)
+        te_res[nm], flags[nm] = r, fl
+        info.append(f"{nm}: Schwellen " + ", ".join(f"{G1[c]} {thr[c]:.3f}" for c in range(K)))
+    for c in range(K):
+        L.append(f"| {G1[c]} | " + " | ".join(f"{100 * te_res[n][c][0]:.0f} / {100 * te_res[n][c][1]:.0f} %" for n in eng) + " |")
+    L.append("| Orte mit 0 / 1 / 2 / 3 angezeigten Klassen | " + " | ".join(
+        " / ".join(f"{100 * v:.0f}" for v in flags[n]) + " %" for n in eng) + " |")
+    L += [""] + [f"- {t}" for t in info] + [""]
+    # Stufe 2
+    labs = [rows[p][7] for p in ids]
+    sf_cat = {p: CATS[lab[p]["y"]] for p in ids}
+    sel = [i for i, p in enumerate(ids) if tek[i] and sf_cat[p] in ("HARD", "BREAKABLE")]
+    if sel:
+        cnt = Counter((sf_cat[ids[i]], "brechend" if labs[i] in BREAK_LABELS else "tragend" if labs[i] in CARRY_LABELS
+                       else "keine Kruste") for i in sel)
+        L += ["**Stufe 2 Kruste** (beobachtete Kruste im Testwinter, App-Label des Modells):", "",
+              "| beobachtet | Modell brechend | Modell tragend/hart | Modell keine Kruste |", "|---|---|---|---|"]
+        for o, onm in (("BREAKABLE", "Bruchharsch"), ("HARD", "hart/tragend")):
+            n = sum(v for (a_, _), v in cnt.items() if a_ == o) or 1
+            L.append(f"| {onm} (n {n}) | " + " | ".join(f"{100 * cnt[(o, k)] / n:.0f} %" for k in ("brechend", "tragend", "keine Kruste")) + " |")
+        L.append("")
+    sel = [i for i, p in enumerate(ids) if tek[i] and SF_TO_G1[sf_cat[p]] == 0]
+    if sel:
+        pi = RF["classes"].index("powder") if "powder" in RF["classes"] else None
+        fi = RF["classes"].index("faceted") if "faceted" in RF["classes"] else None
+        if pi is not None and fi is not None:
+            fresh = np.array([sf_cat[ids[i]] == "LOOSE_NEW_SNOW" for i in sel])
+            mod_fresh = np.array([P7[i, pi] >= P7[i, fi] for i in sel])
+            L += ["**Stufe 2 Pulver** (beobachteter Pulver im Testwinter): Modell sagt frisch (powder ≥ faceted) bei "
+                  f"{100 * mod_fresh[fresh].mean():.0f} % der frischen und {100 * mod_fresh[~fresh].mean():.0f} % der "
+                  f"alten/kantigen/Reif-Meldungen (n {int(fresh.sum())} / {int((~fresh).sum())}).", ""]
+    return L
+
+
 def main(a):
     sys.path.insert(0, str(Path(a.model_dir).resolve()))
     from variant_a import classify as cl
@@ -515,9 +628,10 @@ def main(a):
         print("\n".join(L))
         return
     exps = [e.split("=", 1) for e in a.exp]
+    RF = APP.load(a.rf) if a.rf else None
     data, wx_keys, tr_keys = {}, None, None
     for nm, pat in exps:
-        data[nm], wx_keys, tr_keys = load(cl, pat, lab, wx_keys, tr_keys)
+        data[nm], wx_keys, tr_keys = load(cl, pat, lab, wx_keys, tr_keys, RF if nm == exps[0][0] else None)
     common = sorted(set.intersection(*[set(d) for d in data.values()]))
     cr_keys = sorted({k for i in common for k in data[exps[0][0]][i][1] if k.startswith("cr_")}) if a.krusten else []
     KR = None
@@ -715,6 +829,8 @@ def main(a):
                 r1 = roc_points(yte, probs[(base, "lgbm S+W+T")], c)
                 r2 = roc_points(yte, probs[kk], c)
                 L.append(f"| {CATS[c]} | {100 * r1[1]:.0f} % | {100 * r1[3]:.0f} % | {100 * r2[1]:.0f} % | {100 * r2[3]:.0f} % |")
+        if a.skiklassen and RF is not None:
+            L += skiklassen_block(fname, base, data, common, lab, wx_keys, tr_keys, y_all, days_all, tr, te, RF)
         if a.spez or a.assim:
             L += assim_block(a, fname, base, data, exps, common, lab, wx_keys, tr_keys, seas, y_all, days_all,
                              tr, te, OB, classes, K, inn)
@@ -750,4 +866,6 @@ if __name__ == "__main__":
     ap.add_argument("--krusten", action="store_true")
     ap.add_argument("--spez", action="store_true")
     ap.add_argument("--assim", action="store_true")
+    ap.add_argument("--skiklassen", action="store_true")
+    ap.add_argument("--rf", default=None)
     main(ap.parse_args())
