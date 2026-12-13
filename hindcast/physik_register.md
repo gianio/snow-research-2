@@ -367,3 +367,40 @@ Vergleich gegen die übernommene Basis r6_schl_ogs_pah (alle Winter / Prüfwinte
 Richards hält das Wasser länger oben: die Oberfläche bleibt abends häufiger nass, die
 Schneedecke verliert mehr Masse. Beides geht in die falsche Richtung. **Nicht übernommen**
 (Stationen allein reichen für das Urteil; die Profile laufen noch für die Härte-Varianten).
+
+### Runde 7 an den Profilen (Profil-Lauf 49086915279, Auswertung 49114886928)
+
+Werte: alle Winter / Prüfwinter 2025/26. Oberflächen: Treffer / Fehlalarm.
+
+| Kennzahl | r6_schl_ogs_pah | r7_rich | r7_hard_bel | r7_hard_asarc |
+|---|---|---|---|---|
+| Schneehöhe (cm) | −3.4 / −7.2 | −5.0 / −9.1 | = Basis | = Basis |
+| Wasserwert Modell/Profil | +0.29 / +0.18 | +0.23 / +0.05 | = Basis | = Basis |
+| mittlere Dichte (kg/m³) | +50 / +52 | +34 / +33 | = Basis | = Basis |
+| Dichte 0–5 cm | −42 / −50 | −60 / −69 | = Basis | = Basis |
+| Härte 0–5 / 10–20 / 20–50 cm (Stufen, alle) | −0.15 / −0.30 / −0.29 | −0.15 / −0.11 / −0.17 | +0.13 / +0.26 / +0.27 | +0.41 / +0.76 / +0.91 |
+| Streuung Härte 20–50 cm | 0.87 | 0.95 | **0.73** | 1.04 |
+| Tiefe erste harte Schicht (cm) | +3.1 / +3.4 | +3.3 / +3.6 | +2.5 / +2.6 | +2.0 / +1.3 (aber Fehlalarm 94 %) |
+| nass oben im Profil: erkennt / Fehlalarm | 64 / 20 % | 60 / 16 % | = Basis | = Basis |
+| SF MOIST | 41/7 · 42/8 | **50/10 · 50/10** | = Basis | = Basis |
+| SF MOIST Süd | 32 % · 33 % | **46 % · 48 %** | = Basis | = Basis |
+| SF HARD | 57/18 · 61/18 | 57/18 · 60/18 | 57/17 · 61/18 | 71/31 · 75/32 |
+| SF BREAKABLE | 28/17 · 28/17 | 24/16 · 25/16 | 28/18 · 28/18 | 16/11 · 16/12 |
+| SF Oberflächenreif | 14/4 · 8/2 | 10/3 · 6/2 | = Basis | = Basis |
+
+**Härte-Parametrisierung** (BELLAIRE, ASARC) ist in SNOWPACK nur Diagnose: Masse, Dichte,
+Temperatur und Kornform bleiben bitgleich. BELLAIRE kippt die Härte von leicht zu weich
+auf leicht zu hart, bei etwas kleinerer Streuung in der Tiefe. ASARC ist deutlich zu hart.
+Für die Oberflächenklassen bringt keine der beiden etwas: HARD und BREAKABLE bleiben bei
+BELLAIRE gleich, ASARC verschiebt nur von BREAKABLE nach HARD (mehr Fehlalarm).
+**Nicht übernommen.** Folgerung: die Härte-Fehler kommen nicht aus der Umrechnung, sondern
+aus Dichte und Korn darunter.
+
+**Richards** ist zwiespältig: bei den beobachteten Oberflächen erkennt es nass deutlich
+besser (MOIST 41 → 50 % Treffer bei 7 → 10 % Fehlalarm, Südhänge 32 → 46 %), in beiden
+Wintern. Gleichzeitig verliert es Schneehöhe (Prüfwinter −3.7 cm an den Stationen,
+−1.9 cm an den Profilen), die Stationen zeigen abends zu oft nasse Oberfläche, und im
+Profil sinkt «nass oben erkannt» von 64 auf 60 %. Nach der Regel (zweite Wahrheit
+widerspricht, Schneehöhe ausserhalb Toleranz) **nicht übernommen**. Der Befund heisst aber:
+die Nass-Information steckt im Wassertransport. Kandidat für ein späteres eigenes
+Oberflächen-Modul (Feuchte der obersten Zentimeter getrennt vom Massenhaushalt).
