@@ -350,3 +350,20 @@ Wasserwert hat (+0.28 statt +0.16 im Prüfwinter). Schlögl ist physikalisch kon
 Reif wichtiger ist als Wasserwert.
 
 Offen: Altschnee zu dicht (Setzung), nur über SNOWPACK-Quellcode lösbar; Reif-Feuchteschwelle (s5_hoar_rh090) nicht ausgewertet.
+
+## Runde 7 an den Stationen (49086915195): r6_schl_ogs_pah + Richards-Wassertransport
+
+Vergleich gegen die übernommene Basis r6_schl_ogs_pah (alle Winter / Prüfwinter 2025/26):
+
+| Kennzahl | r6_schl_ogs_pah | r7_rich | Toleranz | Urteil |
+|---|---|---|---|---|
+| Schneehöhe (cm) | +0.9 / −8.1 | −1.2 / −11.8 | ±3 cm | Prüfwinter −3.7 cm schlechter, **verletzt** |
+| Ausaperung (Tage) | +2.1 / −3.3 | +1.0 / −4.9 | 3 Tage | Prüfwinter 1.6 Tage früher, im Rahmen, aber falsche Richtung |
+| Schmelzen 18–20 UTC (gemessen 18–22 %) | 37 % | 43 % | – | schlechter (zu viel nasse Oberfläche abends) |
+| Schmelzen 15–17 UTC (gemessen 35 %) | 49 % | 54 % | – | schlechter |
+| Oberflächentemperatur Nacht klar + windstill | −1.6 / −0.5 | −2.3 / −1.2 | – | schlechter |
+| Neuschnee 24 h, Setzung 72 h | unverändert | unverändert | – | – |
+
+Richards hält das Wasser länger oben: die Oberfläche bleibt abends häufiger nass, die
+Schneedecke verliert mehr Masse. Beides geht in die falsche Richtung. **Nicht übernommen**
+(Stationen allein reichen für das Urteil; die Profile laufen noch für die Härte-Varianten).
