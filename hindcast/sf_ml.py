@@ -23,6 +23,10 @@ Prüfung:
   - Merkmalsgruppen einzeln dazu (S, S+W, S+W+T), damit sichtbar ist, was wirkt.
   - Mehrere Physik-Varianten (--exp): gleiche Ziele, gleiche Verfahren -> bringt bessere Physik
     nach dem Lernen noch etwas?
+  - --obs: (1) Beobachter-Übereinstimmung: Meldungen am selben Tag, auf ~1 km, gleiche Exposition ->
+    wie oft nennen zwei Meldungen dieselbe Kategorie (Obergrenze für «Anteil richtig»);
+    (2) Merkmalsgruppe O: Anteile der Kategorien in Meldungen der VORTAGE im Umkreis (gleiche Exposition),
+    nie vom selben Tag -> wie viel bringen Meldungen aus der Umgebung (setzt Live-Meldungen voraus).
 
 Datenschutz: Daten nur aus Secrets; ausgegeben werden nur Kennzahlen je Gruppe. Kein Modell wird
 gespeichert (Entscheid: vorerst nur intern).
@@ -60,10 +64,10 @@ def season_of(t):
     return f"{s}/{(s + 1) % 100:02d}"
 
 
-def labels():
+def labels(raw=None):
     import surf_obs as SO
     lab, seen = {}, set()
-    for r in SO.load():
+    for r in (raw if raw is not None else SO.load()):
         for side in ("north", "south", "flat"):
             c = r.get(side)
             if c not in CATS:
@@ -72,8 +76,81 @@ def labels():
             if key in seen:
                 continue
             seen.add(key)
-            lab[SO.point_id(r, side)] = {"y": CATS.index(c), "side": side, "t": r["t"]}
+            lab[SO.point_id(r, side)] = {"y": CATS.index(c), "side": side, "t": r["t"], "lat": r["lat"], "lon": r["lon"]}
     return lab
+
+
+SIDES = ("north", "south", "flat")
+OBS_WIN = [(1, 10.0), (3, 10.0), (3, 30.0)]   # (Vortage, Radius km)
+
+
+def obs_index(raw):
+    from collections import defaultdict as dd
+    by = dd(list)
+    for r in raw:
+        for side in SIDES:
+            c = r.get(side)
+            if c in CATS:
+                by[r["t"][:10]].append((r["lat"], r["lon"], SIDES.index(side), CATS.index(c)))
+    return {d: tuple(np.array(x) for x in zip(*v)) for d, v in by.items()}
+
+
+def obs_features(idx, lab, ids):
+    """Je Ziel und Fenster: Anteil jeder Kategorie unter den Meldungen der Vortage im Umkreis (gleiche Exposition)
+    und deren Anzahl. Nur Vortage, darum keine Überschneidung mit der Meldung selbst."""
+    from datetime import date, timedelta
+    K = len(CATS)
+    F = np.full((len(ids), len(OBS_WIN) * (K + 1)), MISS)
+    for j, pid in enumerate(ids):
+        L = lab[pid]
+        d0 = date.fromisoformat(L["t"][:10])
+        sd = SIDES.index(L["side"])
+        cl = math.cos(math.radians(L["lat"]))
+        for w, (nd, rad) in enumerate(OBS_WIN):
+            cnt = np.zeros(K)
+            for k in range(1, nd + 1):
+                v = idx.get((d0 - timedelta(days=k)).isoformat())
+                if v is None:
+                    continue
+                la, lo, s_, c_ = v
+                sel = (s_ == sd) & (((la - L["lat"]) * 111.2) ** 2 + ((lo - L["lon"]) * 111.2 * cl) ** 2 <= rad * rad)
+                cnt += np.bincount(c_[sel], minlength=K)
+            n = cnt.sum()
+            o = w * (K + 1)
+            if n > 0:
+                F[j, o:o + K] = cnt / n
+            F[j, o + K] = n
+    return F
+
+
+def observer_agreement(raw):
+    """Meldungen am selben Tag, Ort auf 0.01° (~1 km), gleiche Exposition, verschiedene Meldungen (Zeit oder Ort):
+    Anteil der Paare mit gleicher Kategorie, gesamt und je Kategorie; dazu mit zusammengelegten Nachbarn."""
+    from collections import defaultdict as dd
+    from itertools import combinations
+    grp = dd(dict)
+    for r in raw:
+        for side in SIDES:
+            c = r.get(side)
+            if c in CATS:
+                grp[(r["t"][:10], round(r["lat"], 2), round(r["lon"], 2), side)][(r["t"], r["lat"], r["lon"])] = CATS.index(c)
+    merge = {CATS.index(c): g for c, g in [("HARD", "H"), ("BREAKABLE", "H"), ("UNEVEN", "H"),
+                                            ("SURFACE_HOAR_SMALL", "R"), ("SURFACE_HOAR_LARGE", "R")]}
+    pairs, same, same_m, n_grp = 0, 0, 0, 0
+    per = np.zeros((len(CATS), 2))
+    for g in grp.values():
+        if len(g) < 2:
+            continue
+        n_grp += 1
+        v = list(g.values())
+        for a, b in combinations(v, 2):
+            pairs += 1
+            same += a == b
+            same_m += merge.get(a, a) == merge.get(b, b)
+            for x, y_ in ((a, b), (b, a)):
+                per[x, 0] += 1
+                per[x, 1] += x == y_
+    return n_grp, pairs, same, same_m, per
 
 
 def load(cl, pattern, lab, wx_keys=None, tr_keys=None):
@@ -204,7 +281,9 @@ def main(a):
     out.mkdir(parents=True, exist_ok=True)
     L = ["# Phase 2: Oberfläche aus beobachteten Schneeoberflächen lernen (intern)", ""]
     try:
-        lab = labels()
+        import surf_obs as SO
+        raw = SO.load()
+        lab = labels(raw)
     except SystemExit as ex:
         L.append(f"_übersprungen: {ex}_")
         (out / "sf_ml.md").write_text("\n".join(L) + "\n", encoding="utf-8")
@@ -228,6 +307,25 @@ def main(a):
     for c, nm in enumerate(CATS):
         L.append(f"| {nm} | " + " | ".join(str(int(((y_all == c) & (seas == w)).sum())) for w in winters) + " |")
     L.append("")
+    OB = None
+    if a.obs:
+        n_grp, pairs, same, same_m, per = observer_agreement(raw)
+        L += ["## Beobachter-Übereinstimmung (Obergrenze)", "",
+              f"{n_grp} Gruppen mit mindestens zwei Meldungen am selben Tag, auf ~1 km, gleiche Exposition; {pairs} Paare.", ""]
+        if pairs >= 30:
+            L += [f"- Gleiche Kategorie: **{100 * same / pairs:.0f} %** der Paare "
+                  f"(zum Vergleich: Anteil richtig des gelernten Modells, siehe unten).",
+                  f"- Mit zusammengelegten Nachbarn (hart/brüchig/uneben, Reif klein/gross): {100 * same_m / pairs:.0f} %.", "",
+                  "| Kategorie | Meldungen in Paaren | andere Meldung gleich |", "|---|---|---|"]
+            for c in range(len(CATS)):
+                if per[c, 0] >= 20:
+                    L.append(f"| {CATS[c]} | {int(per[c, 0])} | {100 * per[c, 1] / per[c, 0]:.0f} % |")
+            L += ["", "_Ein Teil der Paare kann von derselben Person stammen; die Zahl ist dann eher zu hoch._", ""]
+        idx = obs_index(raw)
+        OB = obs_features(idx, lab, common)
+        cov = [(OB[:, w * (len(CATS) + 1) + len(CATS)] > 0).mean() for w in range(len(OBS_WIN))]
+        L += ["Merkmalsgruppe O (Meldungen der Vortage, gleiche Exposition): Ziele mit mindestens einer Meldung im Fenster: "
+              + ", ".join(f"{nd} Tag(e) / {rad:.0f} km {100 * c:.0f} %" for (nd, rad), c in zip(OBS_WIN, cov)) + ".", ""]
     folds = [("A", "2024/25", "2025/26"), ("B", "2025/26", "2024/25")]
     folds = [f for f in folds if f[1] in winters and f[2] in winters]
     K = len(CATS)
@@ -243,12 +341,27 @@ def main(a):
         for nm, _ in exps:
             S, W, T = matrix(data[nm], common, wx_keys, tr_keys)
             groups = {"S": S, "S+W": np.hstack([S, W]), "S+W+T": np.hstack([S, W, T])}
+            if OB is not None:
+                groups["O"] = OB
+                groups["S+W+T+O"] = np.hstack([S, W, T, OB])
             ids_te = [i for i, k in zip(common, te) if k]
             res[(nm, "Physik-Übersetzung")] = phys_bin(data[nm], ids_te)
             maj = np.bincount(ytr, minlength=K).argmax()
             res[(nm, "Mehrheitsklasse")] = {c: np.full(te.sum(), c == maj) for c in range(K)}
             kinds = [("lgbm", "S+W+T"), ("rf", "S+W+T"), ("logreg", "S+W+T"), ("lgbm", "S+W"), ("lgbm", "S")] \
                 if nm == base else [("lgbm", "S+W+T")]
+            if OB is not None:
+                kinds = [k for k in kinds if k[0] == "lgbm"] + [("lgbm", "O"), ("lgbm", "S+W+T+O")]
+                if nm == base:
+                    # Persistenz: häufigste Kategorie der Vortage im engsten Fenster mit Meldungen, sonst Mehrheitsklasse
+                    Kc = len(CATS)
+                    pred = np.full(te.sum(), np.bincount(ytr, minlength=K).argmax())
+                    Ot = OB[te]
+                    for w in reversed(range(len(OBS_WIN))):
+                        o = w * (Kc + 1)
+                        has = Ot[:, o + Kc] > 0
+                        pred[has] = Ot[has, o:o + Kc].argmax(1)
+                    res[(nm, "Persistenz (Vortage)")] = {c: pred == c for c in range(K)}
             for kind, g in kinds:
                 X = groups[g]
                 P, m = fit_predict(kind, X[tr], ytr, X[te], K)
@@ -281,6 +394,16 @@ def main(a):
         L.append("| **Mittel Treffer − Fehlalarm** | | " + " | ".join(f"**{mean_j(pcs[k], classes):+.2f}**" for k in cols) + " |")
         acc = {k: float(np.mean([res[k][c][i] for i, c in enumerate(yte)])) for k in cols if "Physik" not in k[1]}
         L.append("| Anteil richtig (eine Klasse) | | " + " | ".join(f"{100 * acc[k]:.0f} %" if k in acc else "–" for k in cols) + " |")
+        if OB is not None:
+            lo2, hi2 = boot_diff(yte, days, res[(base, "lgbm S+W+T+O")], res[(base, "lgbm S+W+T")], classes)
+            dj2 = mean_j(pcs[(base, "lgbm S+W+T+O")], classes) - mean_j(pcs[(base, "lgbm S+W+T")], classes)
+            L += ["", f"Meldungen der Vortage dazu (S+W+T+O gegen S+W+T, {base}): {dj2:+.2f}, 95 %-Intervall {lo2:+.2f} bis {hi2:+.2f}."]
+            sel_o = OB[te][:, len(CATS)] > 0
+            if sel_o.sum() >= 200 and (~sel_o).sum() >= 200:
+                for lbl, msk in (("mit Meldung am Vortag ≤ 10 km", sel_o), ("ohne", ~sel_o)):
+                    a1 = per_class(yte[msk], {c: v[msk] for c, v in res[(base, "lgbm S+W+T")].items()})
+                    a2 = per_class(yte[msk], {c: v[msk] for c, v in res[(base, "lgbm S+W+T+O")].items()})
+                    L.append(f"- {lbl} (n {int(msk.sum())}): S+W+T {mean_j(a1, classes):+.2f}, S+W+T+O {mean_j(a2, classes):+.2f}")
         lo, hi = boot_diff(yte, days, best_bin, res[(base, "Physik-Übersetzung")], classes)
         dj = mean_j(pcs[(base, "lgbm S+W+T")], classes) - mean_j(pcs[(base, "Physik-Übersetzung")], classes)
         L += ["", f"LightGBM (S+W+T) gegen Physik-Übersetzung ({base}): {dj:+.2f}, 95 %-Intervall {lo:+.2f} bis {hi:+.2f} "
@@ -308,4 +431,5 @@ if __name__ == "__main__":
     ap.add_argument("--model-dir", required=True)
     ap.add_argument("--exp", action="append", required=True)
     ap.add_argument("--out", default="ml")
+    ap.add_argument("--obs", action="store_true")
     main(ap.parse_args())

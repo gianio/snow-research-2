@@ -70,7 +70,7 @@ jobs:
           print("physik_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in px))
           sx = c.get("sf_ml") or []
           print(f"sf_ml={'true' if sx else 'false'}")
-          print("sf_ml_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in sx))
+          print("sf_ml_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in sx) + (" --obs" if c.get("sf_ml_obs") else ""))
           print(f"kritik_exp={c.get('kritik_exp') or c.get('experiment') or 'c_kt_p120'}")
           print(f"lernkurve={'true' if c.get('lernkurve') else 'false'}")
           PY
