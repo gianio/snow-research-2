@@ -1,0 +1,144 @@
+name: Schneeklassen-Engine gegen SLF-Profile
+
+# snow-mapper-v17/snowclass (Regelwerk, 50 m, gemessenes MeteoSwiss-Wetter) an allen
+# SLF-Beobachterprofilen nachrechnen und die Klasse mit der beobachteten Oberfläche
+# vergleichen. Gesteuert durch hindcast/snowclass_control.json (ändern + pushen startet).
+#
+# Die Profile sind NICHT öffentlich: sie kommen nur als verschlüsseltes Artefakt
+# (schneeprofile-<Winter>-verschluesselt aus dem Lauf profile_run_id) und werden
+# mit dem Secret PROFILE_DATA_KEY im Runner entschlüsselt. Ergebnisse pro Profil
+# werden wieder verschlüsselt abgelegt; öffentlich sind nur zusammengefasste Zahlen.
+
+on:
+  push:
+    paths: ["hindcast/snowclass_control.json", ".github/workflows/snowclass-check.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: snowclass-check
+  cancel-in-progress: false
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.c.outputs.run }}
+      cells: ${{ steps.c.outputs.cells }}
+      model_repo: ${{ steps.c.outputs.model_repo }}
+      model_ref: ${{ steps.c.outputs.model_ref }}
+      run_id: ${{ steps.c.outputs.run_id }}
+      max: ${{ steps.c.outputs.max }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          c = json.load(open("hindcast/snowclass_control.json"))
+          n = int(c.get("shards") or 1)
+          cells = [{"season": int(s), "shard": k, "shards": n} for s in c["seasons"] for k in range(n)]
+          print(f"run={'true' if c.get('run', True) else 'false'}")
+          print(f"cells={json.dumps(cells)}")
+          print(f"model_repo={c.get('model_repo', 'gianio/snow-mapper-v17')}")
+          print(f"model_ref={c.get('model_ref') or 'main'}")
+          print(f"run_id={c['profile_run_id']}")
+          print(f"max={c.get('max_profiles') or ''}")
+          PY
+          { echo "### Kontrollfile"; echo '```json'; cat hindcast/snowclass_control.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  run:
+    needs: setup
+    if: needs.setup.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    name: winter ${{ matrix.season }} (${{ matrix.shard }}/${{ matrix.shards }})
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.cells) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ needs.setup.outputs.model_repo }}", ref: "${{ needs.setup.outputs.model_ref }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install numpy scipy pyproj rasterio pyyaml requests pillow cryptography
+      - name: Verschlüsselte Profile holen
+        uses: actions/download-artifact@v4
+        with:
+          name: schneeprofile-${{ matrix.season }}-verschluesselt
+          run-id: ${{ needs.setup.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: enc
+      - name: Entschlüsseln (nur im Runner)
+        env:
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+        run: |
+          if [ -z "$PROFILE_DATA_KEY" ]; then echo "::error::Secret PROFILE_DATA_KEY fehlt"; exit 1; fi
+          mkdir -p data
+          python hindcast/datafile.py decrypt enc/schneeprofile_${{ matrix.season }}.tar.gz.enc data/p.tar.gz > /dev/null
+          tar -xzf data/p.tar.gz -C data
+          rm -f data/p.tar.gz
+          echo "Profile: $(wc -l < data/profiles_${{ matrix.season }}.jsonl)"
+      - name: Wetter- und Geländecache
+        uses: actions/cache@v4
+        with:
+          path: data/snowclass_cache
+          key: snowclass-cache-${{ matrix.season }}-${{ matrix.shard }}-${{ github.run_id }}
+          restore-keys: |
+            snowclass-cache-${{ matrix.season }}-${{ matrix.shard }}-
+            snowclass-cache-${{ matrix.season }}-
+      - name: Engine an den Profilen rechnen
+        run: |
+          M=""; [ -n "${{ needs.setup.outputs.max }}" ] && M="--max ${{ needs.setup.outputs.max }}"
+          python -u hindcast/snowclass_check.py run --model-dir model --season ${{ matrix.season }} \
+            --profiles data/profiles_${{ matrix.season }}.jsonl --shard ${{ matrix.shard }}/${{ matrix.shards }} \
+            --cache data/snowclass_cache --out out/rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl $M
+      - name: Ergebnisse verschlüsseln
+        env:
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+        run: |
+          python hindcast/datafile.py encrypt out/rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl \
+            rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl.enc
+          rm -rf data/profiles_* data/profile_layers_* out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snowclass-rows-${{ matrix.season }}-${{ matrix.shard }}-verschluesselt
+          path: rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl.enc
+          retention-days: 30
+          compression-level: 0
+
+  report:
+    needs: [setup, run]
+    if: always() && needs.setup.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ needs.setup.outputs.model_repo }}", ref: "${{ needs.setup.outputs.model_ref }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install numpy pyyaml cryptography
+      - uses: actions/download-artifact@v4
+        with: {pattern: "snowclass-rows-*", path: enc, merge-multiple: true}
+      - name: Entschlüsseln und zusammenfassen
+        env:
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+        run: |
+          mkdir -p rows
+          for f in enc/*.enc; do python hindcast/datafile.py decrypt "$f" "rows/$(basename "$f" .enc)" > /dev/null; done
+          python hindcast/snowclass_check.py report --model-dir model --rows "rows/*.jsonl" --out snowclass_report.md
+          rm -rf rows enc
+          cat snowclass_report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snowclass-bericht
+          path: |
+            snowclass_report.md
+            snowclass_report.json
+          retention-days: 90

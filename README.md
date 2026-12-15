@@ -121,3 +121,14 @@ Modellprofile, Winter, Training/Test). Ergebnis: Job-Zusammenfassung und Artefak
 
 ## Tests
 `python -m pytest tests` (offline, ohne Requests an die Seite)
+
+## Schneeklassen-Engine gegen SLF-Profile (`hindcast/snowclass_check.py`)
+Rechnet die Regelwerk-Engine `snowclass` aus snow-mapper-v17 (50 m, gemessenes MeteoSwiss-Wetter,
+Stationen automatisch je Ort) an jedem SLF-Beobachterprofil zur Beobachtungszeit nach und vergleicht
+ihre Klasse mit der beobachteten Oberfläche (powder / crust / hard / wet / faceted / thin / none).
+
+Workflow *Schneeklassen-Engine gegen SLF-Profile* (`.github/workflows/snowclass-check.yml`), gesteuert
+durch `hindcast/snowclass_control.json`: holt die **verschlüsselten** Profil-Artefakte eines
+Profil-Laufs (`profile_run_id`), entschlüsselt sie nur im Runner (Secret `PROFILE_DATA_KEY`), rechnet
+pro Winter in Teilen parallel und legt die Ergebnisse pro Profil wieder verschlüsselt ab. Öffentlich ist
+nur der Bericht mit zusammengefassten Zahlen (Artefakt `snowclass-bericht`, auch in der Job-Übersicht).
