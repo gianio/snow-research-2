@@ -258,3 +258,63 @@ Treffer / Fehlalarm im Testwinter (A: 2025/26 · B: 2024/25):
 
 Karte (Artefakt, privat): App-Live-Lauf 13.12.2026 10 UTC, Raum Davos, Schwellen App-RF, ohne
 Nachführung (live nur 3 Community-Meldungen). Kruste «möglich» auf 98 % der verschneiten Fläche.
+
+## Skiklassen-Engine mit Ereignis-Logik (Hindcast 49534389246, Auswertung 49549799981)
+
+Neuer Hindcast c_kt_p120 (Physik wie App live), mit App-Zeitreihen an den SF-Punkten (app_ref 555bb30,
+Modellzeilen verschlüsselt). Engine je Hang und Tageszeit: genug Schnee → jetzt nass (Wasser oben;
+Sulz, wenn nachts gefroren) → letztes Ereignis (Schneefall / Schmelzen+Wiedergefrieren / Wind / Regen)
+→ sonst hart-gesetzt. Schwellen nur im Trainingswinter an SF geeicht. 38 190 SF-Ziele, 3646 SLF-Profile.
+Werte: A (Test 2025/26) · B (Test 2024/25).
+
+**Eine Klasse je Ort (Pulver/Nass/Kruste), Mittel Treffer − Fehlalarm**
+
+| | ski6 Regeln | ski6 RF live | Engine Startwerte | Engine geeicht | Physik-Übersetzung |
+|---|---|---|---|---|---|
+| Mittel T − F | +0.30 · +0.31 | +0.34 · +0.33 | +0.35 · +0.35 | **+0.40 · +0.37** | +0.36 · +0.29 |
+| Anteil richtig | 52 · 53 % | 49 · 52 % | 53 · 54 % | 60 · 59 % | – |
+| Kruste T/F | 65/37 · 67/37 % | 47/17 · 47/16 % | 55/31 · 54/28 % | 56/22 · 50/19 % | 58/19 · 44/18 % |
+| Nass T/F | 24/4 · 26/4 % | 35/6 · 33/7 % | 52/14 · 49/14 % | 46/11 · 43/10 % | 37/7 · 38/7 % |
+
+Engine geeicht gegen ski6 RF live: +0.06 (+0.04…+0.08) · +0.03 (+0.01…+0.05).
+
+**Mit Trefferquote-Tabelle (Ausgang × Exposition × Tageszeit) und Nachführung**
+
+| | ski6 Regeln | ski6 RF live | Engine | intern LightGBM |
+|---|---|---|---|---|
+| 8 Kategorien, Tabelle | +0.12 · +0.09 | +0.16 · +0.13 | +0.18 · +0.14 | +0.27 · +0.27 |
+| 8 Kategorien, + Nachführung | +0.39 · +0.41 | +0.40 · +0.41 | +0.40 · +0.41 | +0.42 · +0.44 |
+| G1 richtig, Tabelle | 61 · 61 % | 66 · 65 % | 65 · 64 % | 73 · 69 % |
+| G1 richtig, + Nachführung | 73 · 71 % | 74 · 72 % | 76 · 72 % | 78 · 76 % |
+
+Engine + Nachführung gegen ski6 RF live + Nachführung: +0.01 (−0.00…+0.03) · −0.00; gegen LightGBM
++ Nachführung: −0.08 · −0.09. Anzeige «sicher» (≥ 0.8) mit Nachführung: 34 % der Orte, dort 93 %
+richtig (A) · 60 % / 85 % (B).
+
+**SLF-Profile** (für die Engine nie Training; der App-RF wurde an ihnen gelernt): Mittel T − F
+ski6 Regeln +0.30, ski6 RF live +0.54, Engine +0.33 (A) / +0.31 (B); Kruste im Profil getroffen
+60 / 56 / 45 / 38 %.
+
+**Erfolgskriterien**
+
+- ≥ Physik-Übersetzung: als genannte Klasse ja (+0.04 · +0.08, gesichert); auf 8 Kategorien mit
+  Tabelle nein (+0.18 · +0.14 gegen +0.18).
+- Nahe LightGBM / 76 % mit Nachführung: 76 % in A, 72 % in B; LightGBM bleibt 0.08–0.09 vorne.
+  Gegen ski6 RF live + Nachführung kein Unterschied.
+- Kruste klar besser als RF: mehr Treffer (56/50 gegen 47 %), aber mehr Fehlalarm; T − F +0.34 · +0.31
+  gegen +0.30 · +0.31. Nicht klar.
+- SLF-Profile nicht schlechter: gegen ski6 Regeln ja, gegen RF live nein (verzerrt, aber Kruste im
+  Profil ist schwächer).
+
+**Befunde**
+
+- Die Eichung schaltet den Windzweig ab (scour 9, Krusten «Wind» und «Regen-Kälte» kommen kaum vor);
+  Zusatz uneben trifft nie. Wind-/Verfrachtungsmerkmale des Modells tragen an SF nichts.
+- Hart-gesetzt kommt selten vor (0.3–4 %); was nicht Pulver oder nass ist, endet fast immer als
+  Sonnenkruste.
+- Brechend gegen tragend: +0.03 · +0.02 → trägt nicht, nicht anzeigen. Reif: +0.04 · +0.12.
+- Gewinn gegenüber ski6 vor allem bei Nass (Wasser oben statt App-Label) und Pulver.
+- Fallbeispiel 13.12. 13 UTC: Modell ohne Wasser oben bis 1500 m (top_lw 0), unter ~1000 m schneefrei;
+  Engine Sonnenkruste auf Süd, sonst Pulver alt-locker; ski6 Regeln Kruste auf flach/Süd, RF überall
+  Pulver. Die Hindcast-Punkte rasten auf 900/1200/1500/1800/2100 m ein, das Band 1400–1600 m ist
+  nicht aufgelöst.
