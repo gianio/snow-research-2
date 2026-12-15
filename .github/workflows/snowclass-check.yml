@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: snowclass-check
@@ -31,6 +32,7 @@ jobs:
       model_ref: ${{ steps.c.outputs.model_ref }}
       patch: ${{ steps.c.outputs.patch }}
       max: ${{ steps.c.outputs.max }}
+      report_from: ${{ steps.c.outputs.report_from }}
     steps:
       - uses: actions/checkout@v4
       - id: c
@@ -53,7 +55,9 @@ jobs:
           s = json.load(open("seasons.json"))
           n = int(c.get("shards") or 1)
           cells = [{"season": int(x), "shard": k, "shards": n} for x in s["seasons"] for k in range(n)]
-          print(f"run={'true' if c.get('run', True) and cells else 'false'}")
+          rf = c.get("report_only_from_run") or ""
+          print(f"report_from={rf}")
+          print(f"run={'true' if c.get('run', True) and cells and not rf else 'false'}")
           print(f"cells={json.dumps(cells)}")
           print(f"model_repo={c.get('model_repo', 'gianio/snow-mapper-v17')}")
           print(f"model_ref={c.get('model_ref') or 'main'}")
@@ -123,7 +127,7 @@ jobs:
 
   report:
     needs: [setup, run]
-    if: always() && needs.setup.outputs.run == 'true'
+    if: always() && (needs.setup.outputs.run == 'true' || needs.setup.outputs.report_from != '')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -133,7 +137,16 @@ jobs:
         with: {python-version: "3.12"}
       - run: pip install numpy pyyaml cryptography
       - uses: actions/download-artifact@v4
+        if: needs.setup.outputs.report_from == ''
         with: {pattern: "snowclass-sf-rows-*", path: enc, merge-multiple: true}
+      - uses: actions/download-artifact@v4
+        if: needs.setup.outputs.report_from != ''
+        with:
+          pattern: "snowclass-sf-rows-*"
+          path: enc
+          merge-multiple: true
+          run-id: ${{ needs.setup.outputs.report_from }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Entschlüsseln und zusammenfassen
         env:
           PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
@@ -143,6 +156,7 @@ jobs:
           python hindcast/snowclass_check.py report --model-dir model --rows "rows/*.jsonl" --out snowclass_sf_bericht.md
           rm -rf rows enc
           cat snowclass_sf_bericht.md >> "$GITHUB_STEP_SUMMARY"
+          echo "----- Bericht (nur Kennzahlen) -----"; cat snowclass_sf_bericht.md
       - uses: actions/upload-artifact@v4
         with:
           name: snowclass-sf-bericht

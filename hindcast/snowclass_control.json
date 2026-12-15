@@ -5,5 +5,7 @@
   "model_ref": "df92d17a2cc44525e712dd013a48337fbea51948",
   "shards": 3,
   "patch_cells": 21,
-  "max_targets": null
+  "max_targets": null,
+  "report_only_from_run": 49614216124,
+  "_report_only": "Gesetzt: nichts rechnen, nur den Bericht aus den verschlüsselten Ergebnissen dieses Laufs neu erstellen (Kennzahlen auch ins Log)."
 }
