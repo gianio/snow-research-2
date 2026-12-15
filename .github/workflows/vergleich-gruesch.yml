@@ -1,0 +1,97 @@
+name: Vergleich Schneeklassen Grüsch
+
+# Vier Schneeklassen-Karten für den Ausschnitt Grüsch nebeneinander (hindcast/vergleich_gruesch.py):
+# Variante A wie in der App, Regelwerk (snowclass), Kombination, reine SNOWPACK-Klassen.
+# Läuft hier, weil Variante A Open-Meteo für die ganze Saison braucht. Das Ergebnis (HTML, keine
+# privaten Daten: nur Modellkarten aus öffentlichem Wetter und Gelände) wird auf diesen Branch
+# unter berichte/ zurückgeschrieben.
+
+on:
+  push:
+    paths: ["hindcast/vergleich_gruesch.py", "hindcast/vergleich_template.html", ".github/workflows/vergleich-gruesch.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vergleich-gruesch
+  cancel-in-progress: false
+
+env:
+  MODEL_REPO: gianio/snow-mapper-v17
+  MODEL_REF: 608d454c6847f7730df9538dfa26fea5b6108ef4
+  SNOWPACK_REF: master
+  PREFIX: ${{ github.workspace }}/snowpack-build/install
+  DATE: "2026-12-12"
+  DAYS: "3"
+
+jobs:
+  vergleich:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ env.MODEL_REF }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: SNOWPACK aus Cache
+        id: spcache
+        uses: actions/cache/restore@v4
+        with:
+          path: snowpack-build/install
+          key: snowpack-${{ runner.os }}-${{ env.SNOWPACK_REF }}-v1
+      - name: MeteoIO + SNOWPACK bauen
+        if: steps.spcache.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          git clone --depth 1 --branch "$SNOWPACK_REF" https://github.com/snowpack-model/snowpack.git snowpack-build/src
+          for m in meteoio snowpack; do
+            cmake -S "snowpack-build/src/Source/$m" -B "snowpack-build/b-$m" \
+              -DCMAKE_BUILD_TYPE=release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+              -DCMAKE_PREFIX_PATH="$PREFIX" -DMETEOIO_ROOT="$PREFIX"
+            cmake --build "snowpack-build/b-$m" -j"$(nproc)"
+            cmake --install "snowpack-build/b-$m"
+          done
+          rm -rf snowpack-build/src snowpack-build/b-*
+      - name: SNOWPACK sichern
+        if: steps.spcache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: snowpack-build/install
+          key: snowpack-${{ runner.os }}-${{ env.SNOWPACK_REF }}-v1
+      - run: pip install -r model/requirements.txt pyyaml h5py
+      - name: DEM aus Cache
+        id: dem
+        uses: actions/cache/restore@v4
+        with:
+          path: model/variant_a/data/dem
+          key: variant-a-dem-lv03-250m-v1
+      - name: DEM aus Copernicus bauen
+        if: steps.dem.outputs.cache-hit != 'true'
+        working-directory: model
+        run: python tools/make_variant_a_dem.py
+      - name: Vier Karten rechnen
+        run: |
+          python -u hindcast/vergleich_gruesch.py --model-dir model --date "$DATE" --days "$DAYS" \
+            --snowpack-bin "$PREFIX/bin/snowpack" --snowpack-libs "$PREFIX/lib" \
+            --wp-radius-km 20 --workers "$(nproc)" --out out/vergleich_gruesch 2>&1 | tee vergleich.log
+          test -f out/vergleich_gruesch/vergleich_gruesch.html
+      - name: Ergebnis auf den Branch zurückschreiben
+        run: |
+          mkdir -p berichte
+          cp out/vergleich_gruesch/vergleich_gruesch.html "berichte/vergleich_gruesch_${DATE}.html"
+          grep -v "^\s*$" vergleich.log | grep -v "Warning\|warn(" > "berichte/vergleich_gruesch_${DATE}.log.txt" || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add berichte/
+          git commit -m "Vergleich Grüsch ${DATE} (±${DAYS} Tage): vier Schneeklassen-Karten
+
+          Erzeugt vom Workflow ${{ github.workflow }}, Lauf ${{ github.run_id }}." || exit 0
+          git push origin "HEAD:${{ github.ref_name }}"
+      - name: Übersicht
+        if: always()
+        run: |
+          { echo "### Vergleich Grüsch"; echo '```'; tail -30 vergleich.log 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
