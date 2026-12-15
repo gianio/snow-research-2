@@ -146,7 +146,11 @@ def run_variant_a(terr, date, days, cache, workers, wp_radius_km, log):
 
     win = (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=days),)
     win = (win[0], win[0] + timedelta(hours=(2 * days + 1) * 24 - 1))
-    ss = VC.season_start(win[0])
+    # Saisonbeginn wie die App (1.9.), aber nicht früher, als Open-Meteo die Kurzfristprognosen
+    # aufbewahrt (~92 Tage zurück; der Antrieb beginnt 2 Tage vor dem Start)
+    earliest = (datetime.now(UTC) - timedelta(days=88)).replace(tzinfo=None, hour=0, minute=0, second=0,
+                                                                 microsecond=0)
+    ss = max(VC.season_start(win[0]), earliest)
     ng = subregions.load_national_grid()
     e0, n0, e1, n1 = terr.region.bounds
     Ec, Nc = (e0 + e1) / 2, (n0 + n1) / 2
@@ -154,7 +158,7 @@ def run_variant_a(terr, date, days, cache, workers, wp_radius_km, log):
            if math.hypot(w["e_lv95"] - Ec, w["n_lv95"] - Nc) <= wp_radius_km * 1000]
     runs = matrix.matrix_runs(wps)
     log(f"Variante A: {len(wps)} Wetterpunkte im Umkreis {wp_radius_km:.0f} km, {len(runs)} SNOWPACK-Läufe, "
-        f"Saisonbeginn {ss:%Y-%m-%d} (nackter Boden), Fenster {win[0]:%d.%m.} bis {win[1]:%d.%m. %H} UTC")
+        f"Saisonbeginn {ss:%Y-%m-%d} (nackter Boden; App: 1.9., Open-Meteo hält ~92 Tage), Fenster {win[0]:%d.%m.} bis {win[1]:%d.%m. %H} UTC")
     # gemessener Niederschlag der letzten Tage, wie live (falls erreichbar)
     obs_blocks = {}
     try:
@@ -200,7 +204,7 @@ def run_variant_a(terr, date, days, cache, workers, wp_radius_km, log):
     # Schatten mit Gelände rundherum (der Ausschnitt allein hätte am Rand keinen Horizont)
     shade = _shade_buffered(terr, win, VT, subregions)
     W, ci = matrix.build_weights(g, wps, runs, shade=shade)
-    return g, runs, results, layer_ts, W, ci, win
+    return g, runs, results, layer_ts, W, ci, win, ss
 
 
 def _shade_buffered(terr, win, VT, subregions):
@@ -423,12 +427,12 @@ def main():
         f"{frames[0].astimezone(ZRH):%d.%m. %H:%M} bis {frames[-1].astimezone(ZRH):%d.%m. %H:%M}")
 
     # 1 + 4  Variante A
-    g, runs, results, layer_ts, W, ci, win = run_variant_a(terr, a.date, a.days, cache, a.workers,
+    g, runs, results, layer_ts, W, ci, win, ss = run_variant_a(terr, a.date, a.days, cache, a.workers,
                                                            a.wp_radius_km, log)
     va_cls, va_mets = va_frames(g, runs, results, layer_ts, W, ci, frames)
     log(f"  Variante A: {len(va_cls)} Zeitpunkte gezeichnet")
     # 2  Regelbasiert (gleicher Saisonbeginn wie Variante A)
-    start = VC.season_start(win[0]).replace(tzinfo=UTC)
+    start = ss.replace(tzinfo=UTC)
     rules_out, rules_states, forms, valid_rules = run_rules(terr, params, start, frames[-1], frames, cache, log)
     # 3  Kombination
     comb = {}
