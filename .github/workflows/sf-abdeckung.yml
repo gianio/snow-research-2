@@ -1,0 +1,34 @@
+name: SF-Abdeckung (nur Anzahlen)
+
+# Wie viele beobachtete Schneeoberflächen (Secrets SF1..) liegen im Vergleichs-Ausschnitt und
+# -Zeitfenster? Gibt nur Anzahlen aus, keine einzelnen Meldungen.
+
+on:
+  push:
+    paths: ["hindcast/sf_abdeckung.py", ".github/workflows/sf-abdeckung.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zaehlen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install pyproj
+      - name: Zählen
+        env:
+          SF1: ${{ secrets.SF1 }}
+          SF2: ${{ secrets.SF2 }}
+          SF3: ${{ secrets.SF3 }}
+          SF4: ${{ secrets.SF4 }}
+          SF5: ${{ secrets.SF5 }}
+          SF6: ${{ secrets.SF6 }}
+          SF7: ${{ secrets.SF7 }}
+          SF8: ${{ secrets.SF8 }}
+          SF9: ${{ secrets.SF9 }}
+          SF10: ${{ secrets.SF10 }}
+        run: python hindcast/sf_abdeckung.py --bounds 2757000,1191000,2781000,1215000 --start 2026-12-09 --end 2026-12-15
