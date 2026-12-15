@@ -2,11 +2,14 @@
   "_hilfe": "Kontrollfile für 'Validierung gegen SLF-Profile'. Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "r6_schl_ogs_pah"
+    "c_kt_p120"
   ],
   "seasons": [
+    2022,
+    2023,
     2024,
-    2025
+    2025,
+    2026
   ],
   "season_range": [
     2016,
@@ -27,13 +30,44 @@
   "max_profiles": null,
   "max_runs": null,
   "profile_data_file": true,
-  "note": "Phase 2 Krusten-Test: neue Basis mit Krusten-Geschichte am Hang (cr_*) für die SF-Punkte",
-  "app_ref": null,
+  "note": "Skiklassen-Engine (Ereignis-Logik): App-Zeitreihen (app_digest + 6-h-Reihen) an SF-Punkten und SLF-Profilen, App main 555bb30; Modellzeilen verschlüsselt; Fall Grüsch 13.12.2026",
+  "app_ref": "555bb309469cc1148c40e427abd264b8fcfc58a6",
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
   "terrain": false,
   "field_points": false,
   "field_only": false,
   "sf_points": true,
-  "crust_features": true
+  "crust_features": true,
+  "encrypt_model": true,
+  "end_lag_days": 1,
+  "case_points": [
+    {
+      "name": "gruesch",
+      "lat": 46.965,
+      "lon": 9.66,
+      "times": [
+        "2026-12-13T07:00",
+        "2026-12-13T10:00",
+        "2026-12-13T13:00"
+      ],
+      "elevs": [
+        1000,
+        1200,
+        1400,
+        1600,
+        1800,
+        2000,
+        2200,
+        2400
+      ],
+      "aspects": [
+        "n",
+        "e",
+        "s",
+        "w",
+        "f"
+      ]
+    }
+  ]
 }

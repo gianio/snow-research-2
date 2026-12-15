@@ -83,7 +83,7 @@ jobs:
         if: steps.c.outputs.run == 'true'
         with: {python-version: "3.12"}
       - if: steps.c.outputs.run == 'true'
-        run: pip install numpy pandas scikit-learn lightgbm imbalanced-learn requests pdfminer.six pyyaml
+        run: pip install numpy pandas scikit-learn lightgbm imbalanced-learn requests pdfminer.six pyyaml cryptography
 
       - name: PDF-Cache 2016
         if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2016')
@@ -199,11 +199,16 @@ jobs:
         if: steps.c.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
         run: |
           mkdir -p dl/out
           for R in ${{ steps.c.outputs.source_runs }}; do
             gh run download "$R" -R "${{ github.repository }}" -p "model-*" -D "dl/r$R"
             # Lauf-Kennung anhängen: gleiche Dateinamen aus zwei Läufen dürfen sich nicht überschreiben
+            # verschlüsselte Modellzeilen (encrypt_model im Hindcast) entschlüsseln
+            find "dl/r$R" -name "model_*.tar.gz.enc" | while read -r f; do
+              python hindcast/datafile.py decrypt "$f" "${f%.enc}" && tar -xzf "${f%.enc}" -C "$(dirname "$f")" && rm -f "${f%.enc}" "$f"
+            done
             find "dl/r$R" -name "model_*.jsonl" | while read -r f; do cp "$f" "dl/out/$(basename "$f" .jsonl)_r$R.jsonl"; done
           done
           ls dl/out | wc -l

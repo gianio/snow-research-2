@@ -497,7 +497,7 @@ def app_digest(app_dir, pro_path, run, wp_json, want):
     Sonnenharsch (sun_crust_series) und classify_ski6 über slf_profiles.model_class.
     Je Profilzeit: {"m": Metriken, "k6", "mod" (7 Klassen), "label" (18er-Label), "ser"}."""
     C, SP, W = _load_app(app_dir)
-    mets = list(dict.fromkeys(list(SP.CAL_METS) + ["drift_load", "wind_scour"]))
+    mets = list(dict.fromkeys(list(SP.CAL_METS) + ["drift_load", "wind_scour"] + EV_EXTRA))
     fr_by = {t: _app_frames(datetime.fromisoformat(t)) for t in want}
     keep = {f for fs in fr_by.values() for f in fs}
     tmp = str(pro_path) + ".app.pro"
@@ -529,7 +529,73 @@ def app_digest(app_dir, pro_path, run, wp_json, want):
                   "label": qs[frs[-1]].get("label"), "frame": frs[-1].isoformat(), "wind": bool(hourly),
                   "ser": {"dt_h": float(APP_STEP_H),
                           "top_lw": [round(float(v), 2) for v in met[:, mets.index("top_lw")]],
-                          "hs": [round(float(v), 1) for v in met[:, mets.index("total_hs_cm")]]}}
+                          "hs": [round(float(v), 1) for v in met[:, mets.index("total_hs_cm")]]},
+                  "ev": _ev_series(met, mets)}
+    return out
+
+
+# Zusatz für die Ereignis-Engine (Skiklassen, ski_engine.py): weitere App-Metriken am letzten Bild und
+# 6-h-Reihen über die APP_SER_DAYS Tage vor dem Profil (Höchstwert bzw. letzter Wert je 6 h).
+EV_EXTRA = ["surface_hardness", "dens_0_20", "sh_surface", "powder_dd", "weak_layer_depth_cm"]
+EV_MAX = ["top_lw", "surface_lw", "wind_scour"]
+EV_LAST = ["total_hs_cm", "powder_depth_cm", "surface_density", "crust_thick_cm", "soft_top_cm", "mf_base_cm",
+           "refrozen", "powder_facet", "drift_load", "sun_crust", "surface_hardness", "dens_0_20"]
+EV_SLOT_H = 6
+
+
+def _ev_series(met, mets):
+    """{"last": {Metrik: Wert am letzten Bild}, Metrik: [6-h-Werte, ältester zuerst]}; das letzte Fenster
+    endet am letzten Bild."""
+    k = int(EV_SLOT_H / APP_STEP_H)
+    n = met.shape[0]
+    ends = list(range(n - 1, -1, -k))[::-1]
+    ev = {"slot_h": EV_SLOT_H, "last": {m: round(float(met[-1, mets.index(m)]), 3) for m in EV_EXTRA}}
+    for m in EV_MAX:
+        j = mets.index(m)
+        ev[m] = [round(float(met[max(0, e - k + 1):e + 1, j].max()), 2) for e in ends]
+    for m in EV_LAST:
+        j = mets.index(m)
+        ev[m] = [round(float(met[e, j]), 2) for e in ends]
+    return ev
+
+
+def weather_slots(smet_path, times, aspect, slope, days=APP_SER_DAYS, slot_h=EV_SLOT_H):
+    """Wetter am Hang in 6-h-Fenstern über `days` Tage vor jedem Zeitpunkt (ältestes zuerst, letztes endet
+    bei t): Schnee und Regen (mm Wasser), Luft max/min (°C), Wind max (m/s), Wind in den Hang (Lee > 0),
+    Einstrahlung (MJ/m², horizontal), Feuchte im Mittel. {Zeit-ISO: {Grösse: [Werte]}}."""
+    import bisect
+    ts, c = _read_smet(smet_path)
+    if not ts:
+        return {}
+    TA, RH, VW, DW = c.get("TA"), c.get("RH"), c.get("VW"), c.get("DW")
+    P, PH, IS = c.get("PSUM"), c.get("PSUM_PH"), c.get("ISWR")
+    n_sl = int(days * 24 / slot_h)
+    out = {}
+    for t in times:
+        k = bisect.bisect_right(ts, t)
+        if k == 0:
+            continue
+        f = {q: [] for q in ("snow", "rain", "ta_max", "ta_min", "vw_max", "lee", "iswr", "rh")}
+        for s_ in range(n_sl, 0, -1):
+            i1 = k - (s_ - 1) * slot_h
+            i0 = max(0, i1 - slot_h)
+            rng = range(max(0, i0), max(0, i1))
+            p = [(P[i] or 0.0) if P else 0.0 for i in rng]
+            ph = [(PH[i] or 0.0) if PH else 0.0 for i in rng]
+            ta = [TA[i] - 273.15 for i in rng if TA and TA[i] is not None]
+            vw = [VW[i] for i in rng if VW and VW[i] is not None]
+            lee = [_wind_on_slope(VW[i], DW[i], aspect, slope) for i in rng if VW and DW and VW[i] is not None and DW[i] is not None]
+            sw = [IS[i] for i in rng if IS and IS[i] is not None]
+            rh = [RH[i] for i in rng if RH and RH[i] is not None]
+            f["snow"].append(round(sum(a * (1 - b) for a, b in zip(p, ph)), 1))
+            f["rain"].append(round(sum(a * b for a, b in zip(p, ph)), 1))
+            f["ta_max"].append(round(max(ta), 1) if ta else None)
+            f["ta_min"].append(round(min(ta), 1) if ta else None)
+            f["vw_max"].append(round(max(vw), 1) if vw else None)
+            f["lee"].append(round(sum(lee) / len(lee), 1) if lee else None)
+            f["iswr"].append(round(sum(sw) * 3600 / 1e6, 2) if sw else None)
+            f["rh"].append(round(sum(rh) / len(rh), 2) if rh else None)
+        out[t.isoformat()] = f
     return out
 
 
@@ -745,6 +811,12 @@ def main(a):
                 if n_wx_fail <= 3:
                     print(f"  Wetter-Merkmale {rid}: {type(e).__name__}: {e}", flush=True)
                 wx = {}
+            wsl = {}
+            try:
+                wsl = weather_slots(meteo_dir / f"{rid}.smet", [t for _, t in targets[rid]], r.get("aspect"), r.get("slope"))
+            except Exception as e:                       # Zusatz, kein Abbruch
+                if n_wx_fail <= 3:
+                    print(f"  Wetter-Reihen {rid}: {type(e).__name__}: {e}", flush=True)
             tfe = {}
             if ter:
                 try:
@@ -764,7 +836,7 @@ def main(a):
                 fo.write(json.dumps({"profile_id": pid, "experiment": a.experiment, "season": a.season, "run": rid, "wp": r["wp"], "tile": r["tile"],
                                      "run_elev": r["elev"], "run_slope": r["slope"], "run_aspect": r["aspect"],
                                      "forcing": used.get(r["wp"]), "model": prof,
-                                     "wx": wx.get(t.isoformat()), "app": app.get(t.isoformat()),
+                                     "wx": wx.get(t.isoformat()), "app": app.get(t.isoformat()), "wxs": wsl.get(t.isoformat()),
                                      "terrain": tfe.get(pid)}) + "\n")
             if k % 25 == 0 or k == len(jobs):
                 el = time.time() - ts

@@ -54,6 +54,8 @@ jobs:
       field_only: ${{ steps.c.outputs.field_only }}
       sf_points: ${{ steps.c.outputs.sf_points }}
       crust: ${{ steps.c.outputs.crust }}
+      encrypt: ${{ steps.c.outputs.encrypt }}
+      cases: ${{ steps.c.outputs.cases }}
       obs_start: ${{ steps.c.outputs.obs_start }}
       obs_end: ${{ steps.c.outputs.obs_end }}
     steps:
@@ -117,7 +119,7 @@ jobs:
                   continue
               if need and not any(avail[s].get(m) for m in FINER.get(need, [need])):
                   continue
-              end = min(dt.date(s + 1, 7, 1), today - dt.timedelta(days=3))
+              end = min(dt.date(s + 1, 7, 1), today - dt.timedelta(days=int(c.get('end_lag_days') or 3)))
               # Laufbeginn: 1.9., oder der erste Tag, an dem min_forcing im Archiv liegt (Binärsuche bis 15.12.)
               run_start = dt.date(s, 9, 1)
               # Der Antrieb wird ab 2 Tage vor Laufbeginn geholt -> diesen Tag prüfen
@@ -157,6 +159,8 @@ jobs:
           print(f"field_only={'true' if c.get('field_only') else 'false'}")
           print(f"sf_points={'true' if c.get('sf_points') else 'false'}")
           print(f"crust={'1' if c.get('crust_features') else '0'}")
+          print(f"encrypt={'true' if c.get('encrypt_model') else 'false'}")
+          print(f"cases={'true' if c.get('case_points') else 'false'}")
           print(f"terrain={'true' if c.get('terrain') or any(known[e].get('run_mode') for e in exps) else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
@@ -205,6 +209,9 @@ jobs:
         run: |
           pip install rasterio
           python -u hindcast/sf_points.py --start ${{ matrix.start }} --end ${{ matrix.end }} --out data/profiles_${{ matrix.season }}.jsonl
+      - name: Fallbeispiele als Ziele (control.json case_points, ohne Beobachtung)
+        if: needs.setup.outputs.cases == 'true'
+        run: python -u hindcast/case_points.py --control hindcast/control.json --start ${{ matrix.start }} --end ${{ matrix.end }} --out data/profiles_${{ matrix.season }}.jsonl
       - name: PDF-Cache sichern
         if: always() && hashFiles('data/sds/**') != ''
         uses: actions/cache/save@v4
@@ -467,6 +474,17 @@ jobs:
             --out out/model_$T.jsonl --stats stats/model_$T.json $M \
             2>&1 | tee out/log_$T.txt
           { echo "### ${{ matrix.experiment }}, Winter ${{ matrix.season }}, Subregion ${{ matrix.tile }}"; echo '```json'; cat stats/model_$T.json; echo '```'; } >> $GITHUB_STEP_SUMMARY
+      - name: Modellzeilen verschlüsseln (öffentliches Repo; enthält Ziele an SF-Punkten und SLF-Profilen)
+        if: needs.setup.outputs.encrypt == 'true'
+        env:
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+        run: |
+          T=${{ matrix.experiment }}_${{ matrix.season }}_t${{ matrix.tile }}
+          if [ -z "$PROFILE_DATA_KEY" ]; then echo "::error::Secret PROFILE_DATA_KEY fehlt"; rm -f out/model_$T.jsonl; exit 1; fi
+          pip install cryptography
+          tar -czf out/model_$T.tar.gz -C out model_$T.jsonl
+          python hindcast/datafile.py encrypt out/model_$T.tar.gz out/model_$T.tar.gz.enc
+          rm -f out/model_$T.jsonl out/model_$T.tar.gz
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -478,7 +496,8 @@ jobs:
 
   report:
     needs: [setup, profiles, forcing, model]
-    if: always() && needs.setup.outputs.run == 'true'
+    # verschlüsselte Modellzeilen: kein Dashboard (Zeilen je Profil), Auswertung im ML-Pilot
+    if: always() && needs.setup.outputs.run == 'true' && needs.setup.outputs.encrypt != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
