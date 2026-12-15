@@ -46,7 +46,7 @@
   <button id="prev">◀</button><button id="play">▶ Abspielen</button><button id="next">▶</button>
   <input type="range" id="slider" min="0" value="0">
   <span id="when"></span>
-  <label class="mute">Deckkraft <input type="range" id="op" min="0" max="100" value="70" style="width:90px"></label>
+  <label class="mute">Deckkraft <input type="range" id="op" min="0" max="100" value="60" style="width:90px"></label>
 </div>
 <div id="grid"></div>
 <div id="below">
@@ -69,12 +69,14 @@ D.layers.forEach((Y, i) => {
   const el = document.createElement("div"); el.className = "cell";
   el.innerHTML = `<h2>${Y.title}</h2><div class="sub mute">${Y.sub}</div><div class="map" id="m${i}"></div><div class="leg" id="l${i}"></div>`;
   document.getElementById("grid").appendChild(el);
-  const m = L.map("m" + i, {zoomSnap: .25, attributionControl: i === 3});
-  L.tileLayer("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe-winter/default/current/3857/{z}/{x}/{y}.jpeg",
+  const m = L.map("m" + i, {zoomSnap: .25, attributionControl: i === 3, maxBounds: B, maxBoundsViscosity: 0.8});
+  // Grundkarte zuunterst: eingebettetes Bild der Landeskarte (läuft ohne Netz), sonst die Kacheln
+  if (D.basemap) L.imageOverlay("data:image/jpeg;base64," + D.basemap, B, {attribution: "© swisstopo", zIndex: 1}).addTo(m);
+  else L.tileLayer("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe-winter/default/current/3857/{z}/{x}/{y}.jpeg",
     {maxZoom: 18, attribution: "© swisstopo"}).addTo(m);
   m.fitBounds(B);
   const first = Y.img.findIndex(x => x);
-  overlays.push(L.imageOverlay("data:image/png;base64," + (Y.img[first >= 0 ? first : 0] || ""), B, {opacity: .7}).addTo(m));
+  overlays.push(L.imageOverlay("data:image/png;base64," + (Y.img[first >= 0 ? first : 0] || ""), B, {opacity: .6, zIndex: 2}).addTo(m));
   maps.push(m);
   m.on("click", e => pick(e.latlng));
 });

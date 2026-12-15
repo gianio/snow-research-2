@@ -48,7 +48,7 @@ ZRH = ZoneInfo("Europe/Zurich")
 UTC = timezone.utc
 
 # fünf gemeinsame Gruppen, um die Karten miteinander zu vergleichen
-GROUPS = ["Pulver", "Gesetzt / Wind", "Kruste / Hart", "Nass / Firn", "Kein / wenig Schnee"]
+GROUPS = ["Pulver", "Gesetzt / Wind", "Kruste / Hart", "Nass / Firn", "Kein Schnee"]
 
 
 def group_rules(key):
@@ -86,7 +86,7 @@ def frame_times(date, days, hours):
 # ------------------------------------------------------------------ 2 Regelbasiert
 
 
-def run_rules(terr, params, start, end, frames, cache, log):
+def run_rules(terr, params, start, end, frames, cache, log, region=None):
     """snowclass vom Saisonbeginn bis `end`; Zustand und Klasse zu jedem Zeitpunkt."""
     from snowclass import rulebook
     from snowclass.config import load_region
@@ -97,7 +97,7 @@ def run_rules(terr, params, start, end, frames, cache, log):
     from snowclass.terrain import WIND_DIRS
 
     pe, pr, pt = params["engine"], params["rules"], params["terrain"]
-    region = load_region("gruesch")
+    region = region or load_region("gruesch")
     sts = load_stations(sorted({s for v in region.stations.values() for s in v}), cache)
     src = StationDownscaler(sts, terr, region.stations, pe, start)
     log(f"Regelbasiert: Wetter {src.source}, {src.times[0]:%Y-%m-%d} bis {src.times[-1]:%Y-%m-%d %H} UTC")
@@ -226,10 +226,18 @@ def _shade_buffered(terr, win, VT, subregions):
     return s[b:b + ny, b:b + nx].astype(np.float32)
 
 
-def va_frames(g, runs, results, layer_ts, W, ci, want):
-    """Klassen der App (ski6) und reine SNOWPACK-Klassen (ski18) + Kennwerte pro Zelle."""
+def va_frames(g, runs, results, layer_ts, W, ci, want, no_thin=True):
+    """Klassen der App (ski6) und reine SNOWPACK-Klassen (ski18) + Kennwerte pro Zelle.
+
+    no_thin: die Regel «dünne Schneedecke» (Schneehöhe < THIN_COVER_HS = 20 cm) aus: jede Zelle
+    bekommt die Klasse ihrer Oberfläche; «kein Schnee» bleibt nur unter SK_THIN_POWDER_HS (3 cm,
+    App) bzw. 0.5 cm (ski18). Die Oberflächen-Korrektur (RF) darf «dünn» nicht wählen
+    (Gewicht 0), sie nimmt dann ihre nächste Klasse."""
     from scipy import sparse
     from variant_a import classify, matrix
+    if no_thin:
+        classify.THIN_COVER_HS = 0.0
+        classify.RF_W_THIN = 0.0
     from variant_a.gridding import METS
     want_naive = {t.astimezone(UTC).replace(tzinfo=None): t for t in want}
     cls = {}
@@ -263,6 +271,13 @@ def va_frames(g, runs, results, layer_ts, W, ci, want):
         m["_valid"] = valid
         mets[want_naive[dt]] = m
     return cls, mets
+
+
+def _mask(cls2d, valid_flat, shape):
+    """Zellen ohne Gewicht von Variante A: keine Aussage (255), damit «kein Schnee» (0) sichtbar bleibt."""
+    c = np.array(cls2d, np.uint8, copy=True)
+    c[~valid_flat.reshape(shape)] = 255
+    return c
 
 
 # ------------------------------------------------------------------ 3 Kombination
@@ -320,12 +335,73 @@ def _png_b64_rgb(arr):
     return base64.b64encode(buf.getvalue()).decode()
 
 
+WMTS = ("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe-winter/default/current/3857/"
+        "{z}/{x}/{y}.jpeg")
+
+
+def _basemap(bounds, max_px=2400):
+    """swisstopo-Winterkarte für die Bounds als ein JPEG (Web Mercator, genau auf die Bounds
+    zugeschnitten), base64. None, wenn die Kacheln nicht zu holen sind."""
+    import requests
+    from PIL import Image
+    (south, west), (north, east) = bounds
+
+    def px(lat, lon, z):
+        n = 256 * 2 ** z
+        x = (lon + 180) / 360 * n
+        s = math.sin(math.radians(lat))
+        y = (0.5 - math.log((1 + s) / (1 - s)) / (4 * math.pi)) * n
+        return x, y
+    z = 16
+    while z > 8:
+        x0, y0 = px(north, west, z); x1, y1 = px(south, east, z)
+        if x1 - x0 <= max_px:
+            break
+        z -= 1
+    tx0, ty0, tx1, ty1 = int(x0 // 256), int(y0 // 256), int(x1 // 256), int(y1 // 256)
+    mosaic = Image.new("RGB", ((tx1 - tx0 + 1) * 256, (ty1 - ty0 + 1) * 256), (240, 240, 240))
+    s = requests.Session()
+    s.headers["User-Agent"] = "snow-research-vergleich/1.0"
+    try:
+        for tx in range(tx0, tx1 + 1):
+            for ty in range(ty0, ty1 + 1):
+                r = s.get(WMTS.format(z=z, x=tx, y=ty), timeout=30)
+                r.raise_for_status()
+                mosaic.paste(Image.open(io.BytesIO(r.content)).convert("RGB"), ((tx - tx0) * 256, (ty - ty0) * 256))
+    except Exception as e:                                  # noqa: BLE001
+        print(f"  Grundkarte nicht geholt ({type(e).__name__}) -- Kacheln werden im Browser geladen")
+        return None
+    crop = mosaic.crop((round(x0 - tx0 * 256), round(y0 - ty0 * 256), round(x1 - tx0 * 256), round(y1 - ty0 * 256)))
+    buf = io.BytesIO()
+    crop.save(buf, "JPEG", quality=82, optimize=True)
+    print(f"  Grundkarte: Zoom {z}, {crop.size[0]} x {crop.size[1]} px, {len(buf.getvalue()) // 1024} KB")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def _inline_leaflet(html):
+    """Leaflet direkt einbetten, damit die Seite ohne Zugriff auf unpkg.com läuft."""
+    import requests
+    try:
+        css = requests.get("https://unpkg.com/leaflet@1.9.4/dist/leaflet.css", timeout=30).text
+        js = requests.get("https://unpkg.com/leaflet@1.9.4/dist/leaflet.js", timeout=30).text
+        if "Leaflet" not in js[:2000]:
+            raise ValueError("unerwartete Antwort")
+    except Exception as e:                                  # noqa: BLE001
+        print(f"  Leaflet nicht eingebettet ({type(e).__name__}) -- wird im Browser von unpkg geladen")
+        return html
+    html = html.replace('<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">',
+                        "<style>" + css + "</style>")
+    return html.replace('<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>',
+                        "<script>" + js.replace("</script>", "<\\/script>") + "</script>")
+
+
 def build_html(terr, frames, layers, out_path, meta):
     """layers: [{key, title, sub, legend:[{id,label,rgb}], frames:{t: (cls2d uint8, rule2d|None)}, nodata}]"""
     from snowclass.export import _warp, _warp_setup
     dst = _warp_setup(terr)
     south, west, north, east = dst[3]
-    payload = {"bounds": [[south, west], [north, east]], "meta": meta, "groups": GROUPS,
+    bounds = [[south, west], [north, east]]
+    payload = {"bounds": bounds, "meta": meta, "groups": GROUPS, "basemap": _basemap(bounds),
                "times": [t.isoformat() for t in frames], "layers": []}
     stats = {"share": {}, "agree": {}}
     grp_maps = {}
@@ -382,8 +458,8 @@ def build_html(terr, frames, layers, out_path, meta):
             gshare[k].append([round(float((G[ok] == j).mean()), 3) if ok.any() else 0 for j in range(len(GROUPS))])
     payload["gshare"] = gshare
     tpl = (Path(__file__).resolve().parent / "vergleich_template.html").read_text(encoding="utf-8")
-    Path(out_path).write_text(tpl.replace("/*__DATA__*/null", json.dumps(payload, ensure_ascii=False)),
-                              encoding="utf-8")
+    html = _inline_leaflet(tpl.replace("/*__DATA__*/null", json.dumps(payload, ensure_ascii=False)))
+    Path(out_path).write_text(html, encoding="utf-8")
 
 
 # ------------------------------------------------------------------ main
@@ -395,7 +471,11 @@ def main():
     ap.add_argument("--date", default="2026-12-12")
     ap.add_argument("--days", type=int, default=3)
     ap.add_argument("--hours", default="8,12,16")
-    ap.add_argument("--wp-radius-km", type=float, default=20.0)
+    ap.add_argument("--half-km", type=float, default=12.0,
+                    help="halbe Kantenlänge des Ausschnitts um Grüsch (12 = 24 x 24 km)")
+    ap.add_argument("--wp-radius-km", type=float, default=None,
+                    help="Wetterpunkte von Variante A im Umkreis (Standard: halbe Diagonale + 12 km)")
+    ap.add_argument("--keep-thin", action="store_true", help="Regel «wenig Schnee» behalten")
     ap.add_argument("--workers", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--snowpack-bin")
     ap.add_argument("--snowpack-libs")
@@ -421,19 +501,33 @@ def main():
     from variant_a import config as VC
 
     params = load_params()
-    terr = build_terrain(load_region("gruesch"), cache)
+    base = load_region("gruesch")
+    Ec = (base.bounds[0] + base.bounds[2]) / 2
+    Nc = (base.bounds[1] + base.bounds[3]) / 2
+    h = a.half_km * 1000
+    from snowclass.config import Region
+    region = Region(key=f"gruesch_{int(2 * a.half_km)}km", name=f"Grüsch ({2 * a.half_km:.0f} x {2 * a.half_km:.0f} km)",
+                    bounds=(Ec - h, Nc - h, Ec + h, Nc + h), res=base.res,
+                    horizon_buffer_m=base.horizon_buffer_m, weather_grid=base.weather_grid, stations=base.stations)
+    if a.wp_radius_km is None:
+        a.wp_radius_km = math.hypot(h, h) / 1000 + 12
+    if not a.keep_thin:
+        # Regelwerk: «Aper» nur noch ohne Schnee (< 3 cm), keine Schwelle nach Rauigkeit
+        params["rules"].update({"hs_min_base": 3.0, "hs_min_per_m_rough": 0.0, "hs_min_max": 3.0})
+    terr = build_terrain(region, cache)
     frames = frame_times(a.date, a.days, [int(h) for h in a.hours.split(",")])
-    log(f"Ausschnitt Grüsch, {terr.shape[1]} x {terr.shape[0]} Zellen à 50 m, {len(frames)} Zeitpunkte "
+    log(f"Ausschnitt {region.name}, {terr.shape[1]} x {terr.shape[0]} Zellen à 50 m, {len(frames)} Zeitpunkte "
         f"{frames[0].astimezone(ZRH):%d.%m. %H:%M} bis {frames[-1].astimezone(ZRH):%d.%m. %H:%M}")
 
     # 1 + 4  Variante A
     g, runs, results, layer_ts, W, ci, win, ss = run_variant_a(terr, a.date, a.days, cache, a.workers,
                                                            a.wp_radius_km, log)
-    va_cls, va_mets = va_frames(g, runs, results, layer_ts, W, ci, frames)
+    va_cls, va_mets = va_frames(g, runs, results, layer_ts, W, ci, frames, no_thin=not a.keep_thin)
     log(f"  Variante A: {len(va_cls)} Zeitpunkte gezeichnet")
     # 2  Regelbasiert (gleicher Saisonbeginn wie Variante A)
     start = ss.replace(tzinfo=UTC)
-    rules_out, rules_states, forms, valid_rules = run_rules(terr, params, start, frames[-1], frames, cache, log)
+    rules_out, rules_states, forms, valid_rules = run_rules(terr, params, start, frames[-1], frames, cache, log,
+                                                           region=region)
     # 3  Kombination
     comb = {}
     for t in frames:
@@ -445,17 +539,26 @@ def main():
     # Legenden
     leg_rules = [{"id": i, "label": f"{e} {l}", "rgb": list(rgb), "group": group_rules(k)}
                  for i, (k, l, e, rgb) in enumerate(SC.CLASSES)]
+    thin6 = VCL.SKI6_LABELS.index("thin_cover")
     leg6 = [{"id": i, "label": VCL.SKI6_DE[i], "rgb": list(VCL.SKI6_RGBA[i][:3]),
-             "group": group_label(VCL.SKI6_LABELS[i])} for i in range(1, len(VCL.SKI6_LABELS))]
+             "group": group_label(VCL.SKI6_LABELS[i])} for i in range(1, len(VCL.SKI6_LABELS))
+            if a.keep_thin or i != thin6]
     leg18 = [{"id": i, "label": VCL.SKI_DE[i] if i < len(VCL.SKI_DE) else VCL.SKI_LABELS[i],
               "rgb": list(VCL.SKI_RGBA.get(i, (128, 128, 128, 0))[:3]),
-              "group": group_label(VCL.SKI_LABELS[i])} for i in range(1, len(VCL.SKI_LABELS))]
+              "group": group_label(VCL.SKI_LABELS[i])} for i in range(1, len(VCL.SKI_LABELS))
+             if a.keep_thin or VCL.SKI_LABELS[i] != "thin_cover"]
+    # «kein Schnee» sichtbar machen (in der App durchsichtig): eigene Farbe in allen Karten
+    none_rgb = [146, 102, 66]
+    if not a.keep_thin:
+        leg6.insert(0, {"id": 0, "label": "kein Schnee (< 3 cm)", "rgb": none_rgb, "group": 4})
+        leg18.insert(0, {"id": 0, "label": "kein Schnee", "rgb": none_rgb, "group": 4})
     rules_tab = {r["id"]: f"{r['group']}{r['id']} {r['name']}" for r in rulebook.rules_table()}
     na6 = 0
     layers = [
         {"key": "app", "title": "1 · Variante A wie in der App",
          "sub": "SNOWPACK-Matrix, pro Zelle gewichtet wie die App, ski6 mit Oberflächen-Korrektur (RF)",
-         "legend": leg6, "nodata": na6, "frames": {t: (v[0], None) for t, v in va_cls.items()}},
+         "legend": leg6, "nodata": 255 if not a.keep_thin else na6,
+         "frames": {t: (_mask(v[0], va_mets[t]["_valid"], terr.shape), None) for t, v in va_cls.items()}},
         {"key": "rules", "title": "2 · Regelbasiert (snowclass)",
          "sub": "eigene Oberflächen-Physik pro 50-m-Zelle, MeteoSwiss-Messungen, 37 Regeln",
          "legend": leg_rules, "nodata": SC.NODATA, "frames": rules_out, "rules": rules_tab},
@@ -464,15 +567,20 @@ def main():
          "legend": leg_rules, "nodata": SC.NODATA, "frames": comb, "rules": rules_tab},
         {"key": "pure", "title": "4 · Reine SNOWPACK-Klassen (ski18)",
          "sub": "Klassen direkt aus dem SNOWPACK-Profil, feste Regeln, ohne Korrektur",
-         "legend": leg18, "nodata": 0, "frames": {t: (v[1], None) for t, v in va_cls.items()}},
+         "legend": leg18, "nodata": 255 if not a.keep_thin else 0,
+         "frames": {t: (_mask(v[1], va_mets[t]["_valid"], terr.shape), None) for t, v in va_cls.items()}},
     ]
-    meta = {"region": "Grüsch / Danusa (12 x 12 km, 50 m)", "date": a.date, "days": a.days,
+    meta = {"region": f"{region.name}, 50 m", "date": a.date, "days": a.days,
             "created": datetime.now(UTC).isoformat(), "va_runs": len(runs), "va_ok": len(results),
             "season_start": start.date().isoformat(),
             "notes": "Variante A lokal nachgerechnet: Saison ab nacktem Boden, kein mitgeführter Live-Zustand, "
-                     "keine IMIS-/Kalibrier-Korrektur des Niederschlags. Gruppen für den Vergleich: "
+                     "keine IMIS-/Kalibrier-Korrektur des Niederschlags. "
+                     + ("Regel «wenig / dünne Schneedecke» in allen Karten aus: jede Zelle mit Schnee bekommt die Klasse "
+                        "ihrer Oberfläche, «kein Schnee» nur unter 3 cm. " if not a.keep_thin else "")
+                     + "Gruppen für den Vergleich: "
                      + ", ".join(GROUPS) + "."}
     html = out / "vergleich_gruesch.html"
+    meta["basemap"] = "swisstopo Landeskarte Winter (eingebettet)"
     build_html(terr, frames, layers, html, meta)
     log(f"fertig in {time.time() - t_start:.0f} s -> {html}")
 

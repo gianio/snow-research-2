@@ -25,6 +25,8 @@ env:
   PREFIX: ${{ github.workspace }}/snowpack-build/install
   DATE: "2026-12-12"
   DAYS: "3"
+  HALF_KM: "12"          # 24 x 24 km um Grüsch
+  TAG: "24km_ohne-wenig-schnee"
 
 jobs:
   vergleich:
@@ -77,17 +79,17 @@ jobs:
         run: |
           python -u hindcast/vergleich_gruesch.py --model-dir model --date "$DATE" --days "$DAYS" \
             --snowpack-bin "$PREFIX/bin/snowpack" --snowpack-libs "$PREFIX/lib" \
-            --wp-radius-km 20 --workers "$(nproc)" --out out/vergleich_gruesch 2>&1 | tee vergleich.log
+            --half-km "$HALF_KM" --workers "$(nproc)" --out out/vergleich_gruesch 2>&1 | tee vergleich.log
           test -f out/vergleich_gruesch/vergleich_gruesch.html
       - name: Ergebnis auf den Branch zurückschreiben
         run: |
           mkdir -p berichte
-          cp out/vergleich_gruesch/vergleich_gruesch.html "berichte/vergleich_gruesch_${DATE}.html"
-          grep -v "^\s*$" vergleich.log | grep -v "Warning\|warn(" > "berichte/vergleich_gruesch_${DATE}.log.txt" || true
+          cp out/vergleich_gruesch/vergleich_gruesch.html "berichte/vergleich_gruesch_${TAG}_${DATE}.html"
+          grep -v "^\s*$" vergleich.log | grep -v "Warning\|warn(" > "berichte/vergleich_gruesch_${TAG}_${DATE}.log.txt" || true
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add berichte/
-          git commit -m "Vergleich Grüsch ${DATE} (±${DAYS} Tage): vier Schneeklassen-Karten
+          git commit -m "Vergleich Grüsch ${TAG} ${DATE} (±${DAYS} Tage): vier Schneeklassen-Karten
 
           Erzeugt vom Workflow ${{ github.workflow }}, Lauf ${{ github.run_id }}." || exit 0
           git push origin "HEAD:${{ github.ref_name }}"
