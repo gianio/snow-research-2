@@ -408,5 +408,854 @@
       "precip": 1.2
     },
     "beschreibung": "V6: wie c_kt_p120, Wolken-Langwelle k 1.0"
+  },
+  "t_hor": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "horizon_shade"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2
+    },
+    "run_mode": "horizon",
+    "beschreibung": "Gelände: c_kt_p120, ein Lauf je Profil mit dem echten Horizont des Profilorts (MeteoIO SHADE)"
+  },
+  "t_north": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2
+    },
+    "run_mode": "north",
+    "north_min": 0.2,
+    "beschreibung": "Gelände: c_kt_p120 am Nordhang gleicher Höhe und Neigung, nur für Profile mit >= 20 % Geländeschatten (wie die Karte mischt)"
+  },
+  "t_lee": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.68
+    },
+    "beschreibung": "Gelände: Niederschlag +40 % (Lee), sonst c_kt_p120"
+  },
+  "t_luv": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 0.84
+    },
+    "beschreibung": "Gelände: Niederschlag -30 % (Grat/Luv), sonst c_kt_p120"
+  },
+  "t_w06": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "wind_scale"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "wind": 0.6,
+      "wind_top": 0.6
+    },
+    "beschreibung": "Gelände: Wind x0.6 (Mulde, geschützt), sonst c_kt_p120"
+  },
+  "t_w14": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "wind_scale"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "wind": 1.4,
+      "wind_top": 1.4
+    },
+    "beschreibung": "Gelände: Wind x1.4 (Kuppe, Grat), sonst c_kt_p120"
+  },
+  "t_elem20": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "fine_top"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "new_elem": 0.02
+    },
+    "beschreibung": "Oberfläche grob: Neuschnee-Elemente 2 cm statt 0.5 cm (heute), sonst c_kt_p120"
+  },
+  "t_elem02": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "fine_top"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "min_elem": 0.001,
+      "new_elem": 0.002
+    },
+    "beschreibung": "Oberfläche fein: Neuschnee-Elemente 0.2 cm (Minimum 0.1 cm) statt 0.5 cm, sonst c_kt_p120"
+  },
+  "t_nocomb": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "fine_top"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "combine": false
+    },
+    "beschreibung": "Oberfläche fein: 0.5 cm wie heute, aber keine Zusammenlegung ähnlicher Elemente (COMBINE_ELEMENTS = FALSE)"
+  },
+  "s_p130": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.3
+    },
+    "beschreibung": "H2: Niederschlag x1.3 statt x1.2"
+  },
+  "s_z0_01": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01
+    },
+    "beschreibung": "H1: Rauigkeit 0.01 m statt 0.003 (mehr turbulenter Austausch)"
+  },
+  "s_zwart": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "hn_zwart"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2
+    },
+    "beschreibung": "H3/H5: Neuschneedichte nach Zwart (Wind, Temperatur)"
+  },
+  "s_kojima": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "VISCOSITY_MODEL": "KOJIMA"
+      }
+    },
+    "beschreibung": "H3: Setzung (Viskosität Kojima)"
+  },
+  "s_rain05": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "THRESH_RAIN": "0.5"
+      }
+    },
+    "beschreibung": "H2: Regen/Schnee-Schwelle 0.5 °C statt 1.2"
+  },
+  "s_rain20": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "THRESH_RAIN": "2.0"
+      }
+    },
+    "beschreibung": "H2: Regen/Schnee-Schwelle 2.0 °C statt 1.2"
+  },
+  "s_richards": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "WATERTRANSPORTMODEL_SNOW": "RICHARDSEQUATION"
+      }
+    },
+    "beschreibung": "H4: Wassertransport Richards statt Bucket"
+  },
+  "s_alb_ogs": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "ALBEDO_PARAMETERIZATION": "SCHMUCKI_OGS"
+      }
+    },
+    "beschreibung": "H6: Albedo Schmucki (optische Korngrösse)"
+  },
+  "s_metam_nied": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "METAMORPHISM_MODEL": "NIED"
+      }
+    },
+    "beschreibung": "H1/H4: Metamorphose NIED"
+  },
+  "s_hoar_vw5": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "HOAR_THRESH_VW": "5.0"
+      }
+    },
+    "beschreibung": "H1: Oberflächenreif bis 5 m/s Wind"
+  },
+  "s_erosion": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "snow_erosion"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2
+    },
+    "beschreibung": "H5: Winderosion (FREE)"
+  },
+  "s4_z0_005": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.005
+    },
+    "beschreibung": "P1-S4: Rauigkeit 0.005 m (zwischen 0.003 und 0.01)"
+  },
+  "s4_z0_02": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.02
+    },
+    "beschreibung": "P1-S4: Rauigkeit 0.02 m (obere Klammer)"
+  },
+  "s4_z0_01_nocomb": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "combine": false
+    },
+    "beschreibung": "P1-S4: Rauigkeit 0.01 m + keine Zusammenlegung der Oberflächenelemente (Schmelzen abends)"
+  },
+  "s4_z0_01_elem02": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002
+    },
+    "beschreibung": "P1-S4: Rauigkeit 0.01 m + Neuschnee-Elemente 0.2 cm (Schmelzen abends)"
+  },
+  "s4_wb05": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "wb_center"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "wb_center": 0.5
+    },
+    "beschreibung": "P1-S4: Regen/Schnee-Mittelpunkt Feuchttemperatur 0.5 °C statt 1.0"
+  },
+  "s4_wb15": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "wb_center"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "wb_center": 1.5
+    },
+    "beschreibung": "P1-S4: Regen/Schnee-Mittelpunkt Feuchttemperatur 1.5 °C statt 1.0"
+  },
+  "r2_best": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "wb_center"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "wb_center": 0.5
+    },
+    "beschreibung": "P1-S4 Runde 2: z0 0.01 + Neuschnee-Elemente 0.2 cm + Feuchttemperatur-Mittelpunkt 0.5 °C"
+  },
+  "r2_rich": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "wb_center",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "wb_center": 0.5,
+      "adv": {
+        "WATERTRANSPORTMODEL_SNOW": "RICHARDSEQUATION"
+      }
+    },
+    "beschreibung": "P1-S4 Runde 2: r2_best + Wassertransport Richards (Dichte)"
+  },
+  "r2_ogs": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "wb_center",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "wb_center": 0.5,
+      "adv": {
+        "ALBEDO_PARAMETERIZATION": "SCHMUCKI_OGS"
+      }
+    },
+    "beschreibung": "P1-S4 Runde 2: r2_best + Albedo Schmucki OGS (harte Oberflächen)"
+  },
+  "r2_hoar5": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "wb_center",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "wb_center": 0.5,
+      "adv": {
+        "HOAR_THRESH_VW": "5.0"
+      }
+    },
+    "beschreibung": "P1-S4 Runde 2: r2_best + Reif bis 5 m/s Wind"
+  },
+  "r3_ogs": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "adv": {
+        "ALBEDO_PARAMETERIZATION": "SCHMUCKI_OGS"
+      }
+    },
+    "beschreibung": "P1-S4 Runde 3: z0 0.01 + elem 0.2 cm + Albedo Schmucki OGS (Feuchttemperatur-Mittelpunkt 1.0 wie Basis)"
+  },
+  "r3_visc": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "adv": {
+        "VISCOSITY_MODEL": "CALIBRATION"
+      }
+    },
+    "beschreibung": "P1-S4 Runde 3: z0 0.01 + elem 0.2 cm + Viskosität CALIBRATION (Altschnee zu dicht, HS im Prüfwinter zu tief)"
+  },
+  "s5_stab_schl_uni": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "stability": "MO_SCHLOEGL_UNI"
+    },
+    "beschreibung": "P1 Runde 4: Basis + ATMOSPHERIC_STABILITY MO_SCHLOEGL_UNI (kalte klare Nächte)"
+  },
+  "s5_stab_schl_multi": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "stability": "MO_SCHLOEGL_MULTI"
+    },
+    "beschreibung": "P1 Runde 4: Basis + ATMOSPHERIC_STABILITY MO_SCHLOEGL_MULTI (kalte klare Nächte)"
+  },
+  "s5_stab_holtslag": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "stability": "MO_HOLTSLAG"
+    },
+    "beschreibung": "P1 Runde 4: Basis + ATMOSPHERIC_STABILITY MO_HOLTSLAG (kalte klare Nächte)"
+  },
+  "s5_stab_richardson": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "stability": "RICHARDSON"
+    },
+    "beschreibung": "P1 Runde 4: Basis + ATMOSPHERIC_STABILITY RICHARDSON (kalte klare Nächte)"
+  },
+  "s5_hn_bellaire": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "HN_DENSITY_PARAMETERIZATION": "BELLAIRE"
+      }
+    },
+    "beschreibung": "P1 Runde 4: Basis + Neuschneedichte BELLAIRE (Neuschnee oben zu locker)"
+  },
+  "s5_hn_pahaut": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "hn_pahaut"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2
+    },
+    "beschreibung": "P1 Runde 4: Basis + Neuschneedichte PAHAUT (Neuschnee oben zu locker)"
+  },
+  "s5_hoar_rh090": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "adv_set"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "adv": {
+        "HOAR_THRESH_RH": "0.90"
+      }
+    },
+    "beschreibung": "P1 Runde 4: Basis + Reif ab 90 % Feuchte statt 97 % (Reif zu selten)"
+  },
+  "r5_holt": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "stability": "MO_HOLTSLAG"
+    },
+    "beschreibung": "P1 Runde 5: z0 0.01 + elem 0.2 cm + Stabilität Holtslag (HS-Ausgleich)"
+  },
+  "r5_holt_ogs": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "adv_set",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "adv": {
+        "ALBEDO_PARAMETERIZATION": "SCHMUCKI_OGS"
+      },
+      "stability": "MO_HOLTSLAG"
+    },
+    "beschreibung": "P1 Runde 5: z0 0.01 + elem 0.2 cm + Schmucki-Albedo + Stabilität Holtslag"
+  },
+  "r5_schl_ogs": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "adv_set",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "adv": {
+        "ALBEDO_PARAMETERIZATION": "SCHMUCKI_OGS"
+      },
+      "stability": "MO_SCHLOEGL_UNI"
+    },
+    "beschreibung": "P1 Runde 5: z0 0.01 + elem 0.2 cm + Schmucki-Albedo + Stabilität Schlögl einfach"
+  },
+  "r6_holt_ogs_pah": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "adv_set",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "adv": {
+        "ALBEDO_PARAMETERIZATION": "SCHMUCKI_OGS",
+        "HN_DENSITY": "PARAMETERIZED",
+        "HN_DENSITY_PARAMETERIZATION": "PAHAUT"
+      },
+      "stability": "MO_HOLTSLAG"
+    },
+    "beschreibung": "P1 Runde 6: z0 0.01 + elem 0.2 cm + Schmucki-Albedo + Holtslag + Neuschneedichte PAHAUT"
+  },
+  "r6_schl_ogs_pah": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "adv_set",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "adv": {
+        "ALBEDO_PARAMETERIZATION": "SCHMUCKI_OGS",
+        "HN_DENSITY": "PARAMETERIZED",
+        "HN_DENSITY_PARAMETERIZATION": "PAHAUT"
+      },
+      "stability": "MO_SCHLOEGL_UNI"
+    },
+    "beschreibung": "P1 Runde 6: z0 0.01 + elem 0.2 cm + Schmucki-Albedo + Schlögl einfach + Neuschneedichte PAHAUT"
+  },
+  "r7_rich": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "adv_set",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "adv": {
+        "ALBEDO_PARAMETERIZATION": "SCHMUCKI_OGS",
+        "HN_DENSITY": "PARAMETERIZED",
+        "HN_DENSITY_PARAMETERIZATION": "PAHAUT",
+        "WATERTRANSPORTMODEL_SNOW": "RICHARDSEQUATION"
+      },
+      "stability": "MO_SCHLOEGL_UNI"
+    },
+    "beschreibung": "P1 Runde 7: neue Basis r6_schl_ogs_pah + Wassertransport Richards"
+  },
+  "r7_hard_bel": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "adv_set",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "adv": {
+        "ALBEDO_PARAMETERIZATION": "SCHMUCKI_OGS",
+        "HN_DENSITY": "PARAMETERIZED",
+        "HN_DENSITY_PARAMETERIZATION": "PAHAUT",
+        "HARDNESS_PARAMETERIZATION": "BELLAIRE"
+      },
+      "stability": "MO_SCHLOEGL_UNI"
+    },
+    "beschreibung": "P1 Runde 7: neue Basis r6_schl_ogs_pah + Härte-Parametrisierung BELLAIRE (nur Ausgabe)"
+  },
+  "r7_hard_asarc": {
+    "parts": [
+      "ilwr_cloud",
+      "ilwr_k",
+      "terrain_lw",
+      "precip_scale",
+      "roughness",
+      "fine_top",
+      "adv_set",
+      "stability"
+    ],
+    "params": {
+      "ilwr_k": 0.8,
+      "precip": 1.2,
+      "z0": 0.01,
+      "min_elem": 0.001,
+      "new_elem": 0.002,
+      "adv": {
+        "ALBEDO_PARAMETERIZATION": "SCHMUCKI_OGS",
+        "HN_DENSITY": "PARAMETERIZED",
+        "HN_DENSITY_PARAMETERIZATION": "PAHAUT",
+        "HARDNESS_PARAMETERIZATION": "ASARC"
+      },
+      "stability": "MO_SCHLOEGL_UNI"
+    },
+    "beschreibung": "P1 Runde 7: neue Basis r6_schl_ogs_pah + Härte-Parametrisierung ASARC (nur Ausgabe)"
   }
 }

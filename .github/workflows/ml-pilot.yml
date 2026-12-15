@@ -60,7 +60,21 @@ jobs:
           print(f"icon_hs={'true' if c.get('icon_hs') else 'false'}")
           print(f"icon_hs_from={c.get('icon_hs_from') or ''}")
           print(f"kk_calib={'false' if c.get('ski6_calib') is False else 'true'}")
+          print(f"terrain_eval={'true' if c.get('terrain_eval') else 'false'}")
+          print(f"schichten={'true' if c.get('schichten') else 'false'}")
+          print(f"kritik={'true' if c.get('kritik') else 'false'}")
+          print(f"label_rule={'true' if c.get('label_rule') else 'false'}")
+          print(f"field_eval={'true' if c.get('field_eval') else 'false'}")
+          px = c.get("physik_exps") or []
+          print(f"physik={'true' if px else 'false'}")
+          print("physik_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in px))
+          sx = c.get("sf_ml") or []
+          print(f"sf_ml={'true' if sx else 'false'}")
+          print("sf_ml_args=" + " ".join(f'--exp {e}="dl/out/model_{e}_*.jsonl"' for e in sx) + (" --obs" if c.get("sf_ml_obs") else "") + (" --dichte" if c.get("sf_ml_dichte") else "") + (" --krusten" if c.get("sf_ml_krusten") else "") + (" --spez" if c.get("sf_ml_spez") else "") + (" --assim" if c.get("sf_ml_assim") else "") + (" --skiklassen --rf rf_app.json.gz" if c.get("sf_ml_rf_ref") else ""))
+          print(f"sf_ml_rf_ref={c.get('sf_ml_rf_ref') or ''}")
+          print(f"kritik_exp={c.get('kritik_exp') or c.get('experiment') or 'c_kt_p120'}")
           print(f"lernkurve={'true' if c.get('lernkurve') else 'false'}")
+          print(f"ski_engine={'true' if c.get('ski_engine') else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -70,7 +84,7 @@ jobs:
         if: steps.c.outputs.run == 'true'
         with: {python-version: "3.12"}
       - if: steps.c.outputs.run == 'true'
-        run: pip install numpy pandas scikit-learn lightgbm imbalanced-learn requests pdfminer.six pyyaml
+        run: pip install numpy pandas scikit-learn lightgbm imbalanced-learn requests pdfminer.six pyyaml cryptography
 
       - name: PDF-Cache 2016
         if: steps.c.outputs.run == 'true' && contains(steps.c.outputs.seasons, '2016')
@@ -186,11 +200,17 @@ jobs:
         if: steps.c.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
         run: |
           mkdir -p dl/out
           for R in ${{ steps.c.outputs.source_runs }}; do
             gh run download "$R" -R "${{ github.repository }}" -p "model-*" -D "dl/r$R"
-            find "dl/r$R" -name "model_*.jsonl" -exec cp {} dl/out/ \;
+            # Lauf-Kennung anhängen: gleiche Dateinamen aus zwei Läufen dürfen sich nicht überschreiben
+            # verschlüsselte Modellzeilen (encrypt_model im Hindcast) entschlüsseln
+            find "dl/r$R" -name "model_*.tar.gz.enc" | while read -r f; do
+              python hindcast/datafile.py decrypt "$f" "${f%.enc}" && tar -xzf "${f%.enc}" -C "$(dirname "$f")" && rm -f "${f%.enc}" "$f"
+            done
+            find "dl/r$R" -name "model_*.jsonl" | while read -r f; do cp "$f" "dl/out/$(basename "$f" .jsonl)_r$R.jsonl"; done
           done
           ls dl/out | wc -l
 
@@ -314,6 +334,80 @@ jobs:
         run: |
           python -u hindcast/ski6_calib.py --app-dir app --rows ml/ski6_rows.json --out ml
           cat ml/ski6_calib.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Stationsdaten (Schneehöhe IMIS/SMN) aus Cache
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.terrain_eval == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: obs
+          key: obs-hist-v2-2022-08-25-2026-07-02
+      - name: "Gelände ohne Alpine3D: Schatten, Lee/Luv, Wind, Sx, Stationsschneehöhe"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.terrain_eval == 'true'
+        run: |
+          O=""; [ -f obs/obs_hist.npz ] && O="--obs obs/obs_hist.npz"
+          python -u hindcast/terrain_eval.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --out-glob "dl/out/model_{e}_*.jsonl" $O --out ml
+          cat ml/terrain_eval.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "Physik-Messbogen: Profile und beobachtete Oberflächen (SNOWPACK direkt)"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.physik == 'true'
+        env: {SF1: "${{ secrets.SF1 }}", SF2: "${{ secrets.SF2 }}", SF3: "${{ secrets.SF3 }}", SF4: "${{ secrets.SF4 }}", SF5: "${{ secrets.SF5 }}", SF6: "${{ secrets.SF6 }}"}
+        run: |
+          python -u hindcast/physik_profile.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            ${{ steps.c.outputs.physik_args }} --out ml
+          cat ml/physik_profile.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "Phase 2: Oberfläche aus beobachteten Schneeoberflächen lernen (intern, kein Modell gespeichert)"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.sf_ml == 'true'
+        env: {SF1: "${{ secrets.SF1 }}", SF2: "${{ secrets.SF2 }}", SF3: "${{ secrets.SF3 }}", SF4: "${{ secrets.SF4 }}", SF5: "${{ secrets.SF5 }}", SF6: "${{ secrets.SF6 }}"}
+        run: |
+          # App-Random-Forest (öffentliche Datei der App) für die Skiklassen-Engine
+          if [ -n "${{ steps.c.outputs.sf_ml_rf_ref }}" ]; then
+            curl -fsSL "https://raw.githubusercontent.com/gianio/snow-mapper-v17/${{ steps.c.outputs.sf_ml_rf_ref }}/variant_a/data/surface_rf.json.gz" -o rf_app.json.gz
+          fi
+          python -u hindcast/sf_ml.py --model-dir model ${{ steps.c.outputs.sf_ml_args }} --out ml
+          cat ml/sf_ml.md >> "$GITHUB_STEP_SUMMARY"
+      - name: App-Stand für die Skiklassen-Engine
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.ski_engine == 'true'
+        uses: actions/checkout@v4
+        with: {repository: gianio/snow-mapper-v17, ref: "${{ steps.c.outputs.app_ref }}", path: app_se}
+      - name: "Skiklassen-Engine: Ereignis-Logik gegen SF und SLF-Profile (intern, kein Modell gespeichert)"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.ski_engine == 'true'
+        env: {SF1: "${{ secrets.SF1 }}", SF2: "${{ secrets.SF2 }}", SF3: "${{ secrets.SF3 }}", SF4: "${{ secrets.SF4 }}", SF5: "${{ secrets.SF5 }}", SF6: "${{ secrets.SF6 }}"}
+        run: |
+          cp app_se/variant_a/data/surface_rf.json.gz rf_se.json.gz
+          python -u hindcast/ski_engine.py --model-dir model --app-dir app_se --rf rf_se.json.gz \
+            --exp "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --profiles "data/profiles_*.jsonl" \
+            --cases hindcast/control.json --out ml
+          cat ml/ski_engine.md >> "$GITHUB_STEP_SUMMARY"
+      - name: "Feldpunkte: Modell und App gegen Skifahrer-Urteile (Punkte aus Secret)"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.field_eval == 'true'
+        env: {FP_DATA: "${{ secrets.FIELD_POINTS }}"}
+        run: |
+          python -u hindcast/field_points.py --start 2016-09-01 --end 2099-01-01 --out data/field_points.jsonl --replace
+          python -u hindcast/field_eval.py --model-dir model --profiles "data/profiles_*.jsonl" --points data/field_points.jsonl \
+            --exp "dl/out/model_${{ steps.c.outputs.kritik_exp }}_*.jsonl" --out ml
+          rm -f data/field_points.jsonl
+          tee -a "$GITHUB_STEP_SUMMARY" < ml/field_eval.md > /dev/null
+      - name: "Vorschlag 1 + 4: Label-Regel und Entscheidungsgewichte"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.label_rule == 'true'
+        run: |
+          python -u hindcast/label_rule.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --exp "dl/out/model_${{ steps.c.outputs.kritik_exp }}_*.jsonl" --out ml
+          tee -a "$GITHUB_STEP_SUMMARY" < ml/label_rule.md > /dev/null
+      - name: "Kritische Prüfung: Auswahl, Höhenraster, Label-Regel, stetige Grössen, Mass, Rangfolge, Tageszeit"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.kritik == 'true'
+        run: |
+          python -u hindcast/kritik_eval.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --exp "dl/out/model_${{ steps.c.outputs.kritik_exp }}_*.jsonl" --out ml
+          tee -a "$GITHUB_STEP_SUMMARY" < ml/kritik.md > /dev/null
+      - name: "Schichten: Kornform, Härte, Dichte je Experiment (compare.py, nur Aggregate)"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.schichten == 'true'
+        run: |
+          python -u hindcast/compare.py --model-dir model --profiles "data/profiles_*.jsonl" \
+            --model "dl/out/model_*.jsonl" --out-dir cmp --title "Auflösung der Oberfläche und Gelände"
+          mkdir -p ml && cp cmp/report.md ml/schichten_report.md
+          tee -a "$GITHUB_STEP_SUMMARY" < ml/schichten_report.md
+      - name: Keine Zeilen je Profil ins Artefakt
+        if: always() && steps.c.outputs.run == 'true'
+        run: rm -f ml/ski6_rows.json
       - uses: actions/upload-artifact@v4
         if: always() && steps.c.outputs.run == 'true'
         with: {name: ml-pilot, path: ml/, retention-days: 90}

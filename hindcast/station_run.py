@@ -38,8 +38,14 @@ def stations(D, season_t0, season_t1, chunk):
     k0 = max(0, int((season_t0 - t0).total_seconds() // 3600))
     k1 = min(D["data"].shape[2], int((season_t1 - t0).total_seconds() // 3600))
     iq_tss, iq_hs = D["qs"].index("tss"), D["qs"].index("hs")
+    iq_lw = D["qs"].index("ilwr") if "ilwr" in D["qs"] else None
     out = []
     for i, code in enumerate(D["code"]):
+        # SwissMetNet ab 1000 m mit gemessener Langwelle: Antrieb (Langwelle) prüfen
+        if D["net"][i] == "SMN" and iq_lw is not None and float(D["elev"][i]) >= 1000 \
+                and np.isfinite(D["data"][i, iq_lw, k0:k1]).mean() >= 0.3:
+            out.append(i)
+            continue
         if D["net"][i] != "IMIS" or D["type"][i] != "SNOW_FLAT":
             continue
         tss = D["data"][i, iq_tss, k0:k1]
@@ -49,6 +55,22 @@ def stations(D, season_t0, season_t1, chunk):
         out.append(i)
     j, n = (int(x) for x in chunk.split("/"))
     return [i for k, i in enumerate(out) if k % n == j]
+
+
+# Spalten der SNOWPACK-.met (Anfang des Namens, klein geschrieben)
+MET_COLS = {"tss": ("modeled surface temperature", "modelled surface temperature"),
+            "hs": ("modelled snow depth", "modeled snow depth"), "ta": ("air temperature",),
+            "ilwr": ("incoming longwave radiation",), "olwr": ("outgoing longwave radiation",),
+            "iswr": ("incoming shortwave radiation",), "rswr": ("reflected shortwave radiation",),
+            "albedo": ("modelled surface albedo",), "qs": ("sensible heat",), "ql": ("latent heat",),
+            "hn24": ("height of new snow hn",), "hn72": ("3d sum of daily height of new snow",),
+            "swe": ("swe (of snowpack)",), "hoar": ("surface hoar size",), "lwc": ("liquid water content (of snowpack)",),
+            "crust": ("crust thickness",), "melt": ("melted mass",), "refreeze": ("refrozen mass",),
+            "t1": ("temperature 1 (modelled)",), "t2": ("temperature 2 (modelled)",), "t3": ("temperature 3 (modelled)",),
+            "t4": ("temperature 4 (modelled)",), "t5": ("temperature 5 (modelled)",)}
+# Feste Positionen der Modell-Temperaturen: 25/50/100 cm über Boden (wie IMIS TS25/50/100), 10/20 cm unter der Oberfläche
+FIXED_POSITIONS = "0.25 0.5 1.0 -0.1 -0.2"
+OBS_Q = ("tss", "hs", "ta", "vw", "ilwr", "ts25", "ts50", "ts100", "rswr")
 
 
 def read_met(path):
@@ -87,9 +109,10 @@ def read_met(path):
                 pass
         return None
     times = [_t(r[1]) for r in rows]
-    return {"time": times, "tss": col("modeled surface temperature", "modelled surface temperature"),
-            "hs": col("modelled snow depth", "modeled snow depth"), "ta": col("air temperature"),
-            "names": [n.strip() for n in names]}
+    out = {"time": times, "names": [n.strip() for n in names]}
+    for k, parts in MET_COLS.items():
+        out[k] = col(*parts)
+    return out
 
 
 def _run(args):
@@ -187,11 +210,15 @@ def main(a):
         txt = f.read_text()
         txt = txt.replace("PROF_WRITE = TRUE", "PROF_WRITE = FALSE")
         txt = txt.replace("TS_WRITE = FALSE", "TS_WRITE = TRUE\nTS_FORMAT = MET\nTS_DAYS_BETWEEN = 0.041666667\nTS_START = 0.0")
+        if "[SnowpackAdvanced]" in txt:
+            txt = txt.replace("[SnowpackAdvanced]", f"[SnowpackAdvanced]\nFIXED_POSITIONS = {FIXED_POSITIONS}", 1)
+        else:
+            txt += f"\n[SnowpackAdvanced]\nFIXED_POSITIONS = {FIXED_POSITIONS}\n"
         f.write_text(txt)
         jobs.append((model_dir, str(f), s1.strftime("%Y-%m-%dT%H:%M"), str(runs_dir / r["id"])))
     hours = [(s0 + timedelta(hours=k)).strftime("%Y-%m-%dT%H:%M") for k in range(int((s1 - s0).total_seconds() // 3600))]
     k0 = int((s0 - D["t0"]).total_seconds() // 3600)
-    iq = {q: D["qs"].index(q) for q in ("tss", "hs", "ta", "vw")}
+    iq = {q: D["qs"].index(q) for q in OBS_Q if q in D["qs"]}
     n_ok, fails = 0, []
     ts = time.time()
     with open(a.out, "w") as fo, ProcessPoolExecutor(max_workers=a.workers or os.cpu_count() or 4) as ex:
@@ -210,10 +237,12 @@ def main(a):
             code = rid[2:-2]
             i = D["code"].index(code)
             pos = {t: j for j, t in enumerate(met["time"])}
-            mod_tss = [met["tss"][pos[t]] if t in pos else None for t in hours]
-            mod_hs = [met["hs"][pos[t]] if t in pos else None for t in hours]
+            mod = {k: [met[k][pos[t]] if t in pos else None for t in hours] for k in MET_COLS}
+            mod_tss, mod_hs = mod["tss"], mod["hs"]
 
             def obs(q):
+                if q not in iq:
+                    return [None] * len(hours)
                 v = D["data"][i, iq[q], max(0, k0):max(0, k0) + len(hours)].astype(float)
                 return [None if not np.isfinite(x) else round(float(x), 2) for x in v] + [None] * (len(hours) - len(v))
             cc = None
@@ -231,6 +260,9 @@ def main(a):
                                  "elev": float(D["elev"][i]), "lat": float(D["lat"][i]), "lon": float(D["lon"][i]),
                                  "t0": hours[0], "mod_tss": mod_tss, "mod_hs": mod_hs,
                                  "obs_tss": obs("tss"), "obs_hs": obs("hs"), "obs_ta": obs("ta"), "obs_vw": obs("vw"),
+                                 "net": str(D["net"][i]),
+                                 "mod": {k: v for k, v in mod.items() if k not in ("tss", "hs")},
+                                 "obs": {q: obs(q) for q in OBS_Q if q not in ("tss", "hs", "ta", "vw")},
                                  "cloud": cc, "icon_hs": icon_hs}) + "\n")
             if k % 10 == 0 or k == len(jobs):
                 print(f"  SNOWPACK {k}/{len(jobs)} ({n_ok} ok) {time.time() - ts:.0f}s", flush=True)

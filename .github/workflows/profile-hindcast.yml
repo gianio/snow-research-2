@@ -49,6 +49,13 @@ jobs:
       also: ${{ steps.c.outputs.also }}
       app_ref: ${{ steps.c.outputs.app_ref }}
       needs_obs: ${{ steps.c.outputs.needs_obs }}
+      terrain: ${{ steps.c.outputs.terrain }}
+      field_points: ${{ steps.c.outputs.field_points }}
+      field_only: ${{ steps.c.outputs.field_only }}
+      sf_points: ${{ steps.c.outputs.sf_points }}
+      crust: ${{ steps.c.outputs.crust }}
+      encrypt: ${{ steps.c.outputs.encrypt }}
+      cases: ${{ steps.c.outputs.cases }}
       obs_start: ${{ steps.c.outputs.obs_start }}
       obs_end: ${{ steps.c.outputs.obs_end }}
     steps:
@@ -112,7 +119,7 @@ jobs:
                   continue
               if need and not any(avail[s].get(m) for m in FINER.get(need, [need])):
                   continue
-              end = min(dt.date(s + 1, 7, 1), today - dt.timedelta(days=3))
+              end = min(dt.date(s + 1, 7, 1), today - dt.timedelta(days=int(c.get('end_lag_days') or 3)))
               # Laufbeginn: 1.9., oder der erste Tag, an dem min_forcing im Archiv liegt (Binärsuche bis 15.12.)
               run_start = dt.date(s, 9, 1)
               # Der Antrieb wird ab 2 Tage vor Laufbeginn geholt -> diesen Tag prüfen
@@ -148,6 +155,13 @@ jobs:
           print(f"needs_obs={'true' if any(known[e].get('needs_obs') for e in exps) else 'false'}")
           print(f"obs_start={c.get('obs_start') or '2022-08-25'}")
           print(f"obs_end={c.get('obs_end') or '2026-07-02'}")
+          print(f"field_points={'true' if c.get('field_points') else 'false'}")
+          print(f"field_only={'true' if c.get('field_only') else 'false'}")
+          print(f"sf_points={'true' if c.get('sf_points') else 'false'}")
+          print(f"crust={'1' if c.get('crust_features') else '0'}")
+          print(f"encrypt={'true' if c.get('encrypt_model') else 'false'}")
+          print(f"cases={'true' if c.get('case_points') else 'false'}")
+          print(f"terrain={'true' if c.get('terrain') or any(known[e].get('run_mode') for e in exps) else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
           { echo "### Kontrollfile"; echo '```json'; cat hindcast/control.json; echo '```';
@@ -185,6 +199,19 @@ jobs:
             --layers-csv data/profile_layers_${{ matrix.season }}.csv \
             --stats stats/profiles_${{ matrix.season }}.json $M
           { echo "### Profile Winter ${{ matrix.season }}"; echo '```json'; cat stats/profiles_${{ matrix.season }}.json; echo '```'; } >> $GITHUB_STEP_SUMMARY
+      - name: Feldpunkte aus Secret (nur Anzahl im Log)
+        if: needs.setup.outputs.field_points == 'true'
+        env: {FP_DATA: "${{ secrets.FIELD_POINTS }}"}
+        run: python -u hindcast/field_points.py --start ${{ matrix.start }} --end ${{ matrix.end }} --out data/profiles_${{ matrix.season }}.jsonl ${{ needs.setup.outputs.field_only == 'true' && '--replace' || '' }}
+      - name: Beobachtete Oberflächen als Ziele (Secrets SF1.., nur Anzahl im Log)
+        if: needs.setup.outputs.sf_points == 'true' && matrix.season >= 2024
+        env: {SF1: "${{ secrets.SF1 }}", SF2: "${{ secrets.SF2 }}", SF3: "${{ secrets.SF3 }}", SF4: "${{ secrets.SF4 }}", SF5: "${{ secrets.SF5 }}", SF6: "${{ secrets.SF6 }}"}
+        run: |
+          pip install rasterio
+          python -u hindcast/sf_points.py --start ${{ matrix.start }} --end ${{ matrix.end }} --out data/profiles_${{ matrix.season }}.jsonl
+      - name: Fallbeispiele als Ziele (control.json case_points, ohne Beobachtung)
+        if: needs.setup.outputs.cases == 'true'
+        run: python -u hindcast/case_points.py --control hindcast/control.json --start ${{ matrix.start }} --end ${{ matrix.end }} --out data/profiles_${{ matrix.season }}.jsonl
       - name: PDF-Cache sichern
         if: always() && hashFiles('data/sds/**') != ''
         uses: actions/cache/save@v4
@@ -196,6 +223,18 @@ jobs:
         with:
           path: data/profiles_${{ matrix.season }}.jsonl
           key: hindcast-profiles-${{ matrix.season }}-${{ github.run_id }}
+      - name: Gelände je Profil (Copernicus GLO-30)
+        if: needs.setup.outputs.terrain == 'true'
+        run: |
+          pip install rasterio
+          python -u hindcast/terrain_points.py --profiles data/profiles_${{ matrix.season }}.jsonl \
+            --out data/terrain_${{ matrix.season }}.json
+      - name: Gelände für die Modell-Jobs (Cache)
+        if: needs.setup.outputs.terrain == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: data/terrain_${{ matrix.season }}.json
+          key: hindcast-terrain-${{ matrix.season }}-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         with: {name: "stats-profiles-${{ matrix.season }}", path: stats/, retention-days: 90}
       - name: Profildaten-Datei verschlüsseln
@@ -234,7 +273,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: obs
-          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+          key: obs-hist-v2-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
       - name: Stationsdaten holen
         if: steps.oc.outputs.cache-hit != 'true'
         run: |
@@ -245,7 +284,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: obs
-          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+          key: obs-hist-v2-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
 
   forcing:
     needs: [setup, profiles]
@@ -342,7 +381,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: obs
-          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+          key: obs-hist-v2-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
           fail-on-cache-miss: true
       - name: Wetterdaten aus Cache (vom forcing-Job)
         if: ${{ !matrix.own_forcing }}
@@ -356,6 +395,13 @@ jobs:
         with:
           path: data/profiles_${{ matrix.season }}.jsonl
           key: hindcast-profiles-${{ matrix.season }}-${{ github.run_id }}
+      - name: Gelände ${{ matrix.season }} holen
+        if: needs.setup.outputs.terrain == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: data/terrain_${{ matrix.season }}.json
+          key: hindcast-terrain-${{ matrix.season }}-${{ github.run_id }}
+          fail-on-cache-miss: true
       - name: Ohne Profile kein Lauf
         if: steps.prof.outputs.cache-hit != 'true'
         run: |
@@ -414,18 +460,31 @@ jobs:
           SNOWPACK_BIN: ${{ github.workspace }}/snowpack-build/install/bin/snowpack
           SNOWPACK_LIBS: ${{ github.workspace }}/snowpack-build/install/lib
           OBS_HIST_FILE: ${{ github.workspace }}/obs/obs_hist.npz
+          CRUST_FEATURES: ${{ needs.setup.outputs.crust }}
         run: |
           set -o pipefail
           mkdir -p out stats
           T=${{ matrix.experiment }}_${{ matrix.season }}_t${{ matrix.tile }}
           M=""; [ -n "${{ needs.setup.outputs.max_runs }}" ] && M="--max-runs ${{ needs.setup.outputs.max_runs }}"
           [ -n "${{ needs.setup.outputs.app_ref }}" ] && M="$M --app-dir app"
+          [ -f data/terrain_${{ matrix.season }}.json ] && M="$M --terrain data/terrain_${{ matrix.season }}.json"
           python -u hindcast/run_model.py --model-dir model --profiles data/profiles_${{ matrix.season }}.jsonl \
             --season ${{ matrix.season }} --start ${{ matrix.run_start }} --end ${{ matrix.end }} --tile ${{ matrix.tile }} \
             --step-h ${{ needs.setup.outputs.step_h }} --experiment ${{ matrix.experiment }} \
             --out out/model_$T.jsonl --stats stats/model_$T.json $M \
             2>&1 | tee out/log_$T.txt
           { echo "### ${{ matrix.experiment }}, Winter ${{ matrix.season }}, Subregion ${{ matrix.tile }}"; echo '```json'; cat stats/model_$T.json; echo '```'; } >> $GITHUB_STEP_SUMMARY
+      - name: Modellzeilen verschlüsseln (öffentliches Repo; enthält Ziele an SF-Punkten und SLF-Profilen)
+        if: needs.setup.outputs.encrypt == 'true'
+        env:
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+        run: |
+          T=${{ matrix.experiment }}_${{ matrix.season }}_t${{ matrix.tile }}
+          if [ -z "$PROFILE_DATA_KEY" ]; then echo "::error::Secret PROFILE_DATA_KEY fehlt"; rm -f out/model_$T.jsonl; exit 1; fi
+          pip install cryptography
+          tar -czf out/model_$T.tar.gz -C out model_$T.jsonl
+          python hindcast/datafile.py encrypt out/model_$T.tar.gz out/model_$T.tar.gz.enc
+          rm -f out/model_$T.jsonl out/model_$T.tar.gz
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -437,7 +496,8 @@ jobs:
 
   report:
     needs: [setup, profiles, forcing, model]
-    if: always() && needs.setup.outputs.run == 'true'
+    # verschlüsselte Modellzeilen: kein Dashboard (Zeilen je Profil), Auswertung im ML-Pilot
+    if: always() && needs.setup.outputs.run == 'true' && needs.setup.outputs.encrypt != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -472,6 +532,11 @@ jobs:
         with: {pattern: "model-*", path: dl, merge-multiple: true}
       - uses: actions/download-artifact@v4
         with: {pattern: "stats-profiles-*", path: dl/stats, merge-multiple: true}
+      - name: Feldpunkte nicht ins Dashboard (nur in die Auswertung mit Aggregaten)
+        if: needs.setup.outputs.field_points == 'true' || needs.setup.outputs.sf_points == 'true'
+        run: |
+          for f in data/profiles_*.jsonl; do [ -f "$f" ] && grep -v -E '"id": "(fp|sf)_' "$f" > "$f.tmp" && mv "$f.tmp" "$f" || true; done
+          for f in dl/out/model_*.jsonl; do [ -f "$f" ] && grep -v -E '"profile_id": "(fp|sf)_' "$f" > "$f.tmp" && mv "$f.tmp" "$f" || true; done
       - name: Vergleich und Dashboard
         run: |
           ls data dl/out dl/stats 2>/dev/null || true
