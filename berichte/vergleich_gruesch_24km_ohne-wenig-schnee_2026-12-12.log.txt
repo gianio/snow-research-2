@@ -1,0 +1,28 @@
+Ausschnitt Grüsch (24 x 24 km), 480 x 480 Zellen à 50 m, 21 Zeitpunkte 09.12. 08:00 bis 15.12. 16:00
+Variante A: 11 Wetterpunkte im Umkreis 29 km, 1800 SNOWPACK-Läufe, Saisonbeginn 2026-09-18 (nackter Boden; App: 1.9., Open-Meteo hält ~92 Tage), Fenster 09.12. bis 15.12. 23 UTC
+  gemessenes Wetter (wie live): {'used': True, 'hours': 336, 'from': '2026-12-01T22:00', 'to': '2026-12-15T21:00', 'stations': {'SMN': 158, 'IMIS': 206}, 'cpc_share': 0.994, 'ta_share': 1.0}
+  forcing: 11 weather points, 2026-09-16 .. 2026-12-16, models meteoswiss_icon_ch1, meteoswiss_icon_ch2, icon_d2 then archive
+  forcing 11/11  272s  0 failed
+  forcing models used: {'obs+meteoswiss_icon_ch1': 11}
+  measured weather (obs.py), point-hours: precipitation 3674, relative_humidity_2m 3696, shortwave_radiation 3696, temperature_2m 3696, wind_direction_10m 3696, wind_speed_10m 3696
+  temperature by height: 100% of run-hours from the model's own profile (0% from ICON-CH1 cells at the band's height), the rest at the fixed -6.5 K/km
+  Antrieb: 11 Wetterpunkte (272 s)
+  state advance to 2026-12-09 00:00: 0 carried, 0 from a neighbour's snowpack, 1800 cold-start (bare ground) from 2026-09-18
+  state advance: 1800/1800 ok in 414s
+  Saison bis Fensterbeginn gerechnet (414 s)
+  1800/1800 runs continue from the carried state, 0 cold-start
+  snowpack 250/1800 (250 ok)  25s elapsed, ~158s left
+  snowpack 500/1800 (500 ok)  66s elapsed, ~171s left
+  snowpack 750/1800 (750 ok)  103s elapsed, ~144s left
+  snowpack 1000/1800 (1000 ok)  148s elapsed, ~118s left
+  snowpack 1250/1800 (1250 ok)  176s elapsed, ~77s left
+  snowpack 1500/1800 (1500 ok)  213s elapsed, ~43s left
+  snowpack 1750/1800 (1750 ok)  249s elapsed, ~7s left
+  snowpack 1800/1800 (1800 ok)  261s elapsed, ~0s left
+SNOWPACK 1800/1800 runs in 261s
+  Fenster gerechnet: 1800/1800 Läufe, 168 Stunden (261 s)
+  Variante A: 21 Zeitpunkte gezeichnet
+Regelbasiert: Wetter MeteoSwiss SMN ARO,CHU,DAV,SRS,WFJ, 2026-09-18 bis 2026-12-15 21 UTC
+  Kombination: 21 Zeitpunkte
+  Grundkarte: Zoom 13, 1888 x 1893 px, 1226 KB
+fertig in 1240 s -> out/vergleich_gruesch/vergleich_gruesch.html
