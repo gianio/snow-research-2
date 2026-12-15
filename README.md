@@ -122,13 +122,20 @@ Modellprofile, Winter, Training/Test). Ergebnis: Job-Zusammenfassung und Artefak
 ## Tests
 `python -m pytest tests` (offline, ohne Requests an die Seite)
 
-## Schneeklassen-Engine gegen SLF-Profile (`hindcast/snowclass_check.py`)
-Rechnet die Regelwerk-Engine `snowclass` aus snow-mapper-v17 (50 m, gemessenes MeteoSwiss-Wetter,
-Stationen automatisch je Ort) an jedem SLF-Beobachterprofil zur Beobachtungszeit nach und vergleicht
-ihre Klasse mit der beobachteten Oberfläche (powder / crust / hard / wet / faceted / thin / none).
+## Schneeklassen-Engine gegen die beobachteten Schneeoberflächen (`hindcast/snowclass_check.py`)
+Rechnet die Regelwerk-Engine `snowclass` aus snow-mapper-v17 an jeder beobachteten Schneeoberfläche
+(SF, SLF Pro «Schneeoberfläche – Beschaffenheit», Nord / Süd / flach) nach: je Meldung und Exposition
+ein passender Hang (35° Nord, 35° Süd, eben) in einem 1-km-Ausschnitt mit 50 m, gemessenes
+MeteoSwiss-Wetter ab 1. September, Stationen automatisch je Ort. Verglichen wird die Klasse des
+Regelwerks mit der beobachteten Kategorie (streng, grosszügig, grob), dazu Verwechslungstabelle und
+Treffer pro Regel.
 
-Workflow *Schneeklassen-Engine gegen SLF-Profile* (`.github/workflows/snowclass-check.yml`), gesteuert
-durch `hindcast/snowclass_control.json`: holt die **verschlüsselten** Profil-Artefakte eines
-Profil-Laufs (`profile_run_id`), entschlüsselt sie nur im Runner (Secret `PROFILE_DATA_KEY`), rechnet
-pro Winter in Teilen parallel und legt die Ergebnisse pro Profil wieder verschlüsselt ab. Öffentlich ist
-nur der Bericht mit zusammengefassten Zahlen (Artefakt `snowclass-bericht`, auch in der Job-Übersicht).
+Die Erweiterungen dafür (Lauf an vielen Orten, Stationsdaten für Vorjahre) liegen hier in
+`hindcast/snowclass_ext/`, nicht im App-Repo; aus snow-mapper-v17 wird nur die Engine gelesen
+(`model_ref` im Kontrollfile).
+
+Workflow *Schneeklassen-Engine gegen SF-Oberflächen* (`.github/workflows/snowclass-check.yml`),
+gesteuert durch `hindcast/snowclass_control.json`. Die Meldungen kommen nur aus den Secrets `SF1..`
+und bleiben im Runner; Ergebnisse je Meldung gehen nur verschlüsselt (`PROFILE_DATA_KEY`) zwischen
+den Jobs. Öffentlich ist nur der Bericht mit zusammengefassten Zahlen (Artefakt `snowclass-sf-bericht`,
+auch in der Job-Übersicht).

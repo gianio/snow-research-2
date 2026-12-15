@@ -1,10 +1,9 @@
 {
-  "_hilfe": "Kontrollfile für 'Schneeklassen-Engine gegen SLF-Profile'. Ändern und pushen startet den Lauf (einmalig).",
+  "_hilfe": "Kontrollfile für 'Schneeklassen-Engine gegen SF-Oberflächen'. Ändern und pushen startet den Lauf (einmalig).",
   "run": true,
   "model_repo": "gianio/snow-mapper-v17",
-  "model_ref": "4d85c1c341daec8787670d6275694b3ba84029fa",
-  "profile_run_id": 49534389246,
-  "seasons": [2022, 2023, 2024, 2025, 2026],
+  "model_ref": "df92d17a2cc44525e712dd013a48337fbea51948",
   "shards": 3,
-  "max_profiles": null
+  "patch_cells": 21,
+  "max_targets": null
 }
