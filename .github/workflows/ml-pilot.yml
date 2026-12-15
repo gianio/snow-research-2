@@ -74,6 +74,7 @@ jobs:
           print(f"sf_ml_rf_ref={c.get('sf_ml_rf_ref') or ''}")
           print(f"kritik_exp={c.get('kritik_exp') or c.get('experiment') or 'c_kt_p120'}")
           print(f"lernkurve={'true' if c.get('lernkurve') else 'false'}")
+          print(f"ski_engine={'true' if c.get('ski_engine') else 'false'}")
           PY
           cat "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -363,6 +364,19 @@ jobs:
           fi
           python -u hindcast/sf_ml.py --model-dir model ${{ steps.c.outputs.sf_ml_args }} --out ml
           cat ml/sf_ml.md >> "$GITHUB_STEP_SUMMARY"
+      - name: App-Stand für die Skiklassen-Engine
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.ski_engine == 'true'
+        uses: actions/checkout@v4
+        with: {repository: gianio/snow-mapper-v17, ref: "${{ steps.c.outputs.app_ref }}", path: app_se}
+      - name: "Skiklassen-Engine: Ereignis-Logik gegen SF und SLF-Profile (intern, kein Modell gespeichert)"
+        if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.ski_engine == 'true'
+        env: {SF1: "${{ secrets.SF1 }}", SF2: "${{ secrets.SF2 }}", SF3: "${{ secrets.SF3 }}", SF4: "${{ secrets.SF4 }}", SF5: "${{ secrets.SF5 }}", SF6: "${{ secrets.SF6 }}"}
+        run: |
+          cp app_se/variant_a/data/surface_rf.json.gz rf_se.json.gz
+          python -u hindcast/ski_engine.py --model-dir model --app-dir app_se --rf rf_se.json.gz \
+            --exp "dl/out/model_${{ steps.c.outputs.experiment }}_*.jsonl" --profiles "data/profiles_*.jsonl" \
+            --cases hindcast/control.json --out ml
+          cat ml/ski_engine.md >> "$GITHUB_STEP_SUMMARY"
       - name: "Feldpunkte: Modell und App gegen Skifahrer-Urteile (Punkte aus Secret)"
         if: always() && steps.c.outputs.run == 'true' && steps.c.outputs.field_eval == 'true'
         env: {FP_DATA: "${{ secrets.FIELD_POINTS }}"}
