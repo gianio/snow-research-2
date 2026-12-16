@@ -334,8 +334,18 @@ def _variant_a(a, mine, need, wps, runs, geo, hours, log):
     from variant_a import config as VC
     from variant_a import forcing, matrix, wind
     from variant_a.gridding import METS
-    sel_runs = [r for r in runs if r["wp"] in need]
+    # nur die Läufe, die an einer Zielzelle Gewicht bekommen (alle Monate)
+    col = {r["id"]: i for i, r in enumerate(runs)}
+    used_cols = set()
+    for g in geo.values():
+        for Wr in g["W"].values():
+            if Wr is not None:
+                used_cols.update(int(c) for c in Wr.indices)
+    sel_runs = [r for r in runs if col[r["id"]] in used_cols]
+    need = {r["wp"] for r in sel_runs}
     sel_wps = [w for w in wps if w["id"] in need]
+    log(f"  Läufe mit Gewicht an den Zielzellen: {len(sel_runs)} (von {sum(1 for r in runs if r['wp'] in need)} "
+        f"der {len(need)} Wetterpunkte)")
     ss = datetime(a.season, 9, 1)
     days = sorted({t.date() for t in hours})
     wins, cur = [], [days[0]]
@@ -360,7 +370,6 @@ def _variant_a(a, mine, need, wps, runs, geo, hours, log):
             wp_hourly[w["id"]] = json.loads((VC.WORK_DIR / "meteo" / f"{w['id']}.json").read_text())["hourly"]
         except Exception:                               # noqa: BLE001
             pass
-    col = {r["id"]: i for i, r in enumerate(runs)}
     sel_cols = np.array([col[r["id"]] for r in sel_runs])
     ix = {k: i for i, k in enumerate(METS)}
     gated = ("crust_thick_cm", "weak_below_cm", "weak_layer_depth_cm", "sh_surface")
@@ -376,7 +385,11 @@ def _variant_a(a, mine, need, wps, runs, geo, hours, log):
         if prev_dir is None:
             matrix.advance_state(sel_runs, set(), None, None, w0, sno, workers=a.workers, bare=True, cold_from=ss)
         else:
-            matrix.advance_state(sel_runs, {r["id"] for r in sel_runs}, prev_dir, prev_t, w0, sno, workers=a.workers)
+            have = {r["id"] for r in sel_runs if (prev_dir / f"{r['id']}.sno").exists()}
+            if len(have) < len(sel_runs):
+                log(f"    {len(sel_runs) - len(have)} Läufe ohne Schneedecke: neu ab Saisonbeginn")
+            matrix.advance_state(sel_runs, have, prev_dir, prev_t, w0, sno, workers=a.workers,
+                                 bare=True, cold_from=ss)
             shutil.rmtree(prev_dir, ignore_errors=True)
         results, layer_ts, _ = matrix.run_matrix(sel_runs, w0.strftime("%Y-%m-%d"), (w0, w1), 1, 24,
                                                  workers=a.workers, sno_src=sno)
