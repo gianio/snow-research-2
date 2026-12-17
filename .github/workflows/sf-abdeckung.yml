@@ -31,4 +31,24 @@ jobs:
           SF8: ${{ secrets.SF8 }}
           SF9: ${{ secrets.SF9 }}
           SF10: ${{ secrets.SF10 }}
+          SFX1: ${{ secrets.SFX1 }}
+          SFX2: ${{ secrets.SFX2 }}
+          SFX3: ${{ secrets.SFX3 }}
+          SFX4: ${{ secrets.SFX4 }}
+          SFX5: ${{ secrets.SFX5 }}
+          SFX6: ${{ secrets.SFX6 }}
+          SFX7: ${{ secrets.SFX7 }}
+          SFX8: ${{ secrets.SFX8 }}
+          SFX9: ${{ secrets.SFX9 }}
+          SFX10: ${{ secrets.SFX10 }}
+          SFX11: ${{ secrets.SFX11 }}
+          SFX12: ${{ secrets.SFX12 }}
+          SFX13: ${{ secrets.SFX13 }}
+          SFX14: ${{ secrets.SFX14 }}
+          SFX15: ${{ secrets.SFX15 }}
+          SFX16: ${{ secrets.SFX16 }}
+          SFX17: ${{ secrets.SFX17 }}
+          SFX18: ${{ secrets.SFX18 }}
+          SFX19: ${{ secrets.SFX19 }}
+          SFX20: ${{ secrets.SFX20 }}
         run: python hindcast/sf_abdeckung.py --bounds 2757000,1191000,2781000,1215000 --start 2026-12-09 --end 2026-12-15

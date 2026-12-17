@@ -65,15 +65,28 @@ schlechter als das letzte freigegebene Modell. Die Modellkarte des freigegebenen
 
 ## Neue SF-Winter dazugeben
 
-1. Die Datei wie bisher (Kopfzeile `#KAT1|…`, Zeilen `Zeit,lat,lon,Nord,Süd,flach`, gzip + base64) auf
-   Secrets verteilen. **Alle** Winter zusammen in einer Datei, verteilt auf `SF1 … SF20` (je ≤ 48 KB).
-2. Workflow «Stufenmodell» von Hand starten: `quelle = sf`, `winter = 2022 2023` (nur die neuen Winter).
-3. Der Lauf rechnet nur diese Winter, führt sie mit dem Speicher zusammen und prüft neu. Mit 3–4 Wintern
-   bekommt die Winter-Prüfung echte Aussagekraft.
+Die SF-Daten liegen in zwei Secret-Gruppen (je eine gepackte Datei, auf bis zu 20 Secrets verteilt):
+
+| Präfix | Winter | Format |
+|---|---|---|
+| `SF1…SF10` | 2024/25, 2025/26 | gzip |
+| `SFX1…SFX11` | 2020/21 – 2023/24, 2026/27 (bis Dez.) | xz |
+
+1. Die JSONL-Dateien des SLF (`slf_snow_surface_condition_winter_….jsonl`) ausserhalb des Repos packen:
+   `python hindcast/sf_secrets_packen.py --out ~/sfx_secrets --prefix SFX dateien/*.jsonl`
+   (alle Winter des Präfixes in einem Lauf; das Skript prüft die Rundreise und gibt nur Anzahlen aus).
+2. Jeden Teil als Repository-Secret ablegen: `gh secret set SFX1 -R gianio/snow-research-2 < ~/sfx_secrets/SFX1.txt`
+   usw., oder im Browser unter Settings → Secrets and variables → Actions. Danach den Ordner löschen.
+   Werden es weniger Teile als vorher, die überzähligen Secrets löschen.
+3. Workflow «Stufenmodell» von Hand starten: `quelle = sf`, `winter = 2020 2021 2022 2023` (nur die neuen).
+   Der Lauf rechnet nur diese Winter, führt sie mit dem Speicher zusammen und prüft neu.
+
+Für die Zukunft: ein Präfix fasst 20 × 45 KB ≈ 900 KB gepackt (rund 120'000 Meldungen). Ein neuer Winter
+kommt entweder ins bestehende Präfix (alles neu packen) oder in ein neues (`surf_obs.PREFIXES` und die
+Workflows ergänzen).
 
 Hinweis: für Winter vor 2024 ist das Wetter-Archiv gröber (ICON-CH1 fehlt). Der Bericht zeigt jeden Winter
-einzeln; wenn ein alter Winter die Prüfung verschlechtert, bekommt er ein tieferes Gewicht (`schema.QUELLEN`)
-statt rauszufallen.
+einzeln; wenn ein alter Winter die Prüfung verschlechtert, bekommt er ein tieferes Gewicht statt rauszufallen.
 
 ## Wo App-Meldungen hineinfliessen
 

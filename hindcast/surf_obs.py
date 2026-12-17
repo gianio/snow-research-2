@@ -3,7 +3,7 @@
 
 Die Daten liegen NICHT im Repo (öffentlich) und dürfen nicht öffentlich werden: nur aus Secrets, nur im
 Arbeitsspeicher des Runners; Ausgaben dieses Moduls und der Auswertungen sind ausschliesslich Aggregate.
-Format im Secret (gzip + base64, auf mehrere Secrets verteilt): Kopfzeile «#KAT1|KAT2|...», dann je Zeile
+Format im Secret (gzip oder xz, dann base64, auf mehrere Secrets verteilt): Kopfzeile «#KAT1|KAT2|...», dann je Zeile
 «Zeit(UTC, Minute),lat,lon,Code Nord,Code Süd,Code flach» (leer = keine Angabe).
 
   from surf_obs import load      # -> Liste von dict(t, lat, lon, north, south, flat)
@@ -24,18 +24,53 @@ LEGENDE = {
 }
 
 
-def load(prefix="SF", max_parts=20):
-    parts = [os.environ.get(f"{prefix}{i}", "").strip() for i in range(1, max_parts + 1)]
-    raw = "".join(p for p in parts if p)
-    if not raw:
-        raise SystemExit("Secrets SF1.. fehlen")
-    lines = gzip.decompress(base64.b64decode(raw)).decode().splitlines()
+def _decode(raw: str) -> bytes:
+    """base64 -> Bytes, gzip oder xz (am Anfang erkannt)."""
+    import lzma
+    b = base64.b64decode(raw)
+    return lzma.decompress(b) if b[:6] == b"\xfd7zXZ\x00" else gzip.decompress(b)
+
+
+def _parse(text: str):
+    lines = text.splitlines()
     cats = lines[0].lstrip("#").split("|")
     out = []
     for l in lines[1:]:
         t, la, lo, n, s, f = l.split(",")
         dec = lambda c: cats[int(c)] if c != "" else None
         out.append({"t": t, "lat": float(la), "lon": float(lo), "north": dec(n), "south": dec(s), "flat": dec(f)})
+    return out
+
+
+# Je Präfix eine Datei, verteilt auf <Präfix>1..<Präfix>20 (je <= 48 KB):
+#   SF   Winter 2024/25 + 2025/26 (gzip)
+#   SFX  Winter 2020/21 - 2023/24 + 2026/27 (xz, hindcast/sf_secrets_packen.py)
+PREFIXES = ("SF", "SFX")
+
+
+def load(prefixes=PREFIXES, max_parts=20):
+    """Alle Beobachtungen aus allen Präfixen; doppelte (gleiche Zeit und Ort) nur einmal."""
+    if isinstance(prefixes, str):
+        prefixes = (prefixes,)
+    out, seen, found = [], set(), False
+    for pre in prefixes:
+        parts = [os.environ.get(f"{pre}{i}", "").strip() for i in range(1, max_parts + 1)]
+        raw = "".join(p for p in parts if p)
+        if not raw:
+            continue
+        found = True
+        try:
+            text = _decode(raw).decode()
+        except Exception as e:                     # noqa: BLE001
+            raise SystemExit(f"Secrets {pre}1..: unvollständig oder beschädigt ({sum(1 for p in parts if p)} Teile "
+                             f"gefunden, {type(e).__name__}) - fehlt ein Teil?") from None
+        for r in _parse(text):
+            k = (r["t"][:16], round(r["lat"], 4), round(r["lon"], 4))
+            if k not in seen:
+                seen.add(k)
+                out.append(r)
+    if not found:
+        raise SystemExit("Secrets SF1.. / SFX1.. fehlen")
     return out
 
 
