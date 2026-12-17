@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import math
 
-STUFEN_VERSION = 1
+STUFEN_VERSION = 2   # 2: Tor «kein Schnee» nur, wenn beide Physik-Modelle es sagen
 
 PARAM = {
-    "hs_min_cm": 5.0,          # Stufe 1: weniger Schnee (SNOWPACK an der Zelle) = kein Schnee
+    "hs_min_cm": 5.0,          # Stufe 1: weniger Schnee = kein Schnee ...
+    "tor": "beide",            # ... wenn SNOWPACK UND snowclass das sagen ('beide') oder nur SNOWPACK ('snowpack')
     "firn_zyklen": 2.0,        # Schmelz-Gefrier-Zyklen für Sulz (snowclass)
     "firn_basis_cm": 10.0,     # tragende gefrorene Basis unter dem Sulz (SNOWPACK, wie SULZ_BASE_MIN)
     "nass_tief_cm": 15.0,      # nasse Schicht tiefer als das: Nassschnee statt Firn
@@ -34,13 +35,17 @@ def _g(m, k, d=math.nan):
 
 
 def stufe1(m: dict, p: dict = PARAM):
-    """'kein_schnee' wenn die Physik keinen Schnee sieht, sonst None. SNOWPACK zuerst (wie die App)."""
-    hs = _g(m, "va.total_hs_cm")
-    if math.isnan(hs):
-        hs = _g(m, "st.hs")
-    if math.isnan(hs):
-        return None
-    return "kein_schnee" if hs < p["hs_min_cm"] else None
+    """'kein_schnee' wenn die Physik keinen Schnee sieht, sonst None.
+
+    'beide': SNOWPACK und snowclass müssen unter der Schwelle liegen (fehlt eines, entscheidet das andere).
+    Erster Lauf mit nur SNOWPACK: 6-7 % «kein Schnee», wo Beobachter Schnee meldeten -> zu streng."""
+    hmin = p["hs_min_cm"]
+    va, st = _g(m, "va.total_hs_cm"), _g(m, "st.hs")
+    if p.get("tor", "beide") == "snowpack":
+        hs = va if not math.isnan(va) else st
+        return None if math.isnan(hs) else ("kein_schnee" if hs < hmin else None)
+    vals = [x for x in (va, st) if not math.isnan(x)]
+    return "kein_schnee" if vals and all(x < hmin for x in vals) else None
 
 
 def stufe3(grob: str, m: dict, p: dict = PARAM):

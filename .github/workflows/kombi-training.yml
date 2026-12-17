@@ -8,8 +8,7 @@ name: Kombination trainieren und prüfen (SF, ganze Schweiz)
 # (PROFILE_DATA_KEY). Der Bericht (nur Aggregate) kommt unter berichte/ auf diesen Branch.
 
 on:
-  push:
-    paths: ["hindcast/kombi.py", ".github/workflows/kombi-training.yml"]
+  # nur von Hand: kombi.py wird auch vom Stufenmodell genutzt (stufenmodell.yml)
   workflow_dispatch:
 
 permissions:

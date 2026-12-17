@@ -24,6 +24,11 @@ from . import schema as S
 from . import stufen as ST
 
 N_ORT = 4
+# Varianten des Physik-Tors, im Bericht nebeneinander (gewählt ist ST.PARAM)
+TOR_VARIANTEN = {"nur SNOWPACK < 5 cm": {"tor": "snowpack", "hs_min_cm": 5.0},
+                 "nur SNOWPACK < 1 cm": {"tor": "snowpack", "hs_min_cm": 1.0},
+                 "beide < 5 cm": {"tor": "beide", "hs_min_cm": 5.0},
+                 "beide < 2 cm": {"tor": "beide", "hs_min_cm": 2.0}}
 
 TORE = {
     "daten": "mind. 2000 Trainingsziele, jede Grobklasse mind. 100",
@@ -145,8 +150,13 @@ def bewerte_fold(train, test, mit_ci=False, ohne_kl=False):
     if fz:
         res["_fein"] = {"n": len(fz), "richtig": float(np.mean([x["fein"] == r["fein"] for x, r in fz]))}
     # Physik-Tor: wie oft sagt es «kein Schnee», wo jemand Schnee meldet?
-    tor = [ST.stufe1(M.zeile_merkmale(r)) for r in te]
+    mm = [M.zeile_merkmale(r) for r in te]
+    tor = [ST.stufe1(m) for m in mm]
     res["_tor_falsch"] = float(np.mean([t == "kein_schnee" for t in tor])) if tor else math.nan
+    res["_tor_var"] = {}
+    for name, pv in TOR_VARIANTEN.items():
+        par = {**ST.PARAM, **pv}
+        res["_tor_var"][name] = float(np.mean([ST.stufe1(m, par) == "kein_schnee" for m in mm])) if mm else math.nan
     if mit_ci:
         res["_ci"] = {k: bootstrap(te, P["app"], P[k]) for k in P if k != "app"}
     res["_n"] = (len([r for r in train if MD.trainierbar(r)]), len(te))
@@ -258,7 +268,9 @@ def bericht(rows, erg, tore, freigabe, info):
                 L.append(f"\nMengen-Labels (z. B. «Kruste»): {f['_menge']['n']}, Vorhersage passt: {_p(f['_menge']['stufen'])}")
             if "_fein" in f:
                 L.append(f"\nStufe 3 (Feinklasse, wo Grobklasse richtig): {_p(f['_fein']['richtig'])} von {f['_fein']['n']}")
-            L.append(f"\nPhysik-Tor «kein Schnee» trotz gemeldetem Schnee: {_p(f['_tor_falsch'])}")
+            L.append(f"\nPhysik-Tor «kein Schnee» trotz gemeldetem Schnee: {_p(f['_tor_falsch'])} (gewählt: "
+                     f"{ST.PARAM.get('tor')} < {ST.PARAM['hs_min_cm']:.0f} cm; Varianten: "
+                     + ", ".join(f"{k} {_p(v)}" for k, v in f.get("_tor_var", {}).items()) + ")")
     L += ["", "Zellen je Klasse: Treffer − Fehlalarm (Treffer / Fehlalarm)."]
     return "\n".join(L) + "\n"
 
