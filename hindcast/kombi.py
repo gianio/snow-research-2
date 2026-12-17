@@ -75,29 +75,24 @@ def shards_of_wps(wps, n=N_SHARDS):
     return {w["id"]: int(l) for w, l in zip(wps, lab)}
 
 
-def targets(season, log=print):
-    """SF-Ziele des Winters: [{loc, E, N, lat, lon, t, side, obs}] (nur die fünf Kategorien)."""
-    import surf_obs as SO
+def targets(season, log=print, quelle="sf", pfad=None):
+    """Ziele des Winters aus einer Quelle (hindcast/stufen/quellen.py):
+    [{loc, E, N, lat, lon, t, side, obs, quelle, grob, grob_menge, fein, w, holdout, zid, extra}].
+    SF: nur die fünf Kategorien (obs = SF-Code wie bisher); andere Quellen: obs = Grobklasse."""
     from pyproj import Transformer
+    from stufen import quellen as Q
     tr = Transformer.from_crs(4326, 2056, always_xy=True)
-    out, n_obs = [], 0
-    for r in SO.load():
-        if season_of(r["t"]) != season:
-            continue
-        E, N = tr.transform(r["lon"], r["lat"])
+    out = []
+    for z in Q.lade(quelle, season, pfad):
+        E, N = tr.transform(z.lon, z.lat)
         if not (2480000 < E < 2840000 and 1070000 < N < 1300000):
             continue
-        t = datetime.fromisoformat(r["t"][:16]).replace(tzinfo=UTC)
-        t = (t + timedelta(minutes=30)).replace(minute=0)
-        loc = f"{int(E // RES)}_{int(N // RES)}"             # exakte 50-m-Zelle
-        took = False
-        for side in SIDES:
-            if r.get(side) in CATS:
-                out.append({"loc": loc, "E": E, "N": N, "lat": r["lat"], "lon": r["lon"], "t": t,
-                            "side": side, "obs": r[side]})
-                took = True
-        n_obs += took
-    log(f"Winter {season}/{(season + 1) % 100:02d}: {n_obs} Meldungen, {len(out)} Ziele, "
+        out.append({"loc": f"{int(E // RES)}_{int(N // RES)}", "E": E, "N": N, "lat": z.lat, "lon": z.lon,
+                    "t": z.t, "side": z.side, "obs": z.extra.get("obs") or z.grob, "quelle": z.quelle,
+                    "grob": z.grob, "grob_menge": list(z.grob_menge) if z.grob_menge else None, "fein": z.fein,
+                    "w": z.w, "holdout": z.holdout, "zid": z.id,
+                    "extra": {k: v for k, v in z.extra.items() if k in ("unter", "warum")}})
+    log(f"Winter {season}/{(season + 1) % 100:02d}, Quelle {quelle}: {len(out)} Ziele, "
         f"{len({x['loc'] for x in out})} Orte")
     return out
 
@@ -174,7 +169,7 @@ def cmd_run(a):
     pe, pr, pt = params["engine"], params["rules"], params["terrain"]
     forcing._recent = lambda end_iso: False
 
-    tg = targets(a.season, log)
+    tg = targets(a.season, log, a.quelle, a.quellen_datei)
     ng = subregions.load_national_grid()
     wps = matrix.weather_points(ng)
     runs = matrix.matrix_runs(wps)
@@ -304,7 +299,11 @@ def cmd_run(a):
                 m = va.get(key)
                 row = {"season": a.season, "loc": hashlib.sha1(lid.encode()).hexdigest()[:10],
                        "date": x["t"].strftime("%Y-%m-%d"), "hour": x["t"].hour, "month": x["t"].month,
-                       "side": x["side"], "obs": x["obs"], "terrain": tz, "va": m}
+                       "side": x["side"], "obs": x["obs"], "terrain": tz, "va": m,
+                       "quelle": x["quelle"], "grob": x["grob"], "grob_menge": x["grob_menge"], "fein": x["fein"],
+                       "w": x["w"], "holdout": x["holdout"], "region": a.shard, "schema": 1,
+                       "zid": hashlib.sha1(x["zid"].encode()).hexdigest()[:16],
+                       "model_ref": os.environ.get("MODEL_REF", "?"), **({"pr": x["extra"]} if x["extra"] else {})}
                 if m is not None:
                     l6 = _ski6(VCL, m)
                     l18 = _ski18(VCL, m)
@@ -750,12 +749,9 @@ def cmd_train(a):
 
 def cmd_setup(a):
     """Anzahlen je Winter (nur Zahlen) und die Liste der Jobs."""
-    import surf_obs as SO
-    c = Counter()
-    for r in SO.load():
-        if any(r.get(s) in CATS for s in SIDES):
-            c[season_of(r["t"])] += 1
-    seasons = [s for s, n in sorted(c.items()) if n >= 50]
+    from stufen import quellen as Q
+    c = Counter(season_of(z.t.isoformat()) for z in Q.lade(a.quelle, None, a.quellen_datei))
+    seasons = [s for s, n in sorted(c.items()) if n >= 50 and (not a.winter or s in a.winter)]
     cells = [{"season": s, "shard": k} for s in seasons for k in range(N_SHARDS)]
     print(json.dumps({"counts": {str(k): v for k, v in sorted(c.items())}, "cells": cells}))
 
@@ -763,8 +759,13 @@ def cmd_setup(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("setup")
+    su = sub.add_parser("setup")
+    su.add_argument("--quelle", default="sf", choices=["sf", "profil", "app"])
+    su.add_argument("--quellen-datei", help="Profile (JSONL) oder App-Export (JSON)")
+    su.add_argument("--winter", type=int, nargs="*", help="nur diese Winter (Startjahr)")
     r = sub.add_parser("run")
+    r.add_argument("--quelle", default="sf", choices=["sf", "profil", "app"])
+    r.add_argument("--quellen-datei")
     r.add_argument("--model-dir", required=True)
     r.add_argument("--season", type=int, required=True)
     r.add_argument("--shard", type=int, required=True)
