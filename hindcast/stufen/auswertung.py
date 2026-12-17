@@ -414,7 +414,7 @@ def einsichten(rows, Pm, y, log=print):
 
 
 # ------------------------------------------------------------------ Einstieg
-def main(rows, out: Path, log=print):
+def main(rows, out: Path, log=print, vergleich_budget_min=150.0):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     rows = [r for r in rows if r.get("grob") in S.LERN]
@@ -440,4 +440,11 @@ def main(rows, out: Path, log=print):
     (out / "stufen_forcing.md").write_text("\n".join(kopf + L2) + "\n", encoding="utf-8")
     log("  Forcing fertig")
     (out / "stufen_einsichten.md").write_text("\n".join(kopf + einsichten(rows, Pm, y, log)) + "\n", encoding="utf-8")
+    log("  Einsichten fertig")
+    from . import vergleich as V
+    try:
+        L4 = V.vergleich(rows, budget_min=vergleich_budget_min, log=log)
+    except Exception as e:                             # noqa: BLE001
+        L4 = ["## Modellvergleich", "", f"Abgebrochen ({type(e).__name__})."]
+    (out / "stufen_modellvergleich.md").write_text("\n".join(kopf + L4) + "\n", encoding="utf-8")
     log("Auswertung fertig")
