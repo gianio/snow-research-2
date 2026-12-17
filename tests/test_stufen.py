@@ -160,3 +160,39 @@ def test_pruefen_tore_und_speicher(tmp_path):
         MD.lade(str(tmp_path / "m.enc"), "falsch")
     v = MD.vorhersage(model, _lift(rows[:5]))
     assert all(x["fein"] in S.GROB_ZU_FEIN[x["grob"]] for x in v)
+
+
+def fake_raeumlich(n=6000, seed=3, versteckt=0.8, tage=15):
+    """Zeilen mit Ort und Zeit; ein Anteil `versteckt` der Klasse hängt an einem lokalen Tageszustand
+    (Gebiet 20 km x Tag), den die Merkmale nicht kennen -> Meldungen in der Nähe sollten helfen."""
+    from stufen import quellen as Q
+    rng = np.random.default_rng(seed)
+    rows = fake_rows(n, signal=True, seed=seed)
+    hidden = {}
+    for i, r in enumerate(rows):
+        d = date(r["season"], 12, 1) + timedelta(days=int(rng.integers(0, tage)))   # dicht: wenige Tage je Winter
+        r["date"], r["month"] = d.isoformat(), d.month
+        E, N = 2600000 + rng.uniform(0, 120000), 1150000 + rng.uniform(0, 80000)
+        key = (int(E // 20000), int(N // 20000), r["date"])
+        hidden.setdefault(key, str(rng.choice(S.LERN)))
+        r.update({"_E": E, "_N": N, "loc": f"c{i}"})
+        if rng.random() < versteckt:
+            r["obs"] = SF_CODE[hidden[key]]
+    # mehrere Meldungen je Gebiet und Tag
+    return [Q.aus_kombi(r, r["region"]) for r in rows]
+
+
+def test_auswertung_forcing(tmp_path):
+    from stufen import auswertung as A
+    rows = fake_raeumlich()
+    A.GRID = {"D": (5.0, 20.0), "Z": (300.0,), "T": (24.0,), "s": (1.0,), "a": (1.0, 4.0)}
+    A.main(rows, tmp_path)
+    md = (tmp_path / "stufen_forcing.md").read_text()
+    zeile = [l for l in md.splitlines() if l.startswith("| A |") or l.startswith("| B |")]
+    assert len(zeile) == 2
+    for l in zeile:
+        cells = [c.strip().strip("*") for c in l.strip("|").split("|")]
+        assert float(cells[3]) > float(cells[2])      # mit Meldungen besser als ohne
+    assert (tmp_path / "abdeckung_karte.html").exists()
+    assert "Je Region" in (tmp_path / "stufen_abdeckung.md").read_text()
+    assert "Verwechslungen" in (tmp_path / "stufen_einsichten.md").read_text()

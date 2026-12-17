@@ -49,6 +49,15 @@ blind für Dinge, die SF gar nicht misst.
 3. **Prüfung und Freigabe** (`stufenmodell.py pruefen`): drei Test-Aufteilungen, Vergleich mit der App, Tore.
    Danach wird das Endmodell auf allen Trainingszeilen gelernt (verschlüsselt, Artefakt `stufen-modell-…`).
 
+## Auswertungen (`stufenmodell.py auswerten`, in jedem Prüflauf)
+
+| Bericht | Inhalt |
+|---|---|
+| `berichte/stufen_abdeckung.md` | wo Meldungen liegen (10-km-Zellen, Anteil der alpinen Schweiz) und wie gut das Modell je Region, Höhe, Exposition, Monat, Winter und Klasse ist |
+| `berichte/stufen_forcing.md` | Test einer Stufe 4 «Meldungen von heute nachführen»: Gewinn je Meldedichte, Distanz, Alter, und wenn nur ein Teil der Meldungen da wäre |
+| `berichte/stufen_einsichten.md` | Verwechslungen, Kalibrierung, Wichtigkeit der Merkmalsgruppen, Test ohne Monat und Stunde |
+| Artefakt `stufen-auswertung-…-verschluesselt` | Karte der Abdeckung (10-km-Zellen), entschlüsseln mit `python hindcast/datafile.py decrypt abdeckung_karte.html.enc abdeckung_karte.html` |
+
 ## Prüfung und Tore
 
 | Aufteilung | Was sie prüft |
