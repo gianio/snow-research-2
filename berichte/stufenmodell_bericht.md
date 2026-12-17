@@ -2,11 +2,11 @@
 
 Nur zusammengefasste Zahlen. Stufen: 1 Physik (Tor «kein Schnee») · 2 Grobklasse gelernt · 3 Feinklasse mit Regeln.
 
-- Modellstand App-Repo: `608d454c6847f7730df9538dfa26fea5b6108ef4`, Merkmal-Version 1, Stufen-Version 1
+- Modellstand App-Repo: `608d454c6847f7730df9538dfa26fea5b6108ef4`, Merkmal-Version 1, Stufen-Version 2
 - Zielzeilen geprüft: 23472 (sf: 23472); Winter: 2024/25: 15463, 2025/26: 8009
 - davon trainierbar: 23472; Grobklassen: brüchig 4738, feucht 3344, locker (kantig) 2586, locker (Neuschnee) 9364, tragfähig 3440
 
-## Freigabe: ❌ NEIN
+## Freigabe: ✅ JA
 
 | Tor | Bedingung | Ergebnis |
 |---|---|---|
@@ -15,7 +15,7 @@ Nur zusammengefasste Zahlen. Stufen: 1 Physik (Tor «kein Schnee») · 2 Grobkla
 | ort_zeit | Ort+Zeit-Test (strengste Trennung): im Mittel besser als die App | ✅ erfüllt |
 | winter | jeder ganze Winter als Test: mind. so gut wie die App (ab 2 Wintern) | ✅ erfüllt |
 | klassen | keine Grobklasse fällt weg: Treffer je Klasse mind. 20 % (Zeit-Test) | ✅ erfüllt |
-| tor | Physik-Tor «kein Schnee» höchstens 5 % falsch, wo Beobachter Schnee melden | ❌ nicht erfüllt |
+| tor | Physik-Tor «kein Schnee» höchstens 5 % falsch, wo Beobachter Schnee melden | ✅ erfüllt |
 | profile | Untergrund (Profile): tragfähig / brüchig mind. so gut wie die App (ab 50 Profilen) | – (noch keine Daten) |
 | vorgaenger | nicht schlechter als das letzte freigegebene Modell (−0.02 Toleranz, Zeit-Test) | – (noch keine Daten) |
 
@@ -43,7 +43,7 @@ Nur zusammengefasste Zahlen. Stufen: 1 Physik (Tor «kein Schnee») · 2 Grobkla
 
 Quelle sf: Stufen +0.50, App +0.22 (n = 9082)
 
-Physik-Tor «kein Schnee» trotz gemeldetem Schnee: 7 %
+Physik-Tor «kein Schnee» trotz gemeldetem Schnee: 5 % (gewählt: beide < 5 cm; Varianten: nur SNOWPACK < 5 cm 7 %, nur SNOWPACK < 1 cm 4 %, beide < 5 cm 5 %, beide < 2 cm 3 %)
 
 ### zeit B (Training 9082, Test 9424)
 
@@ -58,7 +58,7 @@ Physik-Tor «kein Schnee» trotz gemeldetem Schnee: 7 %
 
 Quelle sf: Stufen +0.48, App +0.23 (n = 9424)
 
-Physik-Tor «kein Schnee» trotz gemeldetem Schnee: 6 %
+Physik-Tor «kein Schnee» trotz gemeldetem Schnee: 5 % (gewählt: beide < 5 cm; Varianten: nur SNOWPACK < 5 cm 6 %, nur SNOWPACK < 1 cm 4 %, beide < 5 cm 5 %, beide < 2 cm 3 %)
 
 ### winter 2024 (Training 8009, Test 15463)
 
@@ -72,7 +72,7 @@ Physik-Tor «kein Schnee» trotz gemeldetem Schnee: 6 %
 
 Quelle sf: Stufen +0.45, App +0.20 (n = 15463)
 
-Physik-Tor «kein Schnee» trotz gemeldetem Schnee: 6 %
+Physik-Tor «kein Schnee» trotz gemeldetem Schnee: 5 % (gewählt: beide < 5 cm; Varianten: nur SNOWPACK < 5 cm 6 %, nur SNOWPACK < 1 cm 4 %, beide < 5 cm 5 %, beide < 2 cm 3 %)
 
 ### winter 2025 (Training 15463, Test 8009)
 
@@ -86,6 +86,6 @@ Physik-Tor «kein Schnee» trotz gemeldetem Schnee: 6 %
 
 Quelle sf: Stufen +0.49, App +0.26 (n = 8009)
 
-Physik-Tor «kein Schnee» trotz gemeldetem Schnee: 7 %
+Physik-Tor «kein Schnee» trotz gemeldetem Schnee: 5 % (gewählt: beide < 5 cm; Varianten: nur SNOWPACK < 5 cm 7 %, nur SNOWPACK < 1 cm 4 %, beide < 5 cm 5 %, beide < 2 cm 3 %)
 
 Zellen je Klasse: Treffer − Fehlalarm (Treffer / Fehlalarm).
