@@ -1,0 +1,17 @@
+{
+ "schema": 1,
+ "zeilen": 30024,
+ "eingelesen": {
+  "sf": 30240
+ },
+ "doppelt": 216,
+ "ersetzt": 0,
+ "fehlerhaft": {},
+ "je_quelle_winter": {
+  "sf/2024": 15511,
+  "sf/2025": 14513
+ },
+ "modellstaende": {
+  "vor-v1": 30024
+ }
+}
