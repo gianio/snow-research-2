@@ -7,15 +7,13 @@ name: Stufenmodell (Merkmale, Speicher, Prüfung, Freigabe)
 #   pruefen: Speicher = letzter Speicher + neue Zeilen  ->  Prüfung (Zeit, Ort+Zeit, Winter), Tore
 #            -> Bericht + Modellkarte (öffentlich, nur Kennzahlen), Speicher + Modell (nur verschlüsselt)
 #
-# Ohne Quelle (Push, Zeitplan, quelle=keine) wird nur neu geprüft und der Speicher aufgefrischt
+# Ohne Quelle (Zeitplan, quelle=keine) wird nur neu geprüft und der Speicher aufgefrischt
 # (Artefakte verfallen nach 90 Tagen; jeder Lauf lädt den Speicher neu hoch).
 #
 # Datenschutz: SF nur aus den Secrets SF1..SF20, nur im Rechenschritt. Zielzeilen, App-Export, Profile,
 # Speicher und Modell nur verschlüsselt (PROFILE_DATA_KEY). Log und Bericht nur Anzahlen und Kennzahlen.
 
 on:
-  push:
-    paths: ["hindcast/stufen/**", "hindcast/stufenmodell.py", ".github/workflows/stufenmodell.yml"]
   schedule:
     - cron: "17 4 9 * *"           # monatlich: Speicher auffrischen + neu prüfen (nur Default-Branch)
   workflow_dispatch:
@@ -35,10 +33,6 @@ on:
 permissions:
   contents: write
   actions: read
-
-concurrency:
-  group: stufenmodell
-  cancel-in-progress: false
 
 env:
   MODEL_REPO: gianio/snow-mapper-v17
@@ -177,6 +171,18 @@ jobs:
           mkdir -p data
           python -u hindcast/sds_profiles.py --model-dir model --start ${{ matrix.season }}-09-01 \
             --end $(( ${{ matrix.season }} + 1 ))-07-01 --cache data/sds --out data/profiles_${{ matrix.season }}.jsonl
+      - name: PDF-Cache sichern
+        if: always() && hashFiles('data/sds/**') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: data/sds
+          key: sds-pdf-${{ matrix.season }}-${{ github.run_id }}
+      - name: Gelesene Profile sichern
+        if: steps.pc.outputs.cache-matched-key == ''
+        uses: actions/cache/save@v4
+        with:
+          path: data/profiles_${{ matrix.season }}.jsonl
+          key: hindcast-profiles-${{ matrix.season }}-${{ github.run_id }}
       - name: Verschlüsseln
         env:
           PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
@@ -188,13 +194,13 @@ jobs:
 
   merkmale:
     needs: [setup, profile]
-    if: always() && needs.setup.result == 'success' && needs.setup.outputs.cells != '[]' && needs.profile.result != 'failure'
+    if: ${{ !cancelled() && needs.setup.result == 'success' && needs.setup.outputs.cells != '[]' && needs.profile.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     name: ${{ inputs.quelle }} winter ${{ matrix.season }} region ${{ matrix.shard }}
     strategy:
       fail-fast: false
-      max-parallel: 10
+      max-parallel: 20
       matrix:
         include: ${{ fromJSON(needs.setup.outputs.cells) }}
     steps:
@@ -310,11 +316,16 @@ jobs:
 
   pruefen:
     needs: [setup, merkmale]
-    if: always() && needs.setup.result == 'success'
+    if: ${{ !cancelled() && needs.setup.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 340
+    concurrency:
+      group: stufenmodell-pruefen
+      cancel-in-progress: false
     steps:
+      # immer der neueste Code des Branches (Auswertungen können nachgereicht werden, während Merkmale rechnen)
       - uses: actions/checkout@v4
+        with: {ref: "${{ github.ref_name }}"}
       - uses: actions/checkout@v4
         with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ env.MODEL_REF }}", path: model}
       - uses: actions/setup-python@v5
@@ -348,22 +359,76 @@ jobs:
           path: enc/speicher
           run-id: ${{ steps.last.outputs.run }}
           github-token: ${{ github.token }}
-      - name: Neue Zeilen dieses Laufs (auch wenn einzelne Regionen fehlen)
-        if: needs.merkmale.result != 'skipped'
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with: {pattern: "stufen-zeilen-*", path: enc/neu, merge-multiple: true}
-      - name: Speicher zusammenführen, prüfen, Endmodell
+      - name: Alle Zeilen-Artefakte (alle Läufe; der Speicher entfernt Doppelte)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p enc/neu
+          runs=""
+          for page in $(seq 1 30); do
+            part=$(gh api "repos/${{ github.repository }}/actions/artifacts?per_page=100&page=$page" \
+                    --jq '.artifacts[] | select(.expired == false and (.name | startswith("stufen-zeilen-"))) | .workflow_run.id')
+            n=$(gh api "repos/${{ github.repository }}/actions/artifacts?per_page=100&page=$page" --jq '.artifacts | length')
+            runs="$runs $part"
+            [ "$n" -lt 100 ] && break
+          done
+          for rid in $(echo $runs | tr ' ' '\n' | sort -nu); do
+            gh run download "$rid" -R "${{ github.repository }}" -p 'stufen-zeilen-*' -D "enc/neu/$rid" || echo "Lauf $rid: Download fehlgeschlagen"
+          done
+          echo "Zeilen-Dateien: $(find enc/neu -name '*.enc' | wc -l) aus $(echo $runs | tr ' ' '\n' | sort -nu | grep -c . ) Läufen"
+      - name: Speicher zusammenführen, prüfen, Endmodell, Auswertungen
         env:
           PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+          SF1: ${{ secrets.SF1 }}
+          SF2: ${{ secrets.SF2 }}
+          SF3: ${{ secrets.SF3 }}
+          SF4: ${{ secrets.SF4 }}
+          SF5: ${{ secrets.SF5 }}
+          SF6: ${{ secrets.SF6 }}
+          SF7: ${{ secrets.SF7 }}
+          SF8: ${{ secrets.SF8 }}
+          SF9: ${{ secrets.SF9 }}
+          SF10: ${{ secrets.SF10 }}
+          SF11: ${{ secrets.SF11 }}
+          SF12: ${{ secrets.SF12 }}
+          SF13: ${{ secrets.SF13 }}
+          SF14: ${{ secrets.SF14 }}
+          SF15: ${{ secrets.SF15 }}
+          SF16: ${{ secrets.SF16 }}
+          SF17: ${{ secrets.SF17 }}
+          SF18: ${{ secrets.SF18 }}
+          SF19: ${{ secrets.SF19 }}
+          SF20: ${{ secrets.SF20 }}
+          SFX1: ${{ secrets.SFX1 }}
+          SFX2: ${{ secrets.SFX2 }}
+          SFX3: ${{ secrets.SFX3 }}
+          SFX4: ${{ secrets.SFX4 }}
+          SFX5: ${{ secrets.SFX5 }}
+          SFX6: ${{ secrets.SFX6 }}
+          SFX7: ${{ secrets.SFX7 }}
+          SFX8: ${{ secrets.SFX8 }}
+          SFX9: ${{ secrets.SFX9 }}
+          SFX10: ${{ secrets.SFX10 }}
+          SFX11: ${{ secrets.SFX11 }}
+          SFX12: ${{ secrets.SFX12 }}
+          SFX13: ${{ secrets.SFX13 }}
+          SFX14: ${{ secrets.SFX14 }}
+          SFX15: ${{ secrets.SFX15 }}
+          SFX16: ${{ secrets.SFX16 }}
+          SFX17: ${{ secrets.SFX17 }}
+          SFX18: ${{ secrets.SFX18 }}
+          SFX19: ${{ secrets.SFX19 }}
+          SFX20: ${{ secrets.SFX20 }}
         run: |
           set -e
           if [ -z "$PROFILE_DATA_KEY" ]; then echo "::error::Secret PROFILE_DATA_KEY fehlt"; exit 1; fi
           mkdir -p dec/alt dec/speicher dec/neu out
           for d in alt speicher neu; do
-            for f in enc/$d/*.enc; do [ -e "$f" ] || continue; python hindcast/datafile.py decrypt "$f" "dec/$d/$(basename "$f" .enc)" > /dev/null; done
+            find "enc/$d" -name '*.enc' 2>/dev/null | sort | while read -r f; do
+              rid=$(basename "$(dirname "$f")")
+              python hindcast/datafile.py decrypt "$f" "dec/$d/${rid}_$(basename "$f" .enc)" > /dev/null
+            done
           done
-          [ -e dec/speicher/speicher.jsonl ] && mv dec/speicher/speicher.jsonl dec/speicher/rows_speicher.jsonl || true
           python hindcast/stufenmodell.py speicher "dec/alt/*.jsonl" "dec/speicher/*.jsonl" "dec/neu/*.jsonl" \
             --out dec/speicher.jsonl --manifest out/stufen_speicher.json
           VERSION="$(date -u +%Y%m%d)-${{ github.run_id }}"
@@ -371,6 +436,12 @@ jobs:
             --bericht out/stufenmodell_bericht.md --karte out/stufenmodell_karte_letzter_lauf.json \
             --vorgaenger berichte/stufenmodell_karte.json --modell "stufenmodell_${VERSION}.pkl.gz.enc" \
             --model-ref "$MODEL_REF" --version "$VERSION"
+          # Abdeckung (wo, wie gut je Klasse) und Forcing-Test (Meldungen nachführen); Karte nur verschlüsselt
+          python -u hindcast/stufenmodell.py auswerten --model-dir model --rows dec/speicher.jsonl --nur-mit-allen \
+            --out out/auswertung || echo "::warning::Auswertung fehlgeschlagen"
+          for f in out/auswertung/*.html; do [ -e "$f" ] || continue
+            python hindcast/datafile.py encrypt "$f" "$f.enc" > /dev/null && rm "$f"; done
+          for f in out/auswertung/*.md; do [ -e "$f" ] && cat "$f" >> "$GITHUB_STEP_SUMMARY"; done
           mv dec/speicher.jsonl speicher.jsonl
           python hindcast/datafile.py encrypt speicher.jsonl speicher.jsonl.enc > /dev/null
           rm -rf dec enc speicher.jsonl
@@ -379,9 +450,12 @@ jobs:
         with: {name: stufen-speicher, path: speicher.jsonl.enc, retention-days: 90, compression-level: 0}
       - uses: actions/upload-artifact@v4
         with: {name: "stufen-modell-${{ github.run_id }}", path: "stufenmodell_*.pkl.gz.enc", retention-days: 90, compression-level: 0}
+      - uses: actions/upload-artifact@v4
+        with: {name: "stufen-auswertung-${{ github.run_id }}-verschluesselt", path: "out/auswertung/*.enc", retention-days: 90, if-no-files-found: ignore}
       - name: Bericht und Modellkarte auf den Branch (nur Kennzahlen)
         run: |
           mkdir -p berichte
+          cp out/auswertung/*.md berichte/ 2>/dev/null || true
           cp out/stufenmodell_bericht.md out/stufen_speicher.json out/stufenmodell_karte_letzter_lauf.json berichte/
           # die Karte des freigegebenen Modells ist die Messlatte für das nächste
           if python3 -c "import json,sys;sys.exit(0 if json.load(open('out/stufenmodell_karte_letzter_lauf.json'))['freigabe'] else 1)"; then

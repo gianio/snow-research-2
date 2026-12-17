@@ -217,7 +217,11 @@ def cmd_run(a):
         if a.no_va:
             log("  Variante A ausgelassen (--no-va, nur zum Testen)")
         else:
-            va = _variant_a(a, mine, need, wps, runs, geo, hours, log)
+            try:                                    # fehlt SNOWPACK, bleiben die snowclass-Merkmale
+                va = _variant_a(a, mine, need, wps, runs, geo, hours, log)
+            except Exception as e:                  # noqa: BLE001
+                log(f"  Variante A fehlgeschlagen ({type(e).__name__}): Zeilen ohne SNOWPACK")
+                va = {}
 
         # ---- snowclass: Gruppen von Orten (15 km), Stationen je Gruppe
         t0 = time.time()

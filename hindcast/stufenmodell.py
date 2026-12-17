@@ -102,6 +102,17 @@ def cmd_pruefen(a):
     print("Freigabe:", "JA" if frei else "NEIN")
 
 
+def cmd_auswerten(a):
+    """Abdeckung + Forcing-Test (hindcast/stufen/abdeckung.py, forcing.py)."""
+    sys.path.insert(0, str(Path(a.model_dir).resolve()))
+    from stufen import auswertung
+    rows = [json.loads(x) for x in open(a.rows, encoding="utf-8") if x.strip()]
+    rows = [r for r in rows if not S.pruefe_zeile(r)]
+    if a.nur_mit_allen:
+        rows = [r for r in rows if r.get("va") is not None and r.get("rules") is not None]
+    auswertung.main(rows, Path(a.out))
+
+
 def cmd_app_export(a):
     sys.path.insert(0, str(Path(a.model_dir).resolve()))
     from variant_a.community import sb_config
@@ -132,13 +143,19 @@ def main():
     p.add_argument("--model-ref", default="?")
     p.add_argument("--version", default="dev")
     p.add_argument("--nur-mit-allen", action="store_true")
+    w = sub.add_parser("auswerten")
+    w.add_argument("--model-dir", required=True)
+    w.add_argument("--rows", required=True)
+    w.add_argument("--out", required=True)
+    w.add_argument("--nur-mit-allen", action="store_true")
     e = sub.add_parser("app-export")
     e.add_argument("--model-dir", required=True)
     e.add_argument("--since", required=True)
     e.add_argument("--until", required=True)
     e.add_argument("--out", required=True)
     a = ap.parse_args()
-    {"speicher": cmd_speicher, "pruefen": cmd_pruefen, "app-export": cmd_app_export}[a.cmd](a)
+    {"speicher": cmd_speicher, "pruefen": cmd_pruefen, "auswerten": cmd_auswerten,
+     "app-export": cmd_app_export}[a.cmd](a)
 
 
 if __name__ == "__main__":
