@@ -48,6 +48,11 @@ def _parse(text: str):
 PREFIXES = ("SF", "SFX")
 
 
+def obs_key(t: str, lat: float, lon: float):
+    """Gleiche Meldung = gleiche Minute und gleicher Ort auf ~1 m (5 Kommastellen). Packen und Lesen gleich."""
+    return (t[:16], round(float(lat), 5), round(float(lon), 5))
+
+
 def load(prefixes=PREFIXES, max_parts=20):
     """Alle Beobachtungen aus allen Präfixen; doppelte (gleiche Zeit und Ort) nur einmal."""
     if isinstance(prefixes, str):
@@ -65,7 +70,7 @@ def load(prefixes=PREFIXES, max_parts=20):
             raise SystemExit(f"Secrets {pre}1..: unvollständig oder beschädigt ({sum(1 for p in parts if p)} Teile "
                              f"gefunden, {type(e).__name__}) - fehlt ein Teil?") from None
         for r in _parse(text):
-            k = (r["t"][:16], round(r["lat"], 4), round(r["lon"], 4))
+            k = obs_key(r["t"], r["lat"], r["lon"])
             if k not in seen:
                 seen.add(k)
                 out.append(r)

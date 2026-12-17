@@ -57,9 +57,9 @@ def pack(files):
                 codes.append("" if v is None else str(CATS.index(v)))
             if not any(codes):
                 continue
-            t = r["timestamp"][:16]
-            key = (t, f"{float(r['lat']):.5f}", f"{float(r['lon']):.5f}")
-            rows[key] = codes                       # gleiche Meldung zweimal -> einmal
+            k = SO.obs_key(r["timestamp"], r["lat"], r["lon"])
+            key = (k[0], f"{k[1]:.5f}", f"{k[2]:.5f}")
+            rows[key] = codes                       # gleiche Meldung zweimal -> einmal (wie surf_obs.load)
     lines = ["#" + "|".join(CATS)] + [",".join([*k, *v]) for k, v in sorted(rows.items())]
     blob = base64.b64encode(lzma.compress("\n".join(lines).encode(), preset=9 | lzma.PRESET_EXTREME)).decode()
     return blob, sorted(rows), unknown
@@ -96,8 +96,10 @@ def main():
     finally:
         os.environ.clear()
         os.environ.update(old_env)
-    assert len(back) == len(keys), "Rundreise stimmt nicht"
+    if len(back) != len(keys):
+        sys.exit(f"Rundreise stimmt nicht: {len(keys)} gepackt, {len(back)} gelesen")
     cnt = Counter(season(k[0]) for k in keys)
+    print("Dateien: " + ", ".join(Path(f).name for f in a.files))
     print(f"{len(keys)} Meldungen, {len(parts)} Teile ({a.prefix}1..{a.prefix}{len(parts)}), "
           f"{len(blob) / 1024:.0f} KB; Rundreise ok")
     print("je Winter: " + ", ".join(f"{k}: {v}" for k, v in sorted(cnt.items())))
