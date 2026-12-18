@@ -118,7 +118,7 @@ def _torch_netz(nh, nd, na, ns):
     return Netz()
 
 
-def _fit_netz(tr, va, seed, log=print, epochs=25, patience=4):
+def _fit_netz(tr, va, seed, log=print, epochs=40, patience=6):
     """tr/va: (H, D, A, St, y_idx). Gibt eine Funktion proba(H, D, A, St) zurück."""
     import torch
     torch.manual_seed(seed)
@@ -166,7 +166,7 @@ def _fit_netz(tr, va, seed, log=print, epochs=25, patience=4):
     return proba, best, ep + 1
 
 
-def _netz_proba(trd, ted, val_mask, log=print, seeds=(0, 1)):
+def _netz_proba(trd, ted, val_mask, log=print, seeds=(0, 1, 2)):
     """Wetter-Netz trainieren (Torch, sonst MLP) und Testwahrscheinlichkeiten (balanciert) liefern."""
     H, D, A, St, y = trd
     st = _norm_fit(H[~val_mask], D[~val_mask], A[~val_mask], St[~val_mask])
