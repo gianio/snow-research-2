@@ -26,6 +26,9 @@ on:
       winter:
         description: "Winter (Startjahr, mit Leerzeichen), leer = alle mit Daten"
         default: ""
+      zellen:
+        description: 'Nur diese Jobs (JSON), z. B. [{"season":2020,"shard":5,"teil":0,"teile":3}]; leer = alle'
+        default: ""
       alte_zeilen_lauf:
         description: "Lauf-ID mit den alten kombi-Zeilen (nur wenn es noch keinen Speicher gibt)"
         default: "49908327865"
@@ -113,7 +116,14 @@ jobs:
           SFX20: ${{ secrets.SFX20 }}
         run: |
           set -e
-          if [ "$QUELLE" = "sf" ]; then
+          if [ -n '${{ inputs.zellen }}' ]; then
+            python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          c = json.loads('''${{ inputs.zellen }}''')
+          print("cells=" + json.dumps(c))
+          print("seasons=" + json.dumps(sorted({x["season"] for x in c})))
+          PY
+          elif [ "$QUELLE" = "sf" ]; then
             python3 hindcast/kombi.py setup --quelle sf ${WINTER:+--winter $WINTER} > setup.json
             python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json
@@ -197,7 +207,7 @@ jobs:
     if: ${{ !cancelled() && needs.setup.result == 'success' && needs.setup.outputs.cells != '[]' && needs.profile.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    name: ${{ inputs.quelle }} winter ${{ matrix.season }} region ${{ matrix.shard }}
+    name: ${{ inputs.quelle }} winter ${{ matrix.season }} region ${{ matrix.shard }} teil ${{ matrix.teil || 0 }}
     strategy:
       fail-fast: false
       max-parallel: 20
@@ -302,14 +312,15 @@ jobs:
           for f in src/*.enc; do [ -e "$f" ] || continue; python hindcast/datafile.py decrypt "$f" "src/quelle" > /dev/null; SRC="--quellen-datei src/quelle"; done
           python -u hindcast/kombi.py run --model-dir model --quelle "$QUELLE" $SRC --season ${{ matrix.season }} \
             --shard ${{ matrix.shard }} --snowpack-bin "$PREFIX/bin/snowpack" --snowpack-libs "$PREFIX/lib" \
-            --workers "$(nproc)" --cache data/snowclass_cache --out out/rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl
+            --workers "$(nproc)" --cache data/snowclass_cache --teil ${{ matrix.teil || 0 }} --teile ${{ matrix.teile || 1 }} \
+            --out out/rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl
           rm -rf src
           python hindcast/datafile.py encrypt out/rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl \
             rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl.enc > /dev/null
           rm -rf out
       - uses: actions/upload-artifact@v4
         with:
-          name: stufen-zeilen-${{ inputs.quelle }}-${{ matrix.season }}-${{ matrix.shard }}
+          name: stufen-zeilen-${{ inputs.quelle }}-${{ matrix.season }}-${{ matrix.shard }}-${{ matrix.teil || 0 }}
           path: rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl.enc
           retention-days: 90
           compression-level: 0

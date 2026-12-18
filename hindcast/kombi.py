@@ -186,6 +186,14 @@ def cmd_run(a):
         if shard_of[wps[int(idx[0])]["id"]] == a.shard:
             mine[lid] = L
             need.update(wps[int(i)]["id"] for i in idx)
+    if a.teile > 1:                                 # grosse Region in Teile (unter der Zeitgrenze der Jobs)
+        mine = {l: L for l, L in mine.items()
+                if int(hashlib.sha1(l.encode()).hexdigest()[:8], 16) % a.teile == a.teil}
+        need = set()
+        for L in mine.values():
+            _, idx = tree.query([L["E"] - 2_000_000, L["N"] - 1_000_000], k=k_nb)
+            need.update(wps[int(i)]["id"] for i in np.atleast_1d(idx))
+        log(f"Teil {a.teil + 1}/{a.teile}")
     my_t = [x for L in mine.values() for x in L["t"]]
     log(f"Region {a.shard}/{N_SHARDS}: {len(mine)} Orte, {len(my_t)} Ziele, {len(need)} Wetterpunkte")
     out_rows = []
@@ -770,6 +778,8 @@ def main():
     r = sub.add_parser("run")
     r.add_argument("--quelle", default="sf", choices=["sf", "profil", "app"])
     r.add_argument("--quellen-datei")
+    r.add_argument("--teil", type=int, default=0)
+    r.add_argument("--teile", type=int, default=1)
     r.add_argument("--model-dir", required=True)
     r.add_argument("--season", type=int, required=True)
     r.add_argument("--shard", type=int, required=True)
