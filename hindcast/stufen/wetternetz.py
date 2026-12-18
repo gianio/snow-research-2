@@ -173,7 +173,7 @@ def _netz_proba(trd, ted, val_mask, log=print, seeds=(0, 1)):
     Hn, Dn, An, Sn = _norm(H, D, A, St, st)
     Ht, Dt, At, Stt = _norm(*ted, st)
     try:
-        import torch  # noqa: F401
+        import torch  # noqa: F401  (nur prüfen, ob vorhanden)
         ps, info = [], []
         for s in seeds:
             pr, j, ep = _fit_netz((Hn[~val_mask], Dn[~val_mask], An[~val_mask], Sn[~val_mask], y[~val_mask]),

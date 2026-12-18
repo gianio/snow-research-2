@@ -9,6 +9,8 @@ name: Wetter-Netz gegen Physik (SF)
 # SF nur aus den Secrets, nur im Rechenschritt; Zeitreihen nur verschlüsselt (PROFILE_DATA_KEY).
 
 on:
+  push:                                   # beim Push nur Wetter holen (nie trainieren)
+    paths: [".github/workflows/wetternetz.yml", "hindcast/stufen/wetter.py"]
   workflow_dispatch:
     inputs:
       schritt:
@@ -34,13 +36,13 @@ env:
 
 jobs:
   holen:
-    if: inputs.schritt != 'trainieren'
+    if: (inputs.schritt || 'holen') != 'trainieren'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        season: ${{ fromJSON(inputs.winter) }}
+        season: ${{ fromJSON(inputs.winter || '[2020, 2021, 2022, 2023, 2024, 2025, 2026]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -105,7 +107,7 @@ jobs:
 
   trainieren:
     needs: holen
-    if: ${{ !cancelled() && inputs.schritt != 'holen' }}
+    if: ${{ !cancelled() && (inputs.schritt || 'holen') != 'holen' }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:

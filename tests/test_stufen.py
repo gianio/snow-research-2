@@ -200,7 +200,7 @@ def test_auswertung_forcing(tmp_path):
 
 def test_wetternetz_lernt_aus_wetter(tmp_path, monkeypatch):
     """Künstliches Wetter, Klasse hängt am Wetter, Physik-Merkmale sind Rauschen: das Wetter-Netz muss gewinnen."""
-    import base64, gzip, hashlib
+    import base64, gzip
     from datetime import datetime
     from pyproj import Transformer
     from stufen import quellen as Q
