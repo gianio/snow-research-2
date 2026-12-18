@@ -244,9 +244,15 @@ document.getElementById('ly').onchange=draw;draw();
 
 
 # ------------------------------------------------------------------ Forcing
-def _nachbarn(rows, xy):
-    """Paare (Ziel i, Meldung j): j höchstens MAX_H vor i, bis MAX_KM, nicht dieselbe 50-m-Zelle (also auch
-    nicht die eigene Meldung mit ihren anderen Expositionen). Tag für Tag, nur die Meldungen der Tage davor."""
+MODI = {"ohne_ort": "frühere Meldungen (auch gleicher Tag), nicht dieselbe 50-m-Zelle",
+        "mit_ort": "frühere Meldungen, auch dieselbe 50-m-Zelle (nur echt früher, nie die eigene Meldung)",
+        "vortage": "nur Meldungen der Vortage, auch dieselbe Zelle (wie Phase 2)"}
+
+
+def _nachbarn(rows, xy, modus="ohne_ort"):
+    """Paare (Ziel i, Meldung j): j höchstens MAX_H vor i, bis MAX_KM. Welche Meldungen zählen, sagt `modus`
+    (MODI). Die eigene Meldung (gleiche Zelle, gleiche Stunde, andere Exposition) zählt nie.
+    Tag für Tag, nur die Meldungen der Tage davor."""
     from scipy.spatial import cKDTree
     th = np.array([_hours(r) for r in rows])
     z = np.array([float(r["terrain"]["elev"]) for r in rows])
@@ -268,7 +274,16 @@ def _nachbarn(rows, xy):
         for a, nb in zip(tgt, tree.query_ball_point(xy[tgt], MAX_KM * 1000)):
             js = ev[np.asarray(nb, int)]
             dt = th[a] - th[js]
-            js = js[(dt >= 0) & (dt <= MAX_H) & (loc[js] != loc[a])]
+            anders = loc[js] != loc[a]
+            if modus == "ohne_ort":
+                ok_ = (dt >= 0) & anders
+            elif modus == "mit_ort":
+                ok_ = (dt > 0) | ((dt >= 0) & anders)
+            elif modus == "vortage":
+                ok_ = np.floor(th[js] / 24.0) < np.floor(th[a] / 24.0)
+            else:
+                raise ValueError(modus)
+            js = js[ok_ & (dt <= MAX_H)]
             if len(js):
                 I.append(np.full(len(js), a)); J.append(js)
     I = np.concatenate(I).astype(int) if I else np.zeros(0, int)
@@ -291,13 +306,13 @@ def _forcing(Pm, yc, nb, p, maske_j=None):
     return np.log(np.clip(Pm, 1e-6, 1.0)) + p["a"] * E, E
 
 
-def forcing_test(rows, Pm, y, fold, xy, log=print, seed=0):
+def forcing_test(rows, Pm, y, fold, xy, log=print, seed=0, modus="ohne_ort"):
     yc = np.array([S.LERN.index(v) if v in S.LERN else -1 for v in y])
-    nb = _nachbarn(rows, xy)
+    nb = _nachbarn(rows, xy, modus)
     log(f"  Forcing: {len(nb['I'])} Paare Ziel-Meldung")
-    L = ["## Forcing-Test: wie viel bringen Meldungen von heute?", "",
-         "Für jedes Ziel zählen die Meldungen **davor** (bis 72 h, bis 30 km; nicht die eigene, nicht dieselbe "
-         "50-m-Zelle). Die Parameter werden auf der einen Hälfte gewählt und auf der anderen geprüft.", ""]
+    L = [f"## Forcing-Test, Variante «{modus}»: {MODI[modus]}", "",
+         "Für jedes Ziel zählen frühere Meldungen bis 72 h und 30 km. Die Parameter werden auf der einen Hälfte "
+         "gewählt und auf der anderen geprüft.", ""]
     base = _pred(Pm)
     res, chosen = {}, {}
     for fit, test in (("A", "B"), ("B", "A")):
@@ -365,6 +380,11 @@ def forcing_test(rows, Pm, y, fold, xy, log=print, seed=0):
         L.append(f"| {int(share * 100)} % | {P._s(np.mean(jbs))} | {P._s(np.mean(jfs))} | "
                  f"{P._s(np.mean(jfs) - np.mean(jbs))} |")
     L += ["", "Mass: Treffer − Fehlalarm, Mittel über die Klassen. «Gewinn» = mit Meldungen minus Modell allein.", ""]
+    forcing_test.letzte = {"modell": float(np.mean([_j(y[v["m"]], base[v["m"]]) for v in res.values()])),
+                           "forcing": float(np.mean([_j(y[v["m"]], v["pr"][v["m"]]) for v in res.values()])),
+                           "nur": float(np.mean([_j(y[v["m"]], v["only"][v["m"]]) for v in res.values()])),
+                           "paare": int(len(nb["I"])), "mit_meldung": float((n10 > 0).mean()),
+                           "param": chosen}
     return L
 
 
@@ -448,3 +468,29 @@ def main(rows, out: Path, log=print, vergleich_budget_min=150.0):
         L4 = ["## Modellvergleich", "", f"Abgebrochen ({type(e).__name__})."]
     (out / "stufen_modellvergleich.md").write_text("\n".join(kopf + L4) + "\n", encoding="utf-8")
     log("Auswertung fertig")
+
+
+def forcing_varianten(rows, out: Path, log=print):
+    """Forcing-Test in allen Varianten (MODI) auf denselben Out-of-fold-Vorhersagen."""
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    rows = [r for r in rows if r.get("grob") in S.LERN]
+    Pm, _, fold = oof(rows, log=log)
+    keep = ~np.isnan(Pm[:, 0])
+    rows = [r for r, k in zip(rows, keep) if k]
+    Pm, fold = Pm[keep], fold[keep]
+    y = np.array([r["grob"] for r in rows], dtype=object)
+    xy = koordinaten(rows, log)
+    teile, zus = [], []
+    for modus in MODI:
+        teile += forcing_test(rows, Pm, y, fold, xy, log, modus=modus)
+        e = forcing_test.letzte
+        zus.append(f"| {modus} | {MODI[modus]} | {P._s(e['modell'])} | **{P._s(e['forcing'])}** | "
+                   f"{P._s(e['forcing'] - e['modell'])} | {P._s(e['nur'])} | {100 * e['mit_meldung']:.0f} % |")
+        log(f"  Forcing {modus}: {e['modell']:+.3f} -> {e['forcing']:+.3f}")
+    kopf = ["# Forcing-Test: drei Varianten", "",
+            "Nur Kennzahlen. Gleiche Out-of-fold-Vorhersagen (Zeit-Blöcke) für alle Varianten; Parameter je Variante "
+            "auf der einen Hälfte gewählt, auf der anderen geprüft.", "",
+            "| Variante | welche Meldungen zählen | Modell allein | Modell + Meldungen | Gewinn | nur Meldungen | "
+            "Ziele mit Meldung ≤ 10 km / 24 h |", "|---|---|---:|---:|---:|---:|---:|"] + zus + [""]
+    (out / "stufen_forcing_varianten.md").write_text("\n".join(kopf + teile) + "\n", encoding="utf-8")

@@ -113,6 +113,30 @@ def cmd_auswerten(a):
     auswertung.main(rows, Path(a.out))
 
 
+def cmd_tests(a):
+    """Einzeltests auf dem Speicher: forcing (drei Varianten), tss (IMIS-Oberflächentemperatur)."""
+    sys.path.insert(0, str(Path(a.model_dir).resolve()))
+    rows = [json.loads(x) for x in open(a.rows, encoding="utf-8") if x.strip()]
+    rows = [r for r in rows if not S.pruefe_zeile(r) and r.get("va") is not None and r.get("rules") is not None]
+    print(f"{len(rows)} Zeilen", flush=True)
+    log = lambda *x: print(*x, flush=True)  # noqa: E731
+    for t in a.tests.split(","):
+        try:
+            if t == "forcing":
+                from stufen import auswertung
+                auswertung.forcing_varianten(rows, Path(a.out), log)
+            elif t == "tss":
+                from stufen import imis_tss
+                imis_tss.test(rows, Path(a.out), Path(a.cache), log)
+            else:
+                print(f"unbekannter Test {t}")
+        except Exception as e:                         # noqa: BLE001  (ein Test darf die anderen nicht stoppen)
+            import traceback
+            traceback.print_exc()
+            Path(a.out).mkdir(parents=True, exist_ok=True)
+            (Path(a.out) / f"test_{t}_fehler.md").write_text(f"# Test {t} abgebrochen\n\n{type(e).__name__}\n")
+
+
 def cmd_wetter_holen(a):
     from stufen import wetter as W
     n, tot = W.holen(a.season, Path(a.cache))
@@ -161,6 +185,12 @@ def main():
     w.add_argument("--rows", required=True)
     w.add_argument("--out", required=True)
     w.add_argument("--nur-mit-allen", action="store_true")
+    tt = sub.add_parser("tests")
+    tt.add_argument("--model-dir", required=True)
+    tt.add_argument("--rows", required=True)
+    tt.add_argument("--out", required=True)
+    tt.add_argument("--tests", default="forcing,tss")
+    tt.add_argument("--cache", default="data/imis")
     wh = sub.add_parser("wetter-holen")
     wh.add_argument("--season", type=int, required=True)
     wh.add_argument("--cache", required=True)
@@ -178,7 +208,7 @@ def main():
     e.add_argument("--out", required=True)
     a = ap.parse_args()
     {"speicher": cmd_speicher, "pruefen": cmd_pruefen, "auswerten": cmd_auswerten,
-     "wetter-holen": cmd_wetter_holen, "wetternetz": cmd_wetternetz, "app-export": cmd_app_export}[a.cmd](a)
+     "tests": cmd_tests, "wetter-holen": cmd_wetter_holen, "wetternetz": cmd_wetternetz, "app-export": cmd_app_export}[a.cmd](a)
 
 
 if __name__ == "__main__":
