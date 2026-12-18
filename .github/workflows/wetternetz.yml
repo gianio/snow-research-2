@@ -1,0 +1,182 @@
+name: Wetter-Netz gegen Physik (SF)
+
+# Vergleich: neuronales Netz auf rohen Wetter-Zeitreihen (ERA5, Open-Meteo-Archiv, festes 20-km-Raster)
+# gegen das Stufenmodell (Physik), an den SF-Meldungen. hindcast/stufen/wetter.py, wetternetz.py.
+#
+#   holen       je Winter: Wetter aller Rasterzellen holen, Zeitreihen je SF-Ziel -> verschlüsselt
+#   trainieren  letzter Speicher (stufenmodell.yml) + Zeitreihen -> Vergleich -> Bericht (nur Kennzahlen)
+#
+# SF nur aus den Secrets, nur im Rechenschritt; Zeitreihen nur verschlüsselt (PROFILE_DATA_KEY).
+
+on:
+  workflow_dispatch:
+    inputs:
+      schritt:
+        description: "holen | trainieren | beides"
+        default: beides
+        type: choice
+        options: [beides, holen, trainieren]
+      winter:
+        description: "Winter (Startjahr)"
+        default: "[2020, 2021, 2022, 2023, 2024, 2025, 2026]"
+      budget:
+        description: "Zeitbudget Vergleich (Minuten)"
+        default: "280"
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  MODEL_REPO: gianio/snow-mapper-v17
+  MODEL_REF: 608d454c6847f7730df9538dfa26fea5b6108ef4
+  SKLEARN: "scikit-learn==1.5.2"
+
+jobs:
+  holen:
+    if: (inputs.schritt || 'holen') != 'trainieren'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        season: ${{ fromJSON(inputs.winter || '[2020, 2021, 2022, 2023, 2024, 2025, 2026]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install numpy pyproj cryptography
+      - name: Wetter-Cache holen
+        uses: actions/cache/restore@v4
+        with:
+          path: data/wx
+          key: wetter-era5-${{ matrix.season }}-${{ github.run_id }}
+          restore-keys: wetter-era5-${{ matrix.season }}-
+      - name: Wetter holen, Zeitreihen je Ziel
+        env:
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+          SF1: ${{ secrets.SF1 }}
+          SF2: ${{ secrets.SF2 }}
+          SF3: ${{ secrets.SF3 }}
+          SF4: ${{ secrets.SF4 }}
+          SF5: ${{ secrets.SF5 }}
+          SF6: ${{ secrets.SF6 }}
+          SF7: ${{ secrets.SF7 }}
+          SF8: ${{ secrets.SF8 }}
+          SF9: ${{ secrets.SF9 }}
+          SF10: ${{ secrets.SF10 }}
+          SF11: ${{ secrets.SF11 }}
+          SF12: ${{ secrets.SF12 }}
+          SF13: ${{ secrets.SF13 }}
+          SF14: ${{ secrets.SF14 }}
+          SF15: ${{ secrets.SF15 }}
+          SF16: ${{ secrets.SF16 }}
+          SF17: ${{ secrets.SF17 }}
+          SF18: ${{ secrets.SF18 }}
+          SF19: ${{ secrets.SF19 }}
+          SF20: ${{ secrets.SF20 }}
+          SFX1: ${{ secrets.SFX1 }}
+          SFX2: ${{ secrets.SFX2 }}
+          SFX3: ${{ secrets.SFX3 }}
+          SFX4: ${{ secrets.SFX4 }}
+          SFX5: ${{ secrets.SFX5 }}
+          SFX6: ${{ secrets.SFX6 }}
+          SFX7: ${{ secrets.SFX7 }}
+          SFX8: ${{ secrets.SFX8 }}
+          SFX9: ${{ secrets.SFX9 }}
+          SFX10: ${{ secrets.SFX10 }}
+          SFX11: ${{ secrets.SFX11 }}
+          SFX12: ${{ secrets.SFX12 }}
+          SFX13: ${{ secrets.SFX13 }}
+          SFX14: ${{ secrets.SFX14 }}
+          SFX15: ${{ secrets.SFX15 }}
+          SFX16: ${{ secrets.SFX16 }}
+          SFX17: ${{ secrets.SFX17 }}
+          SFX18: ${{ secrets.SFX18 }}
+          SFX19: ${{ secrets.SFX19 }}
+          SFX20: ${{ secrets.SFX20 }}
+        run: |
+          set -e
+          python -u hindcast/stufenmodell.py wetter-holen --season ${{ matrix.season }} --cache data/wx --out seq_${{ matrix.season }}.npz
+          python hindcast/datafile.py encrypt seq_${{ matrix.season }}.npz seq_${{ matrix.season }}.npz.enc > /dev/null
+          rm seq_${{ matrix.season }}.npz
+      - name: Wetter-Cache sichern (auch nach Abbruch, damit nichts doppelt geholt wird)
+        if: always() && hashFiles('data/wx/*.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: data/wx
+          key: wetter-era5-${{ matrix.season }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        with: {name: "wetter-seq-${{ matrix.season }}", path: "seq_${{ matrix.season }}.npz.enc", retention-days: 90, compression-level: 0}
+
+  trainieren:
+    needs: holen
+    if: ${{ !cancelled() && (inputs.schritt || 'holen') != 'holen' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ github.ref_name }}"}
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ env.MODEL_REF }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r model/requirements.txt pyyaml cryptography "$SKLEARN"
+      - name: Letzter Speicher und alle Zeitreihen (neueste je Winter)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          R=${{ github.repository }}
+          rid=$(gh api "repos/$R/actions/artifacts?name=stufen-speicher&per_page=50" \
+                 --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .workflow_run.id // ""')
+          [ -n "$rid" ] || { echo "::error::kein Speicher"; exit 1; }
+          gh run download "$rid" -R "$R" -n stufen-speicher -D enc
+          for s in $(echo '${{ inputs.winter }}' | tr -d '[],'); do
+            sr=$(gh api "repos/$R/actions/artifacts?name=wetter-seq-$s&per_page=50" \
+                  --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .workflow_run.id // ""')
+            [ -n "$sr" ] && gh run download "$sr" -R "$R" -n "wetter-seq-$s" -D enc/seq || echo "Winter $s: keine Zeitreihen"
+          done
+          echo "Speicher aus Lauf $rid; Zeitreihen: $(ls enc/seq | wc -l) Winter"
+          # dazu alle Zeilen-Artefakte (auch Läufe, deren Prüfung noch nicht fertig ist)
+          runs=""
+          for page in $(seq 1 30); do
+            part=$(gh api "repos/$R/actions/artifacts?per_page=100&page=$page" \
+                    --jq '.artifacts[] | select(.expired == false and (.name | startswith("stufen-zeilen-"))) | .workflow_run.id')
+            n=$(gh api "repos/$R/actions/artifacts?per_page=100&page=$page" --jq '.artifacts | length')
+            runs="$runs $part"
+            [ "$n" -lt 100 ] && break
+          done
+          for r in $(echo $runs | tr ' ' '\n' | sort -nu); do
+            gh run download "$r" -R "$R" -p 'stufen-zeilen-*' -D "enc/neu/$r" || echo "Lauf $r: Download fehlgeschlagen"
+          done
+      - name: Entschlüsseln, vergleichen
+        env:
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+        run: |
+          set -e
+          mkdir -p dec/seq out
+          mkdir -p dec/neu
+          python hindcast/datafile.py decrypt enc/speicher.jsonl.enc dec/alt_speicher.jsonl > /dev/null
+          find enc/neu -name '*.enc' | sort | while read -r f; do
+            python hindcast/datafile.py decrypt "$f" "dec/neu/$(basename "$(dirname "$f")")_$(basename "$f" .enc)" > /dev/null
+          done
+          python hindcast/stufenmodell.py speicher dec/alt_speicher.jsonl "dec/neu/*.jsonl" --out dec/speicher.jsonl
+          for f in enc/seq/*.enc; do python hindcast/datafile.py decrypt "$f" "dec/seq/$(basename "$f" .enc)" > /dev/null; done
+          python -u hindcast/stufenmodell.py wetternetz --model-dir model --rows dec/speicher.jsonl --seq "dec/seq/*.npz" \
+            --out out/wetternetz_vergleich.md --budget ${{ inputs.budget }}
+          rm -rf dec enc
+          cat out/wetternetz_vergleich.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Bericht auf den Branch (nur Kennzahlen)
+        run: |
+          mkdir -p berichte
+          cp out/wetternetz_vergleich.md berichte/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add berichte/
+          git commit -m "Wetter-Netz gegen Physik: Bericht (nur Kennzahlen)
+
+          Erzeugt vom Workflow ${{ github.workflow }}, Lauf ${{ github.run_id }}." || exit 0
+          git pull --rebase origin "${{ github.ref_name }}" && git push origin "HEAD:${{ github.ref_name }}"

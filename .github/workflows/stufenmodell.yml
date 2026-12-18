@@ -1,0 +1,481 @@
+name: Stufenmodell (Merkmale, Speicher, Prüfung, Freigabe)
+
+# Das ganze System in einem Workflow (Anleitung: hindcast/stufen/README.md):
+#
+#   setup ─┬─ profile (nur Quelle profil, je Winter)
+#          └─ merkmale (Quelle x Winter x Region): Stufe-1-Physik + Klassen der alten Modelle je Ziel
+#   pruefen: Speicher = letzter Speicher + neue Zeilen  ->  Prüfung (Zeit, Ort+Zeit, Winter), Tore
+#            -> Bericht + Modellkarte (öffentlich, nur Kennzahlen), Speicher + Modell (nur verschlüsselt)
+#
+# Ohne Quelle (Zeitplan, quelle=keine) wird nur neu geprüft und der Speicher aufgefrischt
+# (Artefakte verfallen nach 90 Tagen; jeder Lauf lädt den Speicher neu hoch).
+#
+# Datenschutz: SF nur aus den Secrets SF1..SF20, nur im Rechenschritt. Zielzeilen, App-Export, Profile,
+# Speicher und Modell nur verschlüsselt (PROFILE_DATA_KEY). Log und Bericht nur Anzahlen und Kennzahlen.
+
+on:
+  schedule:
+    - cron: "17 4 9 * *"           # monatlich: Speicher auffrischen + neu prüfen (nur Default-Branch)
+  workflow_dispatch:
+    inputs:
+      quelle:
+        description: "Neue Merkmale rechnen für: keine | sf | profil | app"
+        default: keine
+        type: choice
+        options: [keine, sf, profil, app]
+      winter:
+        description: "Winter (Startjahr, mit Leerzeichen), leer = alle mit Daten"
+        default: ""
+      zellen:
+        description: 'Nur diese Jobs (JSON), z. B. [{"season":2020,"shard":5,"teil":0,"teile":3}]; leer = alle'
+        default: ""
+      alte_zeilen_lauf:
+        description: "Lauf-ID mit den alten kombi-Zeilen (nur wenn es noch keinen Speicher gibt)"
+        default: "49908327865"
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  MODEL_REPO: gianio/snow-mapper-v17
+  MODEL_REF: 608d454c6847f7730df9538dfa26fea5b6108ef4
+  SNOWPACK_REF: master
+  PREFIX: ${{ github.workspace }}/snowpack-build/install
+  QUELLE: ${{ inputs.quelle || 'keine' }}
+  WINTER: ${{ inputs.winter || '' }}
+  SKLEARN: "scikit-learn==1.5.2"
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      cells: ${{ steps.c.outputs.cells }}
+      seasons: ${{ steps.c.outputs.seasons }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ env.MODEL_REF }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install numpy pyproj requests cryptography pyyaml
+      - name: App-Meldungen exportieren (nur Quelle app)
+        if: env.QUELLE == 'app'
+        env:
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+        run: |
+          set -e
+          first=$(python3 -c "import os;w=os.environ['WINTER'].split();print(min(map(int,w)) if w else 2025)")
+          python hindcast/stufenmodell.py app-export --model-dir model --since "${first}-09-01" \
+            --until "$(date -u +%Y-%m-%d)" --out app.json
+          python hindcast/datafile.py encrypt app.json app.json.enc > /dev/null && rm app.json
+      - uses: actions/upload-artifact@v4
+        if: env.QUELLE == 'app'
+        with: {name: stufen-app-export, path: app.json.enc, retention-days: 90, compression-level: 0}
+      - id: c
+        env:
+          SF1: ${{ secrets.SF1 }}
+          SF2: ${{ secrets.SF2 }}
+          SF3: ${{ secrets.SF3 }}
+          SF4: ${{ secrets.SF4 }}
+          SF5: ${{ secrets.SF5 }}
+          SF6: ${{ secrets.SF6 }}
+          SF7: ${{ secrets.SF7 }}
+          SF8: ${{ secrets.SF8 }}
+          SF9: ${{ secrets.SF9 }}
+          SF10: ${{ secrets.SF10 }}
+          SF11: ${{ secrets.SF11 }}
+          SF12: ${{ secrets.SF12 }}
+          SF13: ${{ secrets.SF13 }}
+          SF14: ${{ secrets.SF14 }}
+          SF15: ${{ secrets.SF15 }}
+          SF16: ${{ secrets.SF16 }}
+          SF17: ${{ secrets.SF17 }}
+          SF18: ${{ secrets.SF18 }}
+          SF19: ${{ secrets.SF19 }}
+          SF20: ${{ secrets.SF20 }}
+          SFX1: ${{ secrets.SFX1 }}
+          SFX2: ${{ secrets.SFX2 }}
+          SFX3: ${{ secrets.SFX3 }}
+          SFX4: ${{ secrets.SFX4 }}
+          SFX5: ${{ secrets.SFX5 }}
+          SFX6: ${{ secrets.SFX6 }}
+          SFX7: ${{ secrets.SFX7 }}
+          SFX8: ${{ secrets.SFX8 }}
+          SFX9: ${{ secrets.SFX9 }}
+          SFX10: ${{ secrets.SFX10 }}
+          SFX11: ${{ secrets.SFX11 }}
+          SFX12: ${{ secrets.SFX12 }}
+          SFX13: ${{ secrets.SFX13 }}
+          SFX14: ${{ secrets.SFX14 }}
+          SFX15: ${{ secrets.SFX15 }}
+          SFX16: ${{ secrets.SFX16 }}
+          SFX17: ${{ secrets.SFX17 }}
+          SFX18: ${{ secrets.SFX18 }}
+          SFX19: ${{ secrets.SFX19 }}
+          SFX20: ${{ secrets.SFX20 }}
+        run: |
+          set -e
+          if [ -n '${{ inputs.zellen }}' ]; then
+            python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          c = json.loads('''${{ inputs.zellen }}''')
+          print("cells=" + json.dumps(c))
+          print("seasons=" + json.dumps(sorted({x["season"] for x in c})))
+          PY
+          elif [ "$QUELLE" = "sf" ]; then
+            python3 hindcast/kombi.py setup --quelle sf ${WINTER:+--winter $WINTER} > setup.json
+            python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          d = json.load(open("setup.json"))
+          print("cells=" + json.dumps(d["cells"]))
+          print("seasons=" + json.dumps(sorted({c["season"] for c in d["cells"]})))
+          PY
+            { echo "### SF-Ziele je Winter (nur Anzahlen)"; python3 -c "import json;print(json.load(open('setup.json'))['counts'])"; } >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$QUELLE" = "profil" ] || [ "$QUELLE" = "app" ]; then
+            python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, datetime as dt
+          t = dt.date.today()
+          cur = t.year if t.month >= 9 else t.year - 1
+          w = [int(x) for x in os.environ["WINTER"].split()] or [cur - 1, cur]
+          print("cells=" + json.dumps([{"season": s, "shard": k} for s in w for k in range(16)]))
+          print("seasons=" + json.dumps(w))
+          PY
+          else
+            echo "cells=[]" >> "$GITHUB_OUTPUT"; echo "seasons=[]" >> "$GITHUB_OUTPUT"
+          fi
+
+  profile:
+    needs: setup
+    if: inputs.quelle == 'profil'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        season: ${{ fromJSON(needs.setup.outputs.seasons) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ env.MODEL_REF }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install numpy requests pdfminer.six cryptography
+      - name: Gelesene Profile aus dem Cache (Validierung gegen SLF-Profile)
+        id: pc
+        uses: actions/cache/restore@v4
+        with:
+          path: data/profiles_${{ matrix.season }}.jsonl
+          key: hindcast-profiles-${{ matrix.season }}-none
+          restore-keys: hindcast-profiles-${{ matrix.season }}-
+      - name: PDF-Cache holen
+        if: steps.pc.outputs.cache-matched-key == ''
+        uses: actions/cache/restore@v4
+        with:
+          path: data/sds
+          key: sds-pdf-${{ matrix.season }}-${{ github.run_id }}
+          restore-keys: sds-pdf-${{ matrix.season }}-
+      - name: Profile holen und lesen (öffentlicher SLF-Dienst, 1 s Pause je Anfrage)
+        if: steps.pc.outputs.cache-matched-key == ''
+        run: |
+          mkdir -p data
+          python -u hindcast/sds_profiles.py --model-dir model --start ${{ matrix.season }}-09-01 \
+            --end $(( ${{ matrix.season }} + 1 ))-07-01 --cache data/sds --out data/profiles_${{ matrix.season }}.jsonl
+      - name: PDF-Cache sichern
+        if: always() && hashFiles('data/sds/**') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: data/sds
+          key: sds-pdf-${{ matrix.season }}-${{ github.run_id }}
+      - name: Gelesene Profile sichern
+        if: steps.pc.outputs.cache-matched-key == ''
+        uses: actions/cache/save@v4
+        with:
+          path: data/profiles_${{ matrix.season }}.jsonl
+          key: hindcast-profiles-${{ matrix.season }}-${{ github.run_id }}
+      - name: Verschlüsseln
+        env:
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+        run: |
+          echo "Profile Winter ${{ matrix.season }}: $(wc -l < data/profiles_${{ matrix.season }}.jsonl)"
+          python hindcast/datafile.py encrypt data/profiles_${{ matrix.season }}.jsonl profiles_${{ matrix.season }}.jsonl.enc > /dev/null
+      - uses: actions/upload-artifact@v4
+        with: {name: "stufen-profile-${{ matrix.season }}", path: "profiles_${{ matrix.season }}.jsonl.enc", retention-days: 90}
+
+  merkmale:
+    needs: [setup, profile]
+    if: ${{ !cancelled() && needs.setup.result == 'success' && needs.setup.outputs.cells != '[]' && needs.profile.result != 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    name: ${{ inputs.quelle }} winter ${{ matrix.season }} region ${{ matrix.shard }} teil ${{ matrix.teil || 0 }}
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.cells) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ env.MODEL_REF }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: SNOWPACK aus Cache
+        id: spcache
+        uses: actions/cache/restore@v4
+        with:
+          path: snowpack-build/install
+          key: snowpack-${{ runner.os }}-${{ env.SNOWPACK_REF }}-v1
+      - name: MeteoIO + SNOWPACK bauen
+        if: steps.spcache.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          git clone --depth 1 --branch "$SNOWPACK_REF" https://github.com/snowpack-model/snowpack.git snowpack-build/src
+          for m in meteoio snowpack; do
+            cmake -S "snowpack-build/src/Source/$m" -B "snowpack-build/b-$m" \
+              -DCMAKE_BUILD_TYPE=release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+              -DCMAKE_PREFIX_PATH="$PREFIX" -DMETEOIO_ROOT="$PREFIX"
+            cmake --build "snowpack-build/b-$m" -j"$(nproc)"
+            cmake --install "snowpack-build/b-$m"
+          done
+          rm -rf snowpack-build/src snowpack-build/b-*
+      - run: pip install -r model/requirements.txt pyyaml h5py cryptography
+      - name: DEM aus Cache
+        id: dem
+        uses: actions/cache/restore@v4
+        with:
+          path: model/variant_a/data/dem
+          key: variant-a-dem-lv03-250m-v1
+      - name: DEM aus Copernicus bauen
+        if: steps.dem.outputs.cache-hit != 'true'
+        working-directory: model
+        run: python tools/make_variant_a_dem.py
+      - name: Gelände-, Stations- und Wettercache
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/snowclass_cache
+            model/data/variant_a_cache/work/meteo
+          key: kombi-cache-${{ matrix.season }}-${{ matrix.shard }}-${{ github.run_id }}
+          restore-keys: kombi-cache-${{ matrix.season }}-${{ matrix.shard }}-
+      - uses: actions/download-artifact@v4
+        if: inputs.quelle == 'profil'
+        with: {name: "stufen-profile-${{ matrix.season }}", path: src}
+      - uses: actions/download-artifact@v4
+        if: inputs.quelle == 'app'
+        with: {name: stufen-app-export, path: src}
+      - name: Merkmale rechnen
+        env:
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+          SF1: ${{ secrets.SF1 }}
+          SF2: ${{ secrets.SF2 }}
+          SF3: ${{ secrets.SF3 }}
+          SF4: ${{ secrets.SF4 }}
+          SF5: ${{ secrets.SF5 }}
+          SF6: ${{ secrets.SF6 }}
+          SF7: ${{ secrets.SF7 }}
+          SF8: ${{ secrets.SF8 }}
+          SF9: ${{ secrets.SF9 }}
+          SF10: ${{ secrets.SF10 }}
+          SF11: ${{ secrets.SF11 }}
+          SF12: ${{ secrets.SF12 }}
+          SF13: ${{ secrets.SF13 }}
+          SF14: ${{ secrets.SF14 }}
+          SF15: ${{ secrets.SF15 }}
+          SF16: ${{ secrets.SF16 }}
+          SF17: ${{ secrets.SF17 }}
+          SF18: ${{ secrets.SF18 }}
+          SF19: ${{ secrets.SF19 }}
+          SF20: ${{ secrets.SF20 }}
+          SFX1: ${{ secrets.SFX1 }}
+          SFX2: ${{ secrets.SFX2 }}
+          SFX3: ${{ secrets.SFX3 }}
+          SFX4: ${{ secrets.SFX4 }}
+          SFX5: ${{ secrets.SFX5 }}
+          SFX6: ${{ secrets.SFX6 }}
+          SFX7: ${{ secrets.SFX7 }}
+          SFX8: ${{ secrets.SFX8 }}
+          SFX9: ${{ secrets.SFX9 }}
+          SFX10: ${{ secrets.SFX10 }}
+          SFX11: ${{ secrets.SFX11 }}
+          SFX12: ${{ secrets.SFX12 }}
+          SFX13: ${{ secrets.SFX13 }}
+          SFX14: ${{ secrets.SFX14 }}
+          SFX15: ${{ secrets.SFX15 }}
+          SFX16: ${{ secrets.SFX16 }}
+          SFX17: ${{ secrets.SFX17 }}
+          SFX18: ${{ secrets.SFX18 }}
+          SFX19: ${{ secrets.SFX19 }}
+          SFX20: ${{ secrets.SFX20 }}
+        run: |
+          set -e
+          SRC=""
+          for f in src/*.enc; do [ -e "$f" ] || continue; python hindcast/datafile.py decrypt "$f" "src/quelle" > /dev/null; SRC="--quellen-datei src/quelle"; done
+          python -u hindcast/kombi.py run --model-dir model --quelle "$QUELLE" $SRC --season ${{ matrix.season }} \
+            --shard ${{ matrix.shard }} --snowpack-bin "$PREFIX/bin/snowpack" --snowpack-libs "$PREFIX/lib" \
+            --workers "$(nproc)" --cache data/snowclass_cache --teil ${{ matrix.teil || 0 }} --teile ${{ matrix.teile || 1 }} \
+            --out out/rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl
+          rm -rf src
+          python hindcast/datafile.py encrypt out/rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl \
+            rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl.enc > /dev/null
+          rm -rf out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stufen-zeilen-${{ inputs.quelle }}-${{ matrix.season }}-${{ matrix.shard }}-${{ matrix.teil || 0 }}
+          path: rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl.enc
+          retention-days: 90
+          compression-level: 0
+
+  pruefen:
+    needs: [setup, merkmale]
+    if: ${{ !cancelled() && needs.setup.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    concurrency:
+      group: stufenmodell-pruefen
+      cancel-in-progress: false
+    steps:
+      # immer der neueste Code des Branches (Auswertungen können nachgereicht werden, während Merkmale rechnen)
+      - uses: actions/checkout@v4
+        with: {ref: "${{ github.ref_name }}"}
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ env.MODEL_REF }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r model/requirements.txt pyyaml cryptography "$SKLEARN" pytest
+      - name: Tests (künstliche Daten)
+        run: python -m pytest tests/test_stufen.py -q
+      - name: Letzten Speicher finden
+        id: last
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rid=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=stufen-speicher&per_page=50" \
+                 --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .workflow_run.id // ""')
+          echo "run=$rid" >> "$GITHUB_OUTPUT"
+          echo "Letzter Speicher: Lauf ${rid:-keiner}"
+      - name: Alte kombi-Zeilen (nur ohne Speicher)
+        if: steps.last.outputs.run == ''
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kombi-rows-*
+          path: enc/alt
+          merge-multiple: true
+          run-id: ${{ inputs.alte_zeilen_lauf || '49908327865' }}
+          github-token: ${{ github.token }}
+      - name: Letzter Speicher
+        if: steps.last.outputs.run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: stufen-speicher
+          path: enc/speicher
+          run-id: ${{ steps.last.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: Alle Zeilen-Artefakte (alle Läufe; der Speicher entfernt Doppelte)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p enc/neu
+          runs=""
+          for page in $(seq 1 30); do
+            part=$(gh api "repos/${{ github.repository }}/actions/artifacts?per_page=100&page=$page" \
+                    --jq '.artifacts[] | select(.expired == false and (.name | startswith("stufen-zeilen-"))) | .workflow_run.id')
+            n=$(gh api "repos/${{ github.repository }}/actions/artifacts?per_page=100&page=$page" --jq '.artifacts | length')
+            runs="$runs $part"
+            [ "$n" -lt 100 ] && break
+          done
+          for rid in $(echo $runs | tr ' ' '\n' | sort -nu); do
+            gh run download "$rid" -R "${{ github.repository }}" -p 'stufen-zeilen-*' -D "enc/neu/$rid" || echo "Lauf $rid: Download fehlgeschlagen"
+          done
+          echo "Zeilen-Dateien: $(find enc/neu -name '*.enc' | wc -l) aus $(echo $runs | tr ' ' '\n' | sort -nu | grep -c . ) Läufen"
+      - name: Speicher zusammenführen, prüfen, Endmodell, Auswertungen
+        env:
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+          SF1: ${{ secrets.SF1 }}
+          SF2: ${{ secrets.SF2 }}
+          SF3: ${{ secrets.SF3 }}
+          SF4: ${{ secrets.SF4 }}
+          SF5: ${{ secrets.SF5 }}
+          SF6: ${{ secrets.SF6 }}
+          SF7: ${{ secrets.SF7 }}
+          SF8: ${{ secrets.SF8 }}
+          SF9: ${{ secrets.SF9 }}
+          SF10: ${{ secrets.SF10 }}
+          SF11: ${{ secrets.SF11 }}
+          SF12: ${{ secrets.SF12 }}
+          SF13: ${{ secrets.SF13 }}
+          SF14: ${{ secrets.SF14 }}
+          SF15: ${{ secrets.SF15 }}
+          SF16: ${{ secrets.SF16 }}
+          SF17: ${{ secrets.SF17 }}
+          SF18: ${{ secrets.SF18 }}
+          SF19: ${{ secrets.SF19 }}
+          SF20: ${{ secrets.SF20 }}
+          SFX1: ${{ secrets.SFX1 }}
+          SFX2: ${{ secrets.SFX2 }}
+          SFX3: ${{ secrets.SFX3 }}
+          SFX4: ${{ secrets.SFX4 }}
+          SFX5: ${{ secrets.SFX5 }}
+          SFX6: ${{ secrets.SFX6 }}
+          SFX7: ${{ secrets.SFX7 }}
+          SFX8: ${{ secrets.SFX8 }}
+          SFX9: ${{ secrets.SFX9 }}
+          SFX10: ${{ secrets.SFX10 }}
+          SFX11: ${{ secrets.SFX11 }}
+          SFX12: ${{ secrets.SFX12 }}
+          SFX13: ${{ secrets.SFX13 }}
+          SFX14: ${{ secrets.SFX14 }}
+          SFX15: ${{ secrets.SFX15 }}
+          SFX16: ${{ secrets.SFX16 }}
+          SFX17: ${{ secrets.SFX17 }}
+          SFX18: ${{ secrets.SFX18 }}
+          SFX19: ${{ secrets.SFX19 }}
+          SFX20: ${{ secrets.SFX20 }}
+        run: |
+          set -e
+          if [ -z "$PROFILE_DATA_KEY" ]; then echo "::error::Secret PROFILE_DATA_KEY fehlt"; exit 1; fi
+          mkdir -p dec/alt dec/speicher dec/neu out
+          for d in alt speicher neu; do
+            find "enc/$d" -name '*.enc' 2>/dev/null | sort | while read -r f; do
+              rid=$(basename "$(dirname "$f")")
+              python hindcast/datafile.py decrypt "$f" "dec/$d/${rid}_$(basename "$f" .enc)" > /dev/null
+            done
+          done
+          python hindcast/stufenmodell.py speicher "dec/alt/*.jsonl" "dec/speicher/*.jsonl" "dec/neu/*.jsonl" \
+            --out dec/speicher.jsonl --manifest out/stufen_speicher.json
+          VERSION="$(date -u +%Y%m%d)-${{ github.run_id }}"
+          python -u hindcast/stufenmodell.py pruefen --model-dir model --rows dec/speicher.jsonl --nur-mit-allen \
+            --bericht out/stufenmodell_bericht.md --karte out/stufenmodell_karte_letzter_lauf.json \
+            --vorgaenger berichte/stufenmodell_karte.json --modell "stufenmodell_${VERSION}.pkl.gz.enc" \
+            --model-ref "$MODEL_REF" --version "$VERSION"
+          # Abdeckung (wo, wie gut je Klasse) und Forcing-Test (Meldungen nachführen); Karte nur verschlüsselt
+          python -u hindcast/stufenmodell.py auswerten --model-dir model --rows dec/speicher.jsonl --nur-mit-allen \
+            --out out/auswertung || echo "::warning::Auswertung fehlgeschlagen"
+          for f in out/auswertung/*.html; do [ -e "$f" ] || continue
+            python hindcast/datafile.py encrypt "$f" "$f.enc" > /dev/null && rm "$f"; done
+          for f in out/auswertung/*.md; do [ -e "$f" ] && cat "$f" >> "$GITHUB_STEP_SUMMARY"; done
+          mv dec/speicher.jsonl speicher.jsonl
+          python hindcast/datafile.py encrypt speicher.jsonl speicher.jsonl.enc > /dev/null
+          rm -rf dec enc speicher.jsonl
+          cat out/stufenmodell_bericht.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: {name: stufen-speicher, path: speicher.jsonl.enc, retention-days: 90, compression-level: 0}
+      - uses: actions/upload-artifact@v4
+        with: {name: "stufen-modell-${{ github.run_id }}", path: "stufenmodell_*.pkl.gz.enc", retention-days: 90, compression-level: 0}
+      - uses: actions/upload-artifact@v4
+        with: {name: "stufen-auswertung-${{ github.run_id }}-verschluesselt", path: "out/auswertung/*.enc", retention-days: 90, if-no-files-found: ignore}
+      - name: Bericht und Modellkarte auf den Branch (nur Kennzahlen)
+        run: |
+          mkdir -p berichte
+          cp out/auswertung/*.md berichte/ 2>/dev/null || true
+          cp out/stufenmodell_bericht.md out/stufen_speicher.json out/stufenmodell_karte_letzter_lauf.json berichte/
+          # die Karte des freigegebenen Modells ist die Messlatte für das nächste
+          if python3 -c "import json,sys;sys.exit(0 if json.load(open('out/stufenmodell_karte_letzter_lauf.json'))['freigabe'] else 1)"; then
+            cp out/stufenmodell_karte_letzter_lauf.json berichte/stufenmodell_karte.json
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add berichte/
+          git commit -m "Stufenmodell geprüft: Bericht und Modellkarte (nur Kennzahlen)
+
+          Erzeugt vom Workflow ${{ github.workflow }}, Lauf ${{ github.run_id }}." || exit 0
+          git pull --rebase origin "${{ github.ref_name }}" && git push origin "HEAD:${{ github.ref_name }}"

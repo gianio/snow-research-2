@@ -1,0 +1,117 @@
+name: Vier Karten gegen SF (Grüsch, ein Winter)
+
+# Die vier Schneeklassen-Karten (Variante A wie in der App, Regelwerk, Kombination, reine SNOWPACK-
+# Klassen) an der exakten Zelle jeder SF-Oberflächenmeldung im Ausschnitt Grüsch 24 x 24 km und zur
+# Meldestunde (hindcast/sf_vergleich_gruesch.py). Die Meldungen kommen nur aus den Secrets SF1.. und
+# nur in den Rechenschritt; ins Log und in den Bericht kommen nur Kennzahlen. Der Bericht (Markdown,
+# nur Aggregate) wird unter berichte/ auf diesen Branch geschrieben.
+
+on:
+  workflow_dispatch:      # nur von Hand (teuer)
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sf-vergleich-gruesch
+  cancel-in-progress: false
+
+env:
+  MODEL_REPO: gianio/snow-mapper-v17
+  MODEL_REF: 608d454c6847f7730df9538dfa26fea5b6108ef4
+  SNOWPACK_REF: master
+  PREFIX: ${{ github.workspace }}/snowpack-build/install
+  SEASON: "2024"
+
+jobs:
+  vergleich:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ env.MODEL_REF }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: SNOWPACK aus Cache
+        id: spcache
+        uses: actions/cache/restore@v4
+        with:
+          path: snowpack-build/install
+          key: snowpack-${{ runner.os }}-${{ env.SNOWPACK_REF }}-v1
+      - name: MeteoIO + SNOWPACK bauen
+        if: steps.spcache.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          git clone --depth 1 --branch "$SNOWPACK_REF" https://github.com/snowpack-model/snowpack.git snowpack-build/src
+          for m in meteoio snowpack; do
+            cmake -S "snowpack-build/src/Source/$m" -B "snowpack-build/b-$m" \
+              -DCMAKE_BUILD_TYPE=release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+              -DCMAKE_PREFIX_PATH="$PREFIX" -DMETEOIO_ROOT="$PREFIX"
+            cmake --build "snowpack-build/b-$m" -j"$(nproc)"
+            cmake --install "snowpack-build/b-$m"
+          done
+          rm -rf snowpack-build/src snowpack-build/b-*
+      - run: pip install -r model/requirements.txt pyyaml h5py
+      - name: DEM aus Cache
+        id: dem
+        uses: actions/cache/restore@v4
+        with:
+          path: model/variant_a/data/dem
+          key: variant-a-dem-lv03-250m-v1
+      - name: DEM aus Copernicus bauen
+        if: steps.dem.outputs.cache-hit != 'true'
+        working-directory: model
+        run: python tools/make_variant_a_dem.py
+      - name: Vier Karten an den SF-Meldungen rechnen
+        env:
+          SF1: ${{ secrets.SF1 }}
+          SF2: ${{ secrets.SF2 }}
+          SF3: ${{ secrets.SF3 }}
+          SF4: ${{ secrets.SF4 }}
+          SF5: ${{ secrets.SF5 }}
+          SF6: ${{ secrets.SF6 }}
+          SF7: ${{ secrets.SF7 }}
+          SF8: ${{ secrets.SF8 }}
+          SF9: ${{ secrets.SF9 }}
+          SF10: ${{ secrets.SF10 }}
+          SFX1: ${{ secrets.SFX1 }}
+          SFX2: ${{ secrets.SFX2 }}
+          SFX3: ${{ secrets.SFX3 }}
+          SFX4: ${{ secrets.SFX4 }}
+          SFX5: ${{ secrets.SFX5 }}
+          SFX6: ${{ secrets.SFX6 }}
+          SFX7: ${{ secrets.SFX7 }}
+          SFX8: ${{ secrets.SFX8 }}
+          SFX9: ${{ secrets.SFX9 }}
+          SFX10: ${{ secrets.SFX10 }}
+          SFX11: ${{ secrets.SFX11 }}
+          SFX12: ${{ secrets.SFX12 }}
+          SFX13: ${{ secrets.SFX13 }}
+          SFX14: ${{ secrets.SFX14 }}
+          SFX15: ${{ secrets.SFX15 }}
+          SFX16: ${{ secrets.SFX16 }}
+          SFX17: ${{ secrets.SFX17 }}
+          SFX18: ${{ secrets.SFX18 }}
+          SFX19: ${{ secrets.SFX19 }}
+          SFX20: ${{ secrets.SFX20 }}
+        run: |
+          python -u hindcast/sf_vergleich_gruesch.py --model-dir model --season "$SEASON" \
+            --snowpack-bin "$PREFIX/bin/snowpack" --snowpack-libs "$PREFIX/lib" \
+            --workers "$(nproc)" --out out/sf_vergleich 2>&1 | tee sf_vergleich.log
+          test -f "out/sf_vergleich/sf_vergleich_gruesch_${SEASON}.md"
+      - name: Bericht auf den Branch zurückschreiben (nur Kennzahlen)
+        run: |
+          mkdir -p berichte
+          cp "out/sf_vergleich/sf_vergleich_gruesch_${SEASON}.md" berichte/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add berichte/
+          git commit -m "SF-Vergleich Grüsch, Winter ${SEASON}: vier Karten an den Meldungen (nur Kennzahlen)
+
+          Erzeugt vom Workflow ${{ github.workflow }}, Lauf ${{ github.run_id }}." || exit 0
+          git push origin "HEAD:${{ github.ref_name }}"
+      - name: Übersicht
+        if: always()
+        run: |
+          { echo "### SF-Vergleich Grüsch"; cat out/sf_vergleich/*.md 2>/dev/null || tail -30 sf_vergleich.log; } >> "$GITHUB_STEP_SUMMARY"
