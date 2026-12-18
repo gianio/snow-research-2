@@ -9,8 +9,6 @@ name: Wetter-Netz gegen Physik (SF)
 # SF nur aus den Secrets, nur im Rechenschritt; Zeitreihen nur verschlüsselt (PROFILE_DATA_KEY).
 
 on:
-  push:                                   # beim Push nur Wetter holen (nie trainieren)
-    paths: [".github/workflows/wetternetz.yml", "hindcast/stufen/wetter.py"]
   workflow_dispatch:
     inputs:
       schritt:
@@ -142,13 +140,30 @@ jobs:
             [ -n "$sr" ] && gh run download "$sr" -R "$R" -n "wetter-seq-$s" -D enc/seq || echo "Winter $s: keine Zeitreihen"
           done
           echo "Speicher aus Lauf $rid; Zeitreihen: $(ls enc/seq | wc -l) Winter"
+          # dazu alle Zeilen-Artefakte (auch Läufe, deren Prüfung noch nicht fertig ist)
+          runs=""
+          for page in $(seq 1 30); do
+            part=$(gh api "repos/$R/actions/artifacts?per_page=100&page=$page" \
+                    --jq '.artifacts[] | select(.expired == false and (.name | startswith("stufen-zeilen-"))) | .workflow_run.id')
+            n=$(gh api "repos/$R/actions/artifacts?per_page=100&page=$page" --jq '.artifacts | length')
+            runs="$runs $part"
+            [ "$n" -lt 100 ] && break
+          done
+          for r in $(echo $runs | tr ' ' '\n' | sort -nu); do
+            gh run download "$r" -R "$R" -p 'stufen-zeilen-*' -D "enc/neu/$r" || echo "Lauf $r: Download fehlgeschlagen"
+          done
       - name: Entschlüsseln, vergleichen
         env:
           PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
         run: |
           set -e
           mkdir -p dec/seq out
-          python hindcast/datafile.py decrypt enc/speicher.jsonl.enc dec/speicher.jsonl > /dev/null
+          mkdir -p dec/neu
+          python hindcast/datafile.py decrypt enc/speicher.jsonl.enc dec/alt_speicher.jsonl > /dev/null
+          find enc/neu -name '*.enc' | sort | while read -r f; do
+            python hindcast/datafile.py decrypt "$f" "dec/neu/$(basename "$(dirname "$f")")_$(basename "$f" .enc)" > /dev/null
+          done
+          python hindcast/stufenmodell.py speicher dec/alt_speicher.jsonl "dec/neu/*.jsonl" --out dec/speicher.jsonl
           for f in enc/seq/*.enc; do python hindcast/datafile.py decrypt "$f" "dec/seq/$(basename "$f" .enc)" > /dev/null; done
           python -u hindcast/stufenmodell.py wetternetz --model-dir model --rows dec/speicher.jsonl --seq "dec/seq/*.npz" \
             --out out/wetternetz_vergleich.md --budget ${{ inputs.budget }}
