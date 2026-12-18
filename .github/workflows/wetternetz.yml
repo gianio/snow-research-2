@@ -38,7 +38,7 @@ jobs:
   holen:
     if: (inputs.schritt || 'holen') != 'trainieren'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 330
     strategy:
       fail-fast: false
       matrix:
@@ -48,8 +48,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install numpy pyproj cryptography
-      - name: Wetter-Cache
-        uses: actions/cache@v4
+      - name: Wetter-Cache holen
+        uses: actions/cache/restore@v4
         with:
           path: data/wx
           key: wetter-era5-${{ matrix.season }}-${{ github.run_id }}
@@ -102,6 +102,12 @@ jobs:
           python -u hindcast/stufenmodell.py wetter-holen --season ${{ matrix.season }} --cache data/wx --out seq_${{ matrix.season }}.npz
           python hindcast/datafile.py encrypt seq_${{ matrix.season }}.npz seq_${{ matrix.season }}.npz.enc > /dev/null
           rm seq_${{ matrix.season }}.npz
+      - name: Wetter-Cache sichern (auch nach Abbruch, damit nichts doppelt geholt wird)
+        if: always() && hashFiles('data/wx/*.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: data/wx
+          key: wetter-era5-${{ matrix.season }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
         with: {name: "wetter-seq-${{ matrix.season }}", path: "seq_${{ matrix.season }}.npz.enc", retention-days: 90, compression-level: 0}
 

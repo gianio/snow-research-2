@@ -51,14 +51,18 @@ def zellen():
     return out
 
 
-def holen(season: int, cache: Path, log=print, pause_s=2.5):
+def holen(season: int, cache: Path, log=print, pause_s=2.5, budget_min=270.0):
     """Stündliche Reihen aller Rasterzellen für einen Winter (1.9. bis 30.6. oder bis vor 6 Tagen)."""
     cache.mkdir(parents=True, exist_ok=True)
     d0 = datetime(season, 9, 1).date()
     d1 = min(datetime(season + 1, 6, 30).date(), (datetime.now(UTC) - timedelta(days=6)).date())
     cells = zellen()
     n_ok = n_neu = 0
+    t_start = time.time()
     for k, ((i, j), (lat, lon)) in enumerate(sorted(cells.items())):
+        if (time.time() - t_start) / 60 > budget_min:
+            log(f"  Zeitbudget erreicht nach {n_neu} neuen Zellen (Rest im nächsten Lauf)")
+            break
         f = cache / f"{season}_{i}_{j}.json"
         laufend = d1 < datetime(season + 1, 6, 30).date()            # laufender Winter: Datei veraltet schnell
         if f.exists() and not (laufend and time.time() - f.stat().st_mtime > 2 * 86400):
