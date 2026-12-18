@@ -58,6 +58,13 @@ blind für Dinge, die SF gar nicht misst.
 | `berichte/stufen_einsichten.md` | Verwechslungen, Kalibrierung, Wichtigkeit der Merkmalsgruppen, Test ohne Monat und Stunde |
 | Artefakt `stufen-auswertung-…-verschluesselt` | Karte der Abdeckung (10-km-Zellen), entschlüsseln mit `python hindcast/datafile.py decrypt abdeckung_karte.html.enc abdeckung_karte.html` |
 
+## Wetter-Netz (Vergleich, `.github/workflows/wetternetz.yml`)
+
+Ein neuronales Netz (1D-Faltungsnetz) liest die rohen Wetter-Zeitreihen je Ziel (72 h stündlich, 30 Tage täglich,
+Saison-Summen; ERA5 über das Open-Meteo-Archiv, festes 20-km-Raster) und wird an SF trainiert. Verglichen mit
+Gradient Boosting auf denselben Wetterdaten, dem Stufenmodell (Physik), Physik + Wetter und dem Mittel aus Netz und
+Physik. Bericht: `berichte/wetternetz_vergleich.md`. Erst `schritt = holen`, nach einem Prüflauf `schritt = trainieren`.
+
 ## Prüfung und Tore
 
 | Aufteilung | Was sie prüft |

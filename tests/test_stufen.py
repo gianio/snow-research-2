@@ -196,3 +196,59 @@ def test_auswertung_forcing(tmp_path):
     assert (tmp_path / "abdeckung_karte.html").exists()
     assert "Je Region" in (tmp_path / "stufen_abdeckung.md").read_text()
     assert "Verwechslungen" in (tmp_path / "stufen_einsichten.md").read_text()
+
+
+def test_wetternetz_lernt_aus_wetter(tmp_path, monkeypatch):
+    """Künstliches Wetter, Klasse hängt am Wetter, Physik-Merkmale sind Rauschen: das Wetter-Netz muss gewinnen."""
+    import base64, gzip, hashlib
+    from datetime import datetime
+    from pyproj import Transformer
+    from stufen import quellen as Q
+    from stufen import wetter as W
+    from stufen import wetternetz as WN
+    monkeypatch.setattr(W, "BBOX", (2700000, 1160000, 2740000, 1200000))
+    rng = np.random.default_rng(0)
+    cache = tmp_path / "wx"
+    cache.mkdir()
+    t0 = datetime(2024, 9, 1)
+    n_h = 24 * 240
+    times = [(t0 + timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M") for h in range(n_h)]
+    for (i, j) in W.zellen():
+        day = np.repeat(rng.normal(0, 6, n_h // 24), 24)
+        T = day - 4 + 5 * np.sin(np.arange(n_h) / 24 * 2 * np.pi)
+        sf = np.where(rng.random(n_h) < 0.03, rng.gamma(2, 1.5, n_h), 0.0) * (T < 1)
+        h = {"time": times, "temperature_2m": T.tolist(), "relative_humidity_2m": [80.0] * n_h,
+             "precipitation": (sf / 7).tolist(), "snowfall": sf.tolist(), "wind_speed_10m": rng.gamma(2, 2, n_h).tolist(),
+             "wind_direction_10m": rng.uniform(0, 360, n_h).tolist(), "shortwave_radiation": [200.0] * n_h,
+             "cloud_cover": [50.0] * n_h}
+        (cache / f"2024_{i}_{j}.json").write_text(json.dumps({"elevation": 2000.0, "hourly": h}))
+    tr = Transformer.from_crs(2056, 4326, always_xy=True)
+    cats = "SURFACE_HOAR_LARGE|SURFACE_HOAR_SMALL|LOOSE_FACETS|LOOSE_NEW_SNOW|MOIST|HARD|BREAKABLE|UNEVEN|OTHER"
+    lines = ["#" + cats]
+    for _ in range(2500):
+        E, N = rng.uniform(2700000, 2740000), rng.uniform(1160000, 1200000)
+        lon, lat = tr.transform(E, N)
+        t = t0 + timedelta(days=int(rng.integers(10, 230)), hours=int(rng.integers(8, 15)))
+        lines.append(f"{t:%Y-%m-%dT%H:%M},{lat:.5f},{lon:.5f},5,,")
+    monkeypatch.setenv("SF1", base64.b64encode(gzip.compress("\n".join(lines).encode())).decode())
+    W.sequenzen(2024, cache, tmp_path / "seq.npz")
+    d = np.load(tmp_path / "seq.npz")
+    rows = []
+    for k, Hh, Aa in zip(d["keys"], d["H"].astype(np.float32), d["A"]):
+        season, dat, hour, side, loc = json.loads(str(k))
+        sf72, tmax24 = Hh[:, 3].sum(), Hh[-24:, 0].max()
+        g = "locker_neu" if sf72 > 8 else "feucht" if tmax24 > 4 else "tragfaehig" if Aa[1] > 6 else "bruechig"
+        r = fake_rows(1, seed=len(rows))[0]
+        r.update({"season": season, "date": dat, "hour": hour, "side": side, "loc": loc, "month": int(dat[5:7]),
+                  "obs": SF_CODE[g]})
+        r["terrain"]["elev"] = 2000.0
+        rows.append(Q.aus_kombi(r, 0))
+    rows, H, D, A = WN.lade(rows, [tmp_path / "seq.npz"])
+    assert len(rows) > 1500
+    md = WN.vergleich(rows, H, D, A, budget_min=20)
+    (tmp_path / "wn.md").write_text(md)
+    print(md)
+    zeile = {l.split("|")[1].strip(): l for l in md.splitlines() if l.startswith("| ")}
+    j = lambda name: float(zeile[name].split("|")[2])  # noqa: E731
+    assert j("Wetter-Netz (rohe Zeitreihen)") > j("Stufenmodell (Physik)") + 0.2
+    assert j("Gradient Boosting auf Wetter") > 0.4

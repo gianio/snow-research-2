@@ -113,6 +113,19 @@ def cmd_auswerten(a):
     auswertung.main(rows, Path(a.out))
 
 
+def cmd_wetter_holen(a):
+    from stufen import wetter as W
+    n, tot = W.holen(a.season, Path(a.cache))
+    print(f"Winter {a.season}: Wetter für {n} von {tot} Rasterzellen")
+    W.sequenzen(a.season, Path(a.cache), Path(a.out))
+
+
+def cmd_wetternetz(a):
+    sys.path.insert(0, str(Path(a.model_dir).resolve()))
+    from stufen import wetternetz
+    wetternetz.main(a.rows, sorted(glob.glob(a.seq)), a.out, budget_min=a.budget)
+
+
 def cmd_app_export(a):
     sys.path.insert(0, str(Path(a.model_dir).resolve()))
     from variant_a.community import sb_config
@@ -148,6 +161,16 @@ def main():
     w.add_argument("--rows", required=True)
     w.add_argument("--out", required=True)
     w.add_argument("--nur-mit-allen", action="store_true")
+    wh = sub.add_parser("wetter-holen")
+    wh.add_argument("--season", type=int, required=True)
+    wh.add_argument("--cache", required=True)
+    wh.add_argument("--out", required=True)
+    wn = sub.add_parser("wetternetz")
+    wn.add_argument("--model-dir", required=True)
+    wn.add_argument("--rows", required=True)
+    wn.add_argument("--seq", required=True, help="Glob der Wetter-Dateien (npz)")
+    wn.add_argument("--out", required=True)
+    wn.add_argument("--budget", type=float, default=180.0)
     e = sub.add_parser("app-export")
     e.add_argument("--model-dir", required=True)
     e.add_argument("--since", required=True)
@@ -155,7 +178,7 @@ def main():
     e.add_argument("--out", required=True)
     a = ap.parse_args()
     {"speicher": cmd_speicher, "pruefen": cmd_pruefen, "auswerten": cmd_auswerten,
-     "app-export": cmd_app_export}[a.cmd](a)
+     "wetter-holen": cmd_wetter_holen, "wetternetz": cmd_wetternetz, "app-export": cmd_app_export}[a.cmd](a)
 
 
 if __name__ == "__main__":
