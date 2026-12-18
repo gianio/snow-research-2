@@ -125,6 +125,12 @@ def cmd_tests(a):
             if t == "forcing":
                 from stufen import auswertung
                 auswertung.forcing_varianten(rows, Path(a.out), log)
+            elif t == "wind":
+                import shutil
+                from stufen import wind_test
+                png = wind_test.main(Path(a.out), log)
+                Path("berichte").mkdir(exist_ok=True)
+                shutil.copy(png, Path("berichte") / png.name)      # Bild mit in den Bericht-Commit
             elif t == "tss":
                 from stufen import imis_tss
                 imis_tss.test(rows, Path(a.out), Path(a.cache), log)
