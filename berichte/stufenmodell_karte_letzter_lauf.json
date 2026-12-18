@@ -1,6 +1,6 @@
 {
  "format": "stufenmodell/1",
- "version": "20261217-50171551749",
+ "version": "20261218-50181363993",
  "freigabe": true,
  "tore": {
   "daten": true,
@@ -10,10 +10,10 @@
   "klassen": true,
   "tor": true,
   "profile": null,
-  "vorgaenger": null
+  "vorgaenger": true
  },
  "model_ref": "608d454c6847f7730df9538dfa26fea5b6108ef4",
- "trainiert": "2026-12-17T22:23Z",
+ "trainiert": "2026-12-18T15:46Z",
  "merkmal_version": 1,
  "stufen_version": 2,
  "param": {
@@ -28,29 +28,34 @@
   "unsicher_p": 0.45
  },
  "daten": {
-  "n": 23472,
+  "n": 95352,
   "quellen": {
-   "sf": 23472
+   "sf": 95352
   },
   "winter": {
+   "2020": 18827,
+   "2021": 17050,
+   "2022": 15143,
+   "2023": 18873,
    "2024": 15463,
-   "2025": 8009
+   "2025": 8009,
+   "2026": 1987
   },
   "klassen": {
-   "locker_neu": 9364,
-   "locker_kantig": 2586,
-   "bruechig": 4738,
-   "tragfaehig": 3440,
-   "feucht": 3344
+   "locker_neu": 40718,
+   "locker_kantig": 8417,
+   "bruechig": 15745,
+   "tragfaehig": 14468,
+   "feucht": 16004
   }
  },
  "merkmale": 88,
  "kennzahlen": {
-  "zeit_j": 0.488064371314594,
-  "zeit_app_j": 0.222833087040603,
-  "ort_zeit_j": 0.4091598150391266,
-  "ort_zeit_app_j": 0.21860886867534077,
-  "winter_j": 0.46852954443929895,
-  "winter_app_j": 0.22841212469791203
+  "zeit_j": 0.5127831817642752,
+  "zeit_app_j": 0.21667942697340464,
+  "ort_zeit_j": 0.44528682998373087,
+  "ort_zeit_app_j": 0.21533357381915086,
+  "winter_j": 0.490018137988595,
+  "winter_app_j": 0.20847995549502768
  }
 }
