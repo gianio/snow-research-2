@@ -11,8 +11,8 @@ on:
   workflow_dispatch:
     inputs:
       tests:
-        description: "forcing,tss"
-        default: "forcing,tss"
+        description: "forcing, tss, wind, zyklen (mit Komma)"
+        default: "zyklen"
 
 permissions:
   contents: write
@@ -34,7 +34,9 @@ jobs:
         with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ env.MODEL_REF }}", path: model}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install -r model/requirements.txt pyyaml cryptography requests "$SKLEARN"
+      - run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r model/requirements.txt pyyaml cryptography requests "$SKLEARN"
       - name: Letzter Speicher
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,6 +52,30 @@ jobs:
           path: data/imis
           key: imis-tss-${{ github.run_id }}
           restore-keys: imis-tss-
+      - name: Profile 2022 (Cache der Profil-Validierung, falls vorhanden)
+        uses: actions/cache/restore@v4
+        with:
+          path: data/profiles_2022.jsonl
+          key: hindcast-profiles-2022-none
+          restore-keys: hindcast-profiles-2022-
+      - name: Profile 2023 (Cache der Profil-Validierung, falls vorhanden)
+        uses: actions/cache/restore@v4
+        with:
+          path: data/profiles_2023.jsonl
+          key: hindcast-profiles-2023-none
+          restore-keys: hindcast-profiles-2023-
+      - name: Profile 2024 (Cache der Profil-Validierung, falls vorhanden)
+        uses: actions/cache/restore@v4
+        with:
+          path: data/profiles_2024.jsonl
+          key: hindcast-profiles-2024-none
+          restore-keys: hindcast-profiles-2024-
+      - name: Profile 2025 (Cache der Profil-Validierung, falls vorhanden)
+        uses: actions/cache/restore@v4
+        with:
+          path: data/profiles_2025.jsonl
+          key: hindcast-profiles-2025-none
+          restore-keys: hindcast-profiles-2025-
       - name: Tests
         env:
           PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
@@ -98,7 +124,7 @@ jobs:
           python hindcast/datafile.py decrypt enc/speicher.jsonl.enc speicher.jsonl > /dev/null
           rm -rf enc
           python -u hindcast/stufenmodell.py tests --model-dir model --rows speicher.jsonl \
-            --tests "${{ inputs.tests || 'forcing,tss' }}" --cache data/imis --out out
+            --tests "${{ inputs.tests || 'zyklen' }}" --cache data/imis --profile "data/profiles_*.jsonl" --out out
           rm -f speicher.jsonl
           for f in out/*.md; do cat "$f" >> "$GITHUB_STEP_SUMMARY"; done
       - name: Berichte auf den Branch (nur Kennzahlen)

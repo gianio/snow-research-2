@@ -131,6 +131,9 @@ def cmd_tests(a):
                 png = wind_test.main(Path(a.out), log)
                 Path("berichte").mkdir(exist_ok=True)
                 shutil.copy(png, Path("berichte") / png.name)      # Bild mit in den Bericht-Commit
+            elif t == "zyklen":
+                from stufen import tss_zyklen
+                tss_zyklen.test(rows, Path(a.out), Path(a.cache), profile=a.profile or (), log=log)
             elif t == "tss":
                 from stufen import imis_tss
                 imis_tss.test(rows, Path(a.out), Path(a.cache), log)
@@ -197,6 +200,7 @@ def main():
     tt.add_argument("--out", required=True)
     tt.add_argument("--tests", default="forcing,tss")
     tt.add_argument("--cache", default="data/imis")
+    tt.add_argument("--profile", nargs="*", help="Profil-JSONL (Glob) für die Krusten-Prüfung")
     wh = sub.add_parser("wetter-holen")
     wh.add_argument("--season", type=int, required=True)
     wh.add_argument("--cache", required=True)

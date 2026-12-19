@@ -66,6 +66,8 @@ def zeile_merkmale(r: dict) -> dict:
         f["fo." + k] = _num(v)
     for k, v in (r.get("imis") or {}).items():          # gemessene Oberflächentemperatur (imis_tss.py)
         f["im." + k] = _num(v)
+    for k, v in (r.get("zyklen") or {}).items():        # Verlauf der Oberflächentemperatur (tss_zyklen.py)
+        f["zy." + k] = _num(v)
     tz = r.get("terrain") or {}
     if tz:
         asp = math.radians(_num(tz.get("aspect")) if tz.get("aspect") is not None else 0.0)
