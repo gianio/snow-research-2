@@ -1,0 +1,269 @@
+name: SNOWPACK mit IMIS-Oberflächentemperatur (Test)
+
+# Teil 1: Die virtuellen SNOWPACK-Hänge der App bekommen die gemessene IMIS-Oberflächentemperatur als
+# Randbedingung (hindcast/stufen/imis_snowpack.py). Merkmale für die SF-Ziele neu rechnen, mit den heutigen
+# vergleichen (tss_bc_vergleich.py). Zeilen nur verschlüsselt; Bericht nur Kennzahlen.
+
+on:
+  push:
+    paths: [".github/workflows/imis-snowpack.yml"]
+  workflow_dispatch:
+    inputs:
+      winter:
+        description: "Winter (Startjahr), JSON-Liste"
+        default: "[2024, 2025]"
+      probe:
+        description: "Probe: nur eine Region, wenige Orte (true/false)"
+        default: "true"
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  MODEL_REPO: gianio/snow-mapper-v17
+  MODEL_REF: 608d454c6847f7730df9538dfa26fea5b6108ef4
+  SNOWPACK_REF: master
+  PREFIX: ${{ github.workspace }}/snowpack-build/install
+  SKLEARN: "scikit-learn==1.5.2"
+  PROBE: ${{ inputs.probe || 'true' }}
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      cells: ${{ steps.c.outputs.cells }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install numpy pyproj requests
+      - name: IMIS-Stationen einmal laden (Cache für alle Jobs)
+        id: ic
+        uses: actions/cache/restore@v4
+        with:
+          path: data/imis-zyk
+          key: imis-zyk-v1-${{ github.run_id }}
+          restore-keys: imis-zyk-v1-
+      - run: python -u hindcast/stufenmodell.py imis-prep --cache data/imis-zyk
+      - uses: actions/cache/save@v4
+        if: steps.ic.outputs.cache-hit != 'true'
+        with:
+          path: data/imis-zyk
+          key: imis-zyk-v1-${{ github.run_id }}
+      - id: c
+        env:
+          SF1: ${{ secrets.SF1 }}
+          SF2: ${{ secrets.SF2 }}
+          SF3: ${{ secrets.SF3 }}
+          SF4: ${{ secrets.SF4 }}
+          SF5: ${{ secrets.SF5 }}
+          SF6: ${{ secrets.SF6 }}
+          SF7: ${{ secrets.SF7 }}
+          SF8: ${{ secrets.SF8 }}
+          SF9: ${{ secrets.SF9 }}
+          SF10: ${{ secrets.SF10 }}
+          SF11: ${{ secrets.SF11 }}
+          SF12: ${{ secrets.SF12 }}
+          SF13: ${{ secrets.SF13 }}
+          SF14: ${{ secrets.SF14 }}
+          SF15: ${{ secrets.SF15 }}
+          SF16: ${{ secrets.SF16 }}
+          SF17: ${{ secrets.SF17 }}
+          SF18: ${{ secrets.SF18 }}
+          SF19: ${{ secrets.SF19 }}
+          SF20: ${{ secrets.SF20 }}
+          SFX1: ${{ secrets.SFX1 }}
+          SFX2: ${{ secrets.SFX2 }}
+          SFX3: ${{ secrets.SFX3 }}
+          SFX4: ${{ secrets.SFX4 }}
+          SFX5: ${{ secrets.SFX5 }}
+          SFX6: ${{ secrets.SFX6 }}
+          SFX7: ${{ secrets.SFX7 }}
+          SFX8: ${{ secrets.SFX8 }}
+          SFX9: ${{ secrets.SFX9 }}
+          SFX10: ${{ secrets.SFX10 }}
+          SFX11: ${{ secrets.SFX11 }}
+          SFX12: ${{ secrets.SFX12 }}
+          SFX13: ${{ secrets.SFX13 }}
+          SFX14: ${{ secrets.SFX14 }}
+          SFX15: ${{ secrets.SFX15 }}
+          SFX16: ${{ secrets.SFX16 }}
+          SFX17: ${{ secrets.SFX17 }}
+          SFX18: ${{ secrets.SFX18 }}
+          SFX19: ${{ secrets.SFX19 }}
+          SFX20: ${{ secrets.SFX20 }}
+        run: |
+          set -e
+          if [ "$PROBE" = "true" ]; then
+            echo 'cells=[{"season":2025,"shard":6}]' >> "$GITHUB_OUTPUT"
+          else
+            W=$(python3 -c "import json;print(' '.join(map(str,json.loads('${{ inputs.winter || '[2024, 2025]' }}'))))")
+            python3 hindcast/kombi.py setup --quelle sf --winter $W > setup.json
+            python3 -c "import json;print('cells='+json.dumps(json.load(open('setup.json'))['cells']))" >> "$GITHUB_OUTPUT"
+          fi
+
+  merkmale:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    name: winter ${{ matrix.season }} region ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.cells) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ env.MODEL_REF }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: SNOWPACK aus Cache
+        id: spcache
+        uses: actions/cache/restore@v4
+        with:
+          path: snowpack-build/install
+          key: snowpack-${{ runner.os }}-${{ env.SNOWPACK_REF }}-v1
+      - name: MeteoIO + SNOWPACK bauen
+        if: steps.spcache.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          git clone --depth 1 --branch "$SNOWPACK_REF" https://github.com/snowpack-model/snowpack.git snowpack-build/src
+          for m in meteoio snowpack; do
+            cmake -S "snowpack-build/src/Source/$m" -B "snowpack-build/b-$m" \
+              -DCMAKE_BUILD_TYPE=release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+              -DCMAKE_PREFIX_PATH="$PREFIX" -DMETEOIO_ROOT="$PREFIX"
+            cmake --build "snowpack-build/b-$m" -j"$(nproc)"
+            cmake --install "snowpack-build/b-$m"
+          done
+          rm -rf snowpack-build/src snowpack-build/b-*
+      - run: pip install -r model/requirements.txt pyyaml h5py cryptography
+      - name: DEM aus Cache
+        id: dem
+        uses: actions/cache/restore@v4
+        with:
+          path: model/variant_a/data/dem
+          key: variant-a-dem-lv03-250m-v1
+      - name: DEM aus Copernicus bauen
+        if: steps.dem.outputs.cache-hit != 'true'
+        working-directory: model
+        run: python tools/make_variant_a_dem.py
+      - name: IMIS-Stationen (Cache aus setup)
+        uses: actions/cache/restore@v4
+        with:
+          path: data/imis-zyk
+          key: imis-zyk-v1-${{ github.run_id }}
+          restore-keys: imis-zyk-v1-
+      - name: Gelände-, Stations- und Wettercache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/snowclass_cache
+            model/data/variant_a_cache/work/meteo
+          key: kombi-cache-${{ matrix.season }}-${{ matrix.shard }}-none
+          restore-keys: kombi-cache-${{ matrix.season }}-${{ matrix.shard }}-
+      - name: Merkmale mit IMIS-Oberflächentemperatur
+        env:
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+          SF1: ${{ secrets.SF1 }}
+          SF2: ${{ secrets.SF2 }}
+          SF3: ${{ secrets.SF3 }}
+          SF4: ${{ secrets.SF4 }}
+          SF5: ${{ secrets.SF5 }}
+          SF6: ${{ secrets.SF6 }}
+          SF7: ${{ secrets.SF7 }}
+          SF8: ${{ secrets.SF8 }}
+          SF9: ${{ secrets.SF9 }}
+          SF10: ${{ secrets.SF10 }}
+          SF11: ${{ secrets.SF11 }}
+          SF12: ${{ secrets.SF12 }}
+          SF13: ${{ secrets.SF13 }}
+          SF14: ${{ secrets.SF14 }}
+          SF15: ${{ secrets.SF15 }}
+          SF16: ${{ secrets.SF16 }}
+          SF17: ${{ secrets.SF17 }}
+          SF18: ${{ secrets.SF18 }}
+          SF19: ${{ secrets.SF19 }}
+          SF20: ${{ secrets.SF20 }}
+          SFX1: ${{ secrets.SFX1 }}
+          SFX2: ${{ secrets.SFX2 }}
+          SFX3: ${{ secrets.SFX3 }}
+          SFX4: ${{ secrets.SFX4 }}
+          SFX5: ${{ secrets.SFX5 }}
+          SFX6: ${{ secrets.SFX6 }}
+          SFX7: ${{ secrets.SFX7 }}
+          SFX8: ${{ secrets.SFX8 }}
+          SFX9: ${{ secrets.SFX9 }}
+          SFX10: ${{ secrets.SFX10 }}
+          SFX11: ${{ secrets.SFX11 }}
+          SFX12: ${{ secrets.SFX12 }}
+          SFX13: ${{ secrets.SFX13 }}
+          SFX14: ${{ secrets.SFX14 }}
+          SFX15: ${{ secrets.SFX15 }}
+          SFX16: ${{ secrets.SFX16 }}
+          SFX17: ${{ secrets.SFX17 }}
+          SFX18: ${{ secrets.SFX18 }}
+          SFX19: ${{ secrets.SFX19 }}
+          SFX20: ${{ secrets.SFX20 }}
+        run: |
+          set -e
+          M=""; [ "$PROBE" = "true" ] && M="--max-orte 12"
+          python -u hindcast/kombi.py run --model-dir model --quelle sf --season ${{ matrix.season }} \
+            --shard ${{ matrix.shard }} --snowpack-bin "$PREFIX/bin/snowpack" --snowpack-libs "$PREFIX/lib" \
+            --workers "$(nproc)" --cache data/snowclass_cache --imis-tss --imis-cache data/imis-zyk $M \
+            --out out/rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl
+          python hindcast/datafile.py encrypt out/rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl \
+            rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl.enc > /dev/null
+          rm -rf out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tsstest-zeilen-${{ matrix.season }}-${{ matrix.shard }}
+          path: rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl.enc
+          retention-days: 90
+          compression-level: 0
+
+  vergleich:
+    needs: merkmale
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ github.ref_name }}"}
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ env.MODEL_REF }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r model/requirements.txt pyyaml cryptography "$SKLEARN"
+      - name: Speicher und neue Zeilen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rid=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=stufen-speicher&per_page=50" \
+                 --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .workflow_run.id // ""')
+          gh run download "$rid" -R "${{ github.repository }}" -n stufen-speicher -D enc
+          gh run download "${{ github.run_id }}" -R "${{ github.repository }}" -p 'tsstest-zeilen-*' -D enc/neu
+      - name: Vergleich
+        env:
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+        run: |
+          set -e
+          mkdir -p dec/neu out
+          python hindcast/datafile.py decrypt enc/speicher.jsonl.enc dec/speicher.jsonl > /dev/null
+          find enc/neu -name '*.enc' | while read -r f; do python hindcast/datafile.py decrypt "$f" "dec/neu/$(basename "$f" .enc)" > /dev/null; done
+          python -u hindcast/stufenmodell.py tss-bc-vergleich --model-dir model --rows dec/speicher.jsonl \
+            --neu "dec/neu/*.jsonl" --out out/imis_snowpack_vergleich.md
+          rm -rf dec enc
+          cat out/imis_snowpack_vergleich.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Bericht (nur Kennzahlen)
+        if: env.PROBE != 'true'
+        run: |
+          mkdir -p berichte && cp out/imis_snowpack_vergleich.md berichte/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add berichte/
+          git commit -m "SNOWPACK mit IMIS-Oberflächentemperatur: Vergleich (nur Kennzahlen)
+
+          Erzeugt vom Workflow ${{ github.workflow }}, Lauf ${{ github.run_id }}." || exit 0
+          git pull --rebase origin "${{ github.ref_name }}" && git push origin "HEAD:${{ github.ref_name }}"

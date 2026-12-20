@@ -146,6 +146,18 @@ def cmd_tests(a):
             (Path(a.out) / f"test_{t}_fehler.md").write_text(f"# Test {t} abgebrochen\n\n{type(e).__name__}\n")
 
 
+def cmd_tss_bc(a):
+    sys.path.insert(0, str(Path(a.model_dir).resolve()))
+    from stufen import tss_bc_vergleich
+    tss_bc_vergleich.main(a.rows, a.neu, a.out, log=lambda *x: print(*x, flush=True))
+
+
+def cmd_imis_prep(a):
+    from stufen import imis_snowpack
+    q = imis_snowpack.vorbereiten(Path(a.cache), log=lambda *x: print(*x, flush=True))
+    print(f"Stationen mit TSS: {len(q.codes)}")
+
+
 def cmd_wetter_holen(a):
     from stufen import wetter as W
     n, tot = W.holen(a.season, Path(a.cache))
@@ -201,6 +213,13 @@ def main():
     tt.add_argument("--tests", default="forcing,tss")
     tt.add_argument("--cache", default="data/imis")
     tt.add_argument("--profile", nargs="*", help="Profil-JSONL (Glob) für die Krusten-Prüfung")
+    tb = sub.add_parser("tss-bc-vergleich")
+    tb.add_argument("--model-dir", required=True)
+    tb.add_argument("--rows", required=True)
+    tb.add_argument("--neu", required=True)
+    tb.add_argument("--out", required=True)
+    ip = sub.add_parser("imis-prep")
+    ip.add_argument("--cache", required=True)
     wh = sub.add_parser("wetter-holen")
     wh.add_argument("--season", type=int, required=True)
     wh.add_argument("--cache", required=True)
@@ -218,7 +237,7 @@ def main():
     e.add_argument("--out", required=True)
     a = ap.parse_args()
     {"speicher": cmd_speicher, "pruefen": cmd_pruefen, "auswerten": cmd_auswerten,
-     "tests": cmd_tests, "wetter-holen": cmd_wetter_holen, "wetternetz": cmd_wetternetz, "app-export": cmd_app_export}[a.cmd](a)
+     "tests": cmd_tests, "tss-bc-vergleich": cmd_tss_bc, "imis-prep": cmd_imis_prep, "wetter-holen": cmd_wetter_holen, "wetternetz": cmd_wetternetz, "app-export": cmd_app_export}[a.cmd](a)
 
 
 if __name__ == "__main__":

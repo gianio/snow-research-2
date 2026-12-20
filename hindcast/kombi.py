@@ -194,6 +194,13 @@ def cmd_run(a):
             _, idx = tree.query([L["E"] - 2_000_000, L["N"] - 1_000_000], k=k_nb)
             need.update(wps[int(i)]["id"] for i in np.atleast_1d(idx))
         log(f"Teil {a.teil + 1}/{a.teile}")
+    if getattr(a, "max_orte", 0):
+        mine = dict(sorted(mine.items())[:a.max_orte])
+        need = set()
+        for L in mine.values():
+            _, idx = tree.query([L["E"] - 2_000_000, L["N"] - 1_000_000], k=k_nb)
+            need.update(wps[int(i)]["id"] for i in np.atleast_1d(idx))
+        log(f"Probe: nur {len(mine)} Orte")
     my_t = [x for L in mine.values() for x in L["t"]]
     log(f"Region {a.shard}/{N_SHARDS}: {len(mine)} Orte, {len(my_t)} Ziele, {len(need)} Wetterpunkte")
     out_rows = []
@@ -315,7 +322,8 @@ def cmd_run(a):
                        "quelle": x["quelle"], "grob": x["grob"], "grob_menge": x["grob_menge"], "fein": x["fein"],
                        "w": x["w"], "holdout": x["holdout"], "region": a.shard, "schema": 1,
                        "zid": hashlib.sha1(x["zid"].encode()).hexdigest()[:16],
-                       "model_ref": os.environ.get("MODEL_REF", "?"), **({"pr": x["extra"]} if x["extra"] else {})}
+                       "model_ref": os.environ.get("MODEL_REF", "?"), **({"pr": x["extra"]} if x["extra"] else {}),
+                       **({"va_variante": "imis_tss"} if getattr(a, "imis_tss", False) else {})}
                 if m is not None:
                     l6 = _ski6(VCL, m)
                     l18 = _ski18(VCL, m)
@@ -354,6 +362,10 @@ def _variant_a(a, mine, need, wps, runs, geo, hours, log):
                 used_cols.update(int(c) for c in Wr.indices)
     sel_runs = [r for r in runs if col[r["id"]] in used_cols]
     need = {r["wp"] for r in sel_runs}
+    if getattr(a, "imis_tss", False):                 # gemessene Oberflächentemperatur als Randbedingung
+        from stufen import imis_snowpack
+        q = imis_snowpack.vorbereiten(Path(a.imis_cache), log)
+        imis_snowpack.aktivieren(q, sel_runs, log)
     sel_wps = [w for w in wps if w["id"] in need]
     log(f"  Läufe mit Gewicht an den Zielzellen: {len(sel_runs)} (von {sum(1 for r in runs if r['wp'] in need)} "
         f"der {len(need)} Wetterpunkte)")
@@ -431,6 +443,11 @@ def _variant_a(a, mine, need, wps, runs, geo, hours, log):
                 n_here += 1
         log(f"  Fenster {k + 1}/{len(wins)}: {len(results)}/{len(sel_runs)} Läufe, {n_here} Ziele "
             f"({time.time() - t1:.0f} s)")
+        if getattr(a, "imis_tss", False):
+            from stufen import imis_snowpack
+            st_ = imis_snowpack.STAT
+            log(f"    IMIS-TSS: {st_['hänge']} Hang-Dateien, Stunden mit Messung "
+                f"{100 * st_['mit_tss'] / max(1, st_['stunden']):.0f} %")
     if prev_dir is not None:
         shutil.rmtree(prev_dir, ignore_errors=True)
 
@@ -778,6 +795,9 @@ def main():
     r = sub.add_parser("run")
     r.add_argument("--quelle", default="sf", choices=["sf", "profil", "app"])
     r.add_argument("--quellen-datei")
+    r.add_argument("--imis-tss", action="store_true", help="IMIS-Oberflächentemperatur als Randbedingung in SNOWPACK")
+    r.add_argument("--imis-cache", default="data/imis")
+    r.add_argument("--max-orte", type=int, default=0, help="Probe: nur so viele Orte")
     r.add_argument("--teil", type=int, default=0)
     r.add_argument("--teile", type=int, default=1)
     r.add_argument("--model-dir", required=True)
