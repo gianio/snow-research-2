@@ -1,0 +1,140 @@
+name: Stufenmodell Einzeltests (Forcing-Varianten, IMIS-Oberflächentemperatur)
+
+# Läuft auf dem letzten Speicher (stufenmodell.yml), ohne neue Merkmale zu rechnen.
+#   forcing  Meldungen nachführen, drei Varianten (ohne / mit gleichem Ort, nur Vortage)
+#   tss      Stufenmodell ohne / mit gemessener Oberflächentemperatur der IMIS-Stationen
+# SF nur aus den Secrets (für die Orte), nur im Rechenschritt. Berichte nur mit Kennzahlen.
+
+on:
+  push:
+    paths: [".github/workflows/stufen-tests.yml"]
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: "forcing, tss, wind, zyklen (mit Komma)"
+        default: "zyklen"
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  MODEL_REPO: gianio/snow-mapper-v17
+  MODEL_REF: 608d454c6847f7730df9538dfa26fea5b6108ef4
+  SKLEARN: "scikit-learn==1.5.2"
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ github.ref_name }}"}
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ env.MODEL_REF }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r model/requirements.txt pyyaml cryptography requests "$SKLEARN"
+      - name: Letzter Speicher
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rid=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=stufen-speicher&per_page=50" \
+                 --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .workflow_run.id // ""')
+          [ -n "$rid" ] || { echo "::error::kein Speicher"; exit 1; }
+          gh run download "$rid" -R "${{ github.repository }}" -n stufen-speicher -D enc
+          echo "Speicher aus Lauf $rid"
+      - name: IMIS-Cache
+        uses: actions/cache@v4
+        with:
+          path: data/imis
+          key: imis-tss-${{ github.run_id }}
+          restore-keys: imis-tss-
+      - name: Profile 2022 (Cache der Profil-Validierung, falls vorhanden)
+        uses: actions/cache/restore@v4
+        with:
+          path: data/profiles_2022.jsonl
+          key: hindcast-profiles-2022-none
+          restore-keys: hindcast-profiles-2022-
+      - name: Profile 2023 (Cache der Profil-Validierung, falls vorhanden)
+        uses: actions/cache/restore@v4
+        with:
+          path: data/profiles_2023.jsonl
+          key: hindcast-profiles-2023-none
+          restore-keys: hindcast-profiles-2023-
+      - name: Profile 2024 (Cache der Profil-Validierung, falls vorhanden)
+        uses: actions/cache/restore@v4
+        with:
+          path: data/profiles_2024.jsonl
+          key: hindcast-profiles-2024-none
+          restore-keys: hindcast-profiles-2024-
+      - name: Profile 2025 (Cache der Profil-Validierung, falls vorhanden)
+        uses: actions/cache/restore@v4
+        with:
+          path: data/profiles_2025.jsonl
+          key: hindcast-profiles-2025-none
+          restore-keys: hindcast-profiles-2025-
+      - name: Tests
+        env:
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+          SF1: ${{ secrets.SF1 }}
+          SF2: ${{ secrets.SF2 }}
+          SF3: ${{ secrets.SF3 }}
+          SF4: ${{ secrets.SF4 }}
+          SF5: ${{ secrets.SF5 }}
+          SF6: ${{ secrets.SF6 }}
+          SF7: ${{ secrets.SF7 }}
+          SF8: ${{ secrets.SF8 }}
+          SF9: ${{ secrets.SF9 }}
+          SF10: ${{ secrets.SF10 }}
+          SF11: ${{ secrets.SF11 }}
+          SF12: ${{ secrets.SF12 }}
+          SF13: ${{ secrets.SF13 }}
+          SF14: ${{ secrets.SF14 }}
+          SF15: ${{ secrets.SF15 }}
+          SF16: ${{ secrets.SF16 }}
+          SF17: ${{ secrets.SF17 }}
+          SF18: ${{ secrets.SF18 }}
+          SF19: ${{ secrets.SF19 }}
+          SF20: ${{ secrets.SF20 }}
+          SFX1: ${{ secrets.SFX1 }}
+          SFX2: ${{ secrets.SFX2 }}
+          SFX3: ${{ secrets.SFX3 }}
+          SFX4: ${{ secrets.SFX4 }}
+          SFX5: ${{ secrets.SFX5 }}
+          SFX6: ${{ secrets.SFX6 }}
+          SFX7: ${{ secrets.SFX7 }}
+          SFX8: ${{ secrets.SFX8 }}
+          SFX9: ${{ secrets.SFX9 }}
+          SFX10: ${{ secrets.SFX10 }}
+          SFX11: ${{ secrets.SFX11 }}
+          SFX12: ${{ secrets.SFX12 }}
+          SFX13: ${{ secrets.SFX13 }}
+          SFX14: ${{ secrets.SFX14 }}
+          SFX15: ${{ secrets.SFX15 }}
+          SFX16: ${{ secrets.SFX16 }}
+          SFX17: ${{ secrets.SFX17 }}
+          SFX18: ${{ secrets.SFX18 }}
+          SFX19: ${{ secrets.SFX19 }}
+          SFX20: ${{ secrets.SFX20 }}
+        run: |
+          set -e
+          python hindcast/datafile.py decrypt enc/speicher.jsonl.enc speicher.jsonl > /dev/null
+          rm -rf enc
+          python -u hindcast/stufenmodell.py tests --model-dir model --rows speicher.jsonl \
+            --tests "${{ inputs.tests || 'zyklen' }}" --cache data/imis --profile "data/profiles_*.jsonl" --out out
+          rm -f speicher.jsonl
+          for f in out/*.md; do cat "$f" >> "$GITHUB_STEP_SUMMARY"; done
+      - name: Berichte auf den Branch (nur Kennzahlen)
+        run: |
+          mkdir -p berichte
+          cp out/*.md berichte/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add berichte/
+          git commit -m "Stufenmodell Einzeltests: Forcing-Varianten, IMIS-Oberflächentemperatur (nur Kennzahlen)
+
+          Erzeugt vom Workflow ${{ github.workflow }}, Lauf ${{ github.run_id }}." || exit 0
+          git pull --rebase origin "${{ github.ref_name }}" && git push origin "HEAD:${{ github.ref_name }}"

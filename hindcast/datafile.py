@@ -24,6 +24,24 @@ def _key(password: str, salt: bytes) -> bytes:
     return base64.urlsafe_b64encode(kdf.derive(password.encode()))
 
 
+def encrypt_bytes(data: bytes, pw: str) -> bytes:
+    from cryptography.fernet import Fernet
+    salt = os.urandom(16)
+    return MAGIC + salt + Fernet(_key(pw, salt)).encrypt(data)
+
+
+def decrypt_bytes(data: bytes, pw: str) -> bytes:
+    """Entschlüsseln; ValueError bei falschem Format oder Schlüssel."""
+    from cryptography.fernet import Fernet, InvalidToken
+    if not data.startswith(MAGIC):
+        raise ValueError("keine verschlüsselte Datei")
+    salt = data[len(MAGIC):len(MAGIC) + 16]
+    try:
+        return Fernet(_key(pw, salt)).decrypt(data[len(MAGIC) + 16:])
+    except InvalidToken:
+        raise ValueError("falscher Schlüssel") from None
+
+
 def main():
     if len(sys.argv) != 4 or sys.argv[1] not in ("encrypt", "decrypt"):
         sys.exit(__doc__)

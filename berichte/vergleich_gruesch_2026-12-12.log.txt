@@ -1,0 +1,26 @@
+Ausschnitt Grüsch, 240 x 240 Zellen à 50 m, 21 Zeitpunkte 09.12. 08:00 bis 15.12. 16:00
+Variante A: 8 Wetterpunkte im Umkreis 20 km, 1300 SNOWPACK-Läufe, Saisonbeginn 2026-09-18 (nackter Boden; App: 1.9., Open-Meteo hält ~92 Tage), Fenster 09.12. bis 15.12. 23 UTC
+  obs: IMIS stations unavailable: HTTPSConnectionPool(host='measurement-api.slf.ch', port=443): Max retries exceeded with url: /public/api/imis/stations (Caused by ConnectTimeoutError(<HTTPSConnection(host='measurement-api.slf.ch', port=443) at 0x72be19902c30>, 'Connection to measurement-api.slf.ch timed out. (connect timeout=30.0)'))
+  gemessenes Wetter (wie live): {'used': True, 'hours': 336, 'from': '2026-12-01T22:00', 'to': '2026-12-15T21:00', 'stations': {'SMN': 158, 'IMIS': 0}, 'cpc_share': 0.994, 'ta_share': 0.997}
+  forcing: 8 weather points, 2026-09-16 .. 2026-12-16, models meteoswiss_icon_ch1, meteoswiss_icon_ch2, icon_d2 then archive
+  forcing 8/8  80s  0 failed
+  forcing models used: {'obs+meteoswiss_icon_ch1': 8}
+  measured weather (obs.py), point-hours: precipitation 2672, relative_humidity_2m 2680, shortwave_radiation 2680, temperature_2m 2680, wind_direction_10m 2680, wind_speed_10m 2680
+  temperature by height: 100% of run-hours from the model's own profile (0% from ICON-CH1 cells at the band's height), the rest at the fixed -6.5 K/km
+  Antrieb: 8 Wetterpunkte (80 s)
+  state advance to 2026-12-09 00:00: 0 carried, 0 from a neighbour's snowpack, 1300 cold-start (bare ground) from 2026-09-18
+  state advance: 1300/1300 ok in 290s
+  Saison bis Fensterbeginn gerechnet (290 s)
+  1300/1300 runs continue from the carried state, 0 cold-start
+  snowpack 250/1300 (250 ok)  28s elapsed, ~117s left
+  snowpack 500/1300 (500 ok)  65s elapsed, ~103s left
+  snowpack 750/1300 (750 ok)  87s elapsed, ~64s left
+  snowpack 1000/1300 (1000 ok)  122s elapsed, ~37s left
+  snowpack 1250/1300 (1250 ok)  151s elapsed, ~6s left
+  snowpack 1300/1300 (1300 ok)  159s elapsed, ~0s left
+SNOWPACK 1300/1300 runs in 159s
+  Fenster gerechnet: 1300/1300 Läufe, 168 Stunden (159 s)
+  Variante A: 21 Zeitpunkte gezeichnet
+Regelbasiert: Wetter MeteoSwiss SMN ARO,CHU,DAV,SRS,WFJ, 2026-09-18 bis 2026-12-15 21 UTC
+  Kombination: 21 Zeitpunkte
+fertig in 672 s -> out/vergleich_gruesch/vergleich_gruesch.html

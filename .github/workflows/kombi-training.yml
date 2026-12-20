@@ -1,0 +1,212 @@
+name: Kombination trainieren und prüfen (SF, ganze Schweiz)
+
+# hindcast/kombi.py: pro Winter und Region (16 Regionen) die Merkmale aller SF-Ziele rechnen
+# (Variante A / SNOWPACK wie die App, snowclass, Kombination) und verschlüsselt ablegen; danach
+# trainieren und prüfen (2-Wochen-Blöcke über Kreuz) und einen Bericht nur mit Kennzahlen schreiben.
+#
+# SF nur aus den Secrets SF1.., nur im Rechenschritt. Ergebnisse je Ziel nur verschlüsselt
+# (PROFILE_DATA_KEY). Der Bericht (nur Aggregate) kommt unter berichte/ auf diesen Branch.
+
+on:
+  # nur von Hand: kombi.py wird auch vom Stufenmodell genutzt (stufenmodell.yml)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kombi-training
+  cancel-in-progress: false
+
+env:
+  MODEL_REPO: gianio/snow-mapper-v17
+  MODEL_REF: 608d454c6847f7730df9538dfa26fea5b6108ef4
+  SNOWPACK_REF: master
+  PREFIX: ${{ github.workspace }}/snowpack-build/install
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      cells: ${{ steps.c.outputs.cells }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install numpy
+      - id: c
+        env:
+          SF1: ${{ secrets.SF1 }}
+          SF2: ${{ secrets.SF2 }}
+          SF3: ${{ secrets.SF3 }}
+          SF4: ${{ secrets.SF4 }}
+          SF5: ${{ secrets.SF5 }}
+          SF6: ${{ secrets.SF6 }}
+          SF7: ${{ secrets.SF7 }}
+          SF8: ${{ secrets.SF8 }}
+          SF9: ${{ secrets.SF9 }}
+          SF10: ${{ secrets.SF10 }}
+          SFX1: ${{ secrets.SFX1 }}
+          SFX2: ${{ secrets.SFX2 }}
+          SFX3: ${{ secrets.SFX3 }}
+          SFX4: ${{ secrets.SFX4 }}
+          SFX5: ${{ secrets.SFX5 }}
+          SFX6: ${{ secrets.SFX6 }}
+          SFX7: ${{ secrets.SFX7 }}
+          SFX8: ${{ secrets.SFX8 }}
+          SFX9: ${{ secrets.SFX9 }}
+          SFX10: ${{ secrets.SFX10 }}
+          SFX11: ${{ secrets.SFX11 }}
+          SFX12: ${{ secrets.SFX12 }}
+          SFX13: ${{ secrets.SFX13 }}
+          SFX14: ${{ secrets.SFX14 }}
+          SFX15: ${{ secrets.SFX15 }}
+          SFX16: ${{ secrets.SFX16 }}
+          SFX17: ${{ secrets.SFX17 }}
+          SFX18: ${{ secrets.SFX18 }}
+          SFX19: ${{ secrets.SFX19 }}
+          SFX20: ${{ secrets.SFX20 }}
+        run: |
+          python3 hindcast/kombi.py setup > setup.json
+          python3 -c "import json;d=json.load(open('setup.json'));print('cells='+json.dumps(d['cells']));print('Meldungen je Winter:',d['counts'],file=__import__('sys').stderr)" >> "$GITHUB_OUTPUT"
+          { echo "### Meldungen je Winter (nur Anzahlen)"; python3 -c "import json;print(json.load(open('setup.json'))['counts'])"; } >> "$GITHUB_STEP_SUMMARY"
+
+  run:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    name: winter ${{ matrix.season }} region ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.cells) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ env.MODEL_REF }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: SNOWPACK aus Cache
+        id: spcache
+        uses: actions/cache/restore@v4
+        with:
+          path: snowpack-build/install
+          key: snowpack-${{ runner.os }}-${{ env.SNOWPACK_REF }}-v1
+      - name: MeteoIO + SNOWPACK bauen
+        if: steps.spcache.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          git clone --depth 1 --branch "$SNOWPACK_REF" https://github.com/snowpack-model/snowpack.git snowpack-build/src
+          for m in meteoio snowpack; do
+            cmake -S "snowpack-build/src/Source/$m" -B "snowpack-build/b-$m" \
+              -DCMAKE_BUILD_TYPE=release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+              -DCMAKE_PREFIX_PATH="$PREFIX" -DMETEOIO_ROOT="$PREFIX"
+            cmake --build "snowpack-build/b-$m" -j"$(nproc)"
+            cmake --install "snowpack-build/b-$m"
+          done
+          rm -rf snowpack-build/src snowpack-build/b-*
+      - run: pip install -r model/requirements.txt pyyaml h5py cryptography
+      - name: DEM aus Cache
+        id: dem
+        uses: actions/cache/restore@v4
+        with:
+          path: model/variant_a/data/dem
+          key: variant-a-dem-lv03-250m-v1
+      - name: DEM aus Copernicus bauen
+        if: steps.dem.outputs.cache-hit != 'true'
+        working-directory: model
+        run: python tools/make_variant_a_dem.py
+      - name: Gelände-, Stations- und Wettercache
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/snowclass_cache
+            model/data/variant_a_cache/work/meteo
+          key: kombi-cache-${{ matrix.season }}-${{ matrix.shard }}-${{ github.run_id }}
+          restore-keys: kombi-cache-${{ matrix.season }}-${{ matrix.shard }}-
+      - name: Merkmale rechnen
+        env:
+          SF1: ${{ secrets.SF1 }}
+          SF2: ${{ secrets.SF2 }}
+          SF3: ${{ secrets.SF3 }}
+          SF4: ${{ secrets.SF4 }}
+          SF5: ${{ secrets.SF5 }}
+          SF6: ${{ secrets.SF6 }}
+          SF7: ${{ secrets.SF7 }}
+          SF8: ${{ secrets.SF8 }}
+          SF9: ${{ secrets.SF9 }}
+          SF10: ${{ secrets.SF10 }}
+          SFX1: ${{ secrets.SFX1 }}
+          SFX2: ${{ secrets.SFX2 }}
+          SFX3: ${{ secrets.SFX3 }}
+          SFX4: ${{ secrets.SFX4 }}
+          SFX5: ${{ secrets.SFX5 }}
+          SFX6: ${{ secrets.SFX6 }}
+          SFX7: ${{ secrets.SFX7 }}
+          SFX8: ${{ secrets.SFX8 }}
+          SFX9: ${{ secrets.SFX9 }}
+          SFX10: ${{ secrets.SFX10 }}
+          SFX11: ${{ secrets.SFX11 }}
+          SFX12: ${{ secrets.SFX12 }}
+          SFX13: ${{ secrets.SFX13 }}
+          SFX14: ${{ secrets.SFX14 }}
+          SFX15: ${{ secrets.SFX15 }}
+          SFX16: ${{ secrets.SFX16 }}
+          SFX17: ${{ secrets.SFX17 }}
+          SFX18: ${{ secrets.SFX18 }}
+          SFX19: ${{ secrets.SFX19 }}
+          SFX20: ${{ secrets.SFX20 }}
+        run: |
+          python -u hindcast/kombi.py run --model-dir model --season ${{ matrix.season }} --shard ${{ matrix.shard }} \
+            --snowpack-bin "$PREFIX/bin/snowpack" --snowpack-libs "$PREFIX/lib" --workers "$(nproc)" \
+            --cache data/snowclass_cache --out out/rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl
+      - name: Verschlüsseln
+        env:
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+        run: |
+          if [ -z "$PROFILE_DATA_KEY" ]; then echo "::error::Secret PROFILE_DATA_KEY fehlt"; exit 1; fi
+          python hindcast/datafile.py encrypt out/rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl \
+            rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl.enc > /dev/null
+          rm -rf out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kombi-rows-${{ matrix.season }}-${{ matrix.shard }}-verschluesselt
+          path: rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl.enc
+          retention-days: 90
+          compression-level: 0
+
+  train:
+    needs: [setup, run]
+    if: always() && needs.setup.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ env.MODEL_REF }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r model/requirements.txt pyyaml cryptography scikit-learn
+      - uses: actions/download-artifact@v4
+        with: {pattern: "kombi-rows-*", path: enc, merge-multiple: true}
+      - name: Entschlüsseln, trainieren, prüfen
+        env:
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+        run: |
+          mkdir -p rows
+          for f in enc/*.enc; do python hindcast/datafile.py decrypt "$f" "rows/$(basename "$f" .enc)" > /dev/null; done
+          python -u hindcast/kombi.py train --model-dir model --rows "rows/*.jsonl" --out out/kombi_bericht.md
+          rm -rf rows enc
+          cat out/kombi_bericht.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Bericht auf den Branch zurückschreiben (nur Kennzahlen)
+        run: |
+          mkdir -p berichte
+          cp out/kombi_bericht.md berichte/kombi_training_sf_schweiz.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add berichte/
+          git commit -m "Kombination trainiert und geprüft an SF (ganze Schweiz): Bericht (nur Kennzahlen)
+
+          Erzeugt vom Workflow ${{ github.workflow }}, Lauf ${{ github.run_id }}." || exit 0
+          git push origin "HEAD:${{ github.ref_name }}"

@@ -1,0 +1,61 @@
+{
+ "format": "stufenmodell/1",
+ "version": "20261218-50181363993",
+ "freigabe": true,
+ "tore": {
+  "daten": true,
+  "zeit": true,
+  "ort_zeit": true,
+  "winter": true,
+  "klassen": true,
+  "tor": true,
+  "profile": null,
+  "vorgaenger": true
+ },
+ "model_ref": "608d454c6847f7730df9538dfa26fea5b6108ef4",
+ "trainiert": "2026-12-18T15:46Z",
+ "merkmal_version": 1,
+ "stufen_version": 2,
+ "param": {
+  "hs_min_cm": 5.0,
+  "tor": "beide",
+  "firn_zyklen": 2.0,
+  "firn_basis_cm": 10.0,
+  "nass_tief_cm": 15.0,
+  "wind_index": 0.45,
+  "wind_cm": 3.0,
+  "eis_dichte": 550.0,
+  "unsicher_p": 0.45
+ },
+ "daten": {
+  "n": 95352,
+  "quellen": {
+   "sf": 95352
+  },
+  "winter": {
+   "2020": 18827,
+   "2021": 17050,
+   "2022": 15143,
+   "2023": 18873,
+   "2024": 15463,
+   "2025": 8009,
+   "2026": 1987
+  },
+  "klassen": {
+   "locker_neu": 40718,
+   "locker_kantig": 8417,
+   "bruechig": 15745,
+   "tragfaehig": 14468,
+   "feucht": 16004
+  }
+ },
+ "merkmale": 88,
+ "kennzahlen": {
+  "zeit_j": 0.5127831817642752,
+  "zeit_app_j": 0.21667942697340464,
+  "ort_zeit_j": 0.44528682998373087,
+  "ort_zeit_app_j": 0.21533357381915086,
+  "winter_j": 0.490018137988595,
+  "winter_app_j": 0.20847995549502768
+ }
+}

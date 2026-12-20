@@ -1,0 +1,23 @@
+{
+ "schema": 1,
+ "zeilen": 102516,
+ "eingelesen": {
+  "sf": 103969
+ },
+ "doppelt": 1453,
+ "ersetzt": 0,
+ "fehlerhaft": {},
+ "je_quelle_winter": {
+  "sf/2020": 18891,
+  "sf/2021": 17083,
+  "sf/2022": 15174,
+  "sf/2023": 19259,
+  "sf/2024": 15511,
+  "sf/2025": 14513,
+  "sf/2026": 2085
+ },
+ "modellstaende": {
+  "vor-v1": 30024,
+  "608d454c6847f7730df9538dfa26fea5b6108ef4": 72492
+ }
+}

@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vergleich Schneeklassen – Grüsch</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root { --bg:#0f172a; --panel:#111827; --ink:#e5e7eb; --mute:#94a3b8; --line:#1f2937; --acc:#38bdf8; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:13px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:10px 14px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0 0 2px; }
+  .mute { color:var(--mute); font-size:12px; }
+  #bar { display:flex; gap:10px; align-items:center; padding:8px 14px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  #bar input[type=range] { flex:1; min-width:240px; }
+  #bar button { background:#0b1220; color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:5px 10px; cursor:pointer; }
+  #when { font-weight:600; min-width:220px; }
+  #grid { display:grid; grid-template-columns: 1fr 1fr; gap:6px; padding:6px; }
+  .cell { background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; display:flex; flex-direction:column; }
+  .cell h2 { font-size:13px; margin:0; padding:7px 10px 0; }
+  .cell .sub { padding:0 10px 6px; min-height:34px; }
+  .map { height:46vh; min-height:300px; }
+  .leg { display:flex; flex-wrap:wrap; gap:3px 10px; padding:6px 10px 8px; font-size:11.5px; }
+  .leg span.sw { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:4px; vertical-align:-1px; }
+  .leg .pct { color:var(--mute); }
+  .empty { padding:30px; text-align:center; color:var(--mute); }
+  #below { display:grid; grid-template-columns: 1.2fr 1fr; gap:6px; padding:0 6px 14px; }
+  .box { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .box h3 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:0 0 8px; }
+  table { border-collapse:collapse; width:100%; font-size:12px; }
+  th, td { padding:3px 6px; border-bottom:1px solid var(--line); text-align:right; }
+  th:first-child, td:first-child { text-align:left; }
+  .bars { display:flex; height:12px; border-radius:3px; overflow:hidden; min-width:160px; }
+  #pick td { text-align:left; }
+  @media (max-width: 900px) { #grid, #below { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Vergleich Schneeklassen · <span id="reg"></span></h1>
+  <div class="mute" id="meta"></div>
+</header>
+<div id="bar">
+  <button id="prev">◀</button><button id="play">▶ Abspielen</button><button id="next">▶</button>
+  <input type="range" id="slider" min="0" value="0">
+  <span id="when"></span>
+  <label class="mute">Deckkraft <input type="range" id="op" min="0" max="100" value="60" style="width:90px"></label>
+</div>
+<div id="grid"></div>
+<div id="below">
+  <div class="box"><h3>Gruppen-Anteile in diesem Bild</h3><div id="gtab"></div></div>
+  <div class="box"><h3>Übereinstimmung der Karten (gleiche Gruppe, Anteil Zellen)</h3><div id="atab"></div>
+    <h3 style="margin-top:14px">Klick in eine Karte</h3><div id="pick" class="mute">Punkt anklicken: alle vier Klassen an dieser Stelle.</div></div>
+</div>
+<script>
+const D = /*__DATA__*/null;
+const GC = ["#2563eb", "#94a3b8", "#db2777", "#f59e0b", "#8b6b4a"];
+const TZ = {timeZone: "Europe/Zurich"};
+document.getElementById("reg").textContent = D.meta.region;
+document.getElementById("meta").textContent =
+  `Mitte ${D.meta.date}, ±${D.meta.days} Tage · Saisonbeginn ${D.meta.season_start} · Variante A: ${D.meta.va_ok}/${D.meta.va_runs} SNOWPACK-Läufe · ${D.meta.notes}`;
+const B = D.bounds, N = D.times.length;
+const slider = document.getElementById("slider"); slider.max = N - 1;
+let cur = 0, maps = [], overlays = [], ctxCache = {};
+
+D.layers.forEach((Y, i) => {
+  const el = document.createElement("div"); el.className = "cell";
+  el.innerHTML = `<h2>${Y.title}</h2><div class="sub mute">${Y.sub}</div><div class="map" id="m${i}"></div><div class="leg" id="l${i}"></div>`;
+  document.getElementById("grid").appendChild(el);
+  const m = L.map("m" + i, {zoomSnap: .25, attributionControl: i === 3, maxBounds: B, maxBoundsViscosity: 0.8});
+  // Grundkarte zuunterst: eingebettetes Bild der Landeskarte (läuft ohne Netz), sonst die Kacheln
+  if (D.basemap) L.imageOverlay("data:image/jpeg;base64," + D.basemap, B, {attribution: "© swisstopo", zIndex: 1}).addTo(m);
+  else L.tileLayer("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe-winter/default/current/3857/{z}/{x}/{y}.jpeg",
+    {maxZoom: 18, attribution: "© swisstopo"}).addTo(m);
+  m.fitBounds(B);
+  const first = Y.img.findIndex(x => x);
+  overlays.push(L.imageOverlay("data:image/png;base64," + (Y.img[first >= 0 ? first : 0] || ""), B, {opacity: .6, zIndex: 2}).addTo(m));
+  maps.push(m);
+  m.on("click", e => pick(e.latlng));
+});
+// gleiche Ansicht für alle (Kopfzeilen sind verschieden hoch -> fitBounds allein zoomt verschieden)
+maps.forEach(m => m.invalidateSize());
+maps.forEach((m, i) => { if (i) m.setView(maps[0].getCenter(), maps[0].getZoom(), {animate: false}); });
+// Karten synchron
+let syncing = false;
+maps.forEach((m, i) => m.on("move", () => {
+  if (syncing) return; syncing = true;
+  maps.forEach((o, j) => { if (j !== i) o.setView(m.getCenter(), m.getZoom(), {animate: false}); });
+  syncing = false;
+}));
+document.getElementById("op").oninput = e => overlays.forEach(o => o.setOpacity(e.target.value / 100));
+
+function canvasOf(b64) {
+  return new Promise(res => { const im = new Image(); im.onload = () => {
+    const c = document.createElement("canvas"); c.width = im.width; c.height = im.height;
+    const x = c.getContext("2d", {willReadFrequently: true}); x.drawImage(im, 0, 0); res(x); }; im.src = "data:image/png;base64," + b64; });
+}
+async function pick(ll) {
+  const rows = [];
+  for (let i = 0; i < D.layers.length; i++) {
+    const L = D.layers[i], b64 = L.dat[cur];
+    if (!b64) { rows.push(`<tr><td>${L.title}</td><td>–</td></tr>`); continue; }
+    const key = i + ":" + cur;
+    const ctx = ctxCache[key] ||= await canvasOf(b64);
+    const w = ctx.canvas.width, h = ctx.canvas.height;
+    const x = Math.floor((ll.lng - B[0][1]) / (B[1][1] - B[0][1]) * w);
+    const y = Math.floor((B[1][0] - ll.lat) / (B[1][0] - B[0][0]) * h);
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    const p = ctx.getImageData(x, y, 1, 1).data;
+    const e = L.legend.find(q => q.id === p[0]);
+    const rule = L.rules && p[1] ? ` <span class="mute">(${L.rules[p[1]] || p[1]})</span>` : "";
+    rows.push(`<tr><td>${L.title}</td><td>${e ? `<span style="color:rgb(${e.rgb})">■</span> ${e.label}${rule}` : "keine Aussage"}</td></tr>`);
+  }
+  document.getElementById("pick").innerHTML = `<table>${rows.join("")}</table>`;
+}
+
+function render() {
+  const t = new Date(D.times[cur]);
+  document.getElementById("when").textContent =
+    t.toLocaleString("de-CH", {...TZ, weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit"});
+  slider.value = cur;
+  D.layers.forEach((L, i) => {
+    const img = L.img[cur];
+    if (img) overlays[i].setUrl("data:image/png;base64," + img);
+    overlays[i].getElement() && (overlays[i].getElement().style.visibility = img ? "visible" : "hidden");
+    const sh = L.share[cur] || {};
+    document.getElementById("l" + i).innerHTML = img ? L.legend
+      .filter(e => (sh[e.id] || 0) > 0.001)
+      .sort((a, b) => (sh[b.id] || 0) - (sh[a.id] || 0))
+      .map(e => `<span><span class="sw" style="background:rgb(${e.rgb})"></span>${e.label} <span class="pct">${Math.round(100 * (sh[e.id] || 0))} %</span></span>`)
+      .join("") : `<span class="mute">für diesen Zeitpunkt nicht gerechnet</span>`;
+  });
+  // Gruppenanteile
+  let g = `<table><tr><th>Karte</th><th>Verteilung</th>${D.groups.map((x, j) => `<th style="color:${GC[j]}">${x}</th>`).join("")}</tr>`;
+  D.layers.forEach(L => {
+    const s = (D.gshare[L.key] || [])[cur];
+    if (!s) { g += `<tr><td>${L.title}</td><td colspan="${D.groups.length + 1}" class="mute">–</td></tr>`; return; }
+    g += `<tr><td>${L.title}</td><td><div class="bars">${s.map((v, j) => `<div style="width:${100 * v}%;background:${GC[j]}"></div>`).join("")}</div></td>` +
+         s.map(v => `<td>${Math.round(100 * v)} %</td>`).join("") + "</tr>";
+  });
+  document.getElementById("gtab").innerHTML = g + "</table>";
+  // Übereinstimmung
+  const a = D.agree[cur] || {}, keys = D.layers.map(L => L.key), short = Object.fromEntries(D.layers.map(L => [L.key, L.title.split(" · ")[0]]));
+  let h = `<table><tr><th></th>${keys.map(k => `<th>${short[k]}</th>`).join("")}</tr>`;
+  keys.forEach(r => {
+    h += `<tr><td>${D.layers.find(L => L.key === r).title}</td>` + keys.map(c => {
+      if (r === c) return "<td>–</td>";
+      const v = a[`${r}|${c}`] ?? a[`${c}|${r}`];
+      return `<td>${v == null ? "" : Math.round(100 * v) + " %"}</td>`;
+    }).join("") + "</tr>";
+  });
+  // Mittel über alle Zeitpunkte
+  const mean = {};
+  D.agree.forEach(row => Object.entries(row).forEach(([k, v]) => { (mean[k] ||= []).push(v); }));
+  h += `</table><div class="mute" style="margin-top:6px">Mittel über alle Zeitpunkte: ` +
+       Object.entries(mean).map(([k, v]) => `${k.split("|").map(x => short[x]).join("↔")} ${Math.round(100 * v.reduce((p, q) => p + q, 0) / v.length)} %`).join(" · ") + "</div>";
+  document.getElementById("atab").innerHTML = h;
+}
+slider.oninput = e => { cur = +e.target.value; render(); };
+document.getElementById("prev").onclick = () => { cur = (cur - 1 + N) % N; render(); };
+document.getElementById("next").onclick = () => { cur = (cur + 1) % N; render(); };
+let timer = null;
+document.getElementById("play").onclick = e => {
+  if (timer) { clearInterval(timer); timer = null; e.target.textContent = "▶ Abspielen"; return; }
+  e.target.textContent = "⏸ Pause";
+  timer = setInterval(() => { cur = (cur + 1) % N; render(); }, 1200);
+};
+render();
+</script>
+</body>
+</html>
