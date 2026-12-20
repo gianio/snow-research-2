@@ -81,8 +81,8 @@ def _get(url, headers=None, tries=4, timeout=180):
 def stationen():
     r = _get(META)
     out = []
-    for line in r.content.decode("utf-8", "replace").splitlines()[1:]:
-        p = line.split(",")
+    import csv
+    for p in list(csv.reader(r.content.decode("utf-8", "replace").splitlines()))[1:]:
         if len(p) >= 8 and p[7] in ("SNOW_FLAT", "SNOW_SLOPE"):
             out.append({"code": p[1], "name": p[2], "lon": float(p[4]), "lat": float(p[5]),
                         "elev": float(p[6]), "typ": p[7]})

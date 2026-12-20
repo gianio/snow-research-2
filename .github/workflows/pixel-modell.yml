@@ -1,0 +1,86 @@
+name: Pixel-Modell 25 m (Prototyp Prättigau)
+
+# Teil 2: hindcast/pixel/. Strahlung, Luft, Wind, Oberflächentemperatur je 25-m-Pixel aus freien Produkten
+# (MeteoSwiss-Satellit stündlich, SLF IMIS, swisstopo), Prüfung an den IMIS-Stationen, Karten.
+# Nur öffentliche Daten; Bericht und Karten auf den Branch.
+
+on:
+  push:
+    paths: [".github/workflows/pixel-modell.yml"]
+  workflow_dispatch:
+    inputs:
+      zeitraeume:
+        description: "Zeiträume von:bis, mit Leerzeichen"
+        default: "2024-12-01:2025-04-30 2025-12-01:2026-04-30"
+      karten:
+        description: "Kartentage"
+        default: "2025-01-15 2025-03-05 2025-03-25 2026-02-10"
+
+permissions:
+  contents: write
+
+env:
+  MODEL_REPO: gianio/snow-mapper-v17
+  MODEL_REF: 608d454c6847f7730df9538dfa26fea5b6108ef4
+
+jobs:
+  lauf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        z: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ github.ref_name }}"}
+      - uses: actions/checkout@v4
+        with: {repository: "${{ env.MODEL_REPO }}", ref: "${{ env.MODEL_REF }}", path: model}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r model/requirements.txt pyyaml h5py
+      - name: Cache (Gelände, Satellit, IMIS)
+        uses: actions/cache@v4
+        with:
+          path: data/pixel
+          key: pixel-${{ matrix.z }}-${{ github.run_id }}
+          restore-keys: pixel-${{ matrix.z }}-
+      - name: Rechnen und prüfen
+        run: |
+          set -e
+          Z=(${{ inputs.zeitraeume || '2024-12-01:2025-04-30 2025-12-01:2026-04-30' }})
+          P=${Z[${{ matrix.z }}]}
+          VON=${P%%:*}; BIS=${P##*:}
+          K=""
+          for t in ${{ inputs.karten || '2025-01-15 2025-03-05 2025-03-25 2026-02-10' }}; do
+            [[ "$t" > "$VON" && "$t" < "$BIS" ]] && K="$K $t"
+          done
+          python -u hindcast/pixel/lauf.py --model-dir model --von "$VON" --bis "$BIS" ${K:+--karten-tage $K} \
+            --halb-km 20 --cache data/pixel --out out/pixel_${{ matrix.z }}
+          cat out/pixel_${{ matrix.z }}/pixel_bericht.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: {name: "pixel-${{ matrix.z }}", path: "out/pixel_${{ matrix.z }}", retention-days: 30}
+
+  bericht:
+    needs: lauf
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ github.ref_name }}"}
+      - uses: actions/download-artifact@v4
+        with: {pattern: "pixel-*", path: dl}
+      - run: |
+          mkdir -p berichte/pixel
+          for d in dl/pixel-*; do
+            z=${d##*-}
+            [ -f "$d/pixel_bericht.md" ] && cp "$d/pixel_bericht.md" "berichte/pixel/pixel_bericht_$z.md"
+            cp "$d"/*.png berichte/pixel/ 2>/dev/null || true
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add berichte/pixel
+          git commit -m "Pixel-Modell 25 m: Prüfung und Karten (öffentliche Daten)
+
+          Erzeugt vom Workflow ${{ github.workflow }}, Lauf ${{ github.run_id }}." || exit 0
+          git pull --rebase origin "${{ github.ref_name }}" && git push origin "HEAD:${{ github.ref_name }}"
