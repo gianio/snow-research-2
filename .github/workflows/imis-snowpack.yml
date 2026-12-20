@@ -14,7 +14,7 @@ on:
         description: "Probe: nur eine Region, wenige Orte (true/false)"
         default: "true"
       zellen:
-        description: 'Nur diese Zellen nachrechnen, JSON z. B. [{"season":2024,"shard":0,"teil":0,"teile":3}] (leer = alle)'
+        description: 'Nur diese Zellen nachrechnen, JSON z. B. [{"season":2024,"shard":0,"teil":0,"teile":3}]; leer = alle; [] = nichts rechnen, nur vergleichen'
         default: ""
       dazu:
         description: "Zeilen früherer Läufe (Run-IDs, mit Leerzeichen getrennt) für den Vergleich mitnehmen"
@@ -114,6 +114,7 @@ jobs:
 
   merkmale:
     needs: setup
+    if: ${{ needs.setup.outputs.cells != '[]' }}      # zellen = [] : nur vergleichen (Zeilen aus «dazu»)
     runs-on: ubuntu-latest
     timeout-minutes: 350
     name: winter ${{ matrix.season }} region ${{ matrix.shard }} teil ${{ matrix.teil || 0 }}
