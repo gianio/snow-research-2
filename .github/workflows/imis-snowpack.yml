@@ -258,7 +258,8 @@ jobs:
           for r in ${{ inputs.dazu }}; do
             gh run download "$r" -R "${{ github.repository }}" -p 'tsstest-zeilen-*' -D "enc/neu0/$k"; k=$((k + 1))
           done
-          gh run download "${{ github.run_id }}" -R "${{ github.repository }}" -p 'tsstest-zeilen-*' -D enc/neu
+          gh run download "${{ github.run_id }}" -R "${{ github.repository }}" -p 'tsstest-zeilen-*' -D enc/neu \
+            || [ "${{ inputs.zellen }}" = "[]" ]
       - name: Vergleich
         env:
           PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
