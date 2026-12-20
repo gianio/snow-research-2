@@ -14,11 +14,14 @@ on:
         description: "Probe: nur eine Region, wenige Orte (true/false)"
         default: "true"
       zellen:
-        description: 'Nur diese Zellen nachrechnen, JSON z. B. [{"season":2024,"shard":3}] (leer = alle)'
+        description: 'Nur diese Zellen nachrechnen, JSON z. B. [{"season":2024,"shard":0,"teil":0,"teile":3}] (leer = alle)'
         default: ""
       dazu:
-        description: "Zeilen eines früheren Laufs (Run-ID) für den Vergleich mitnehmen (leer = keine)"
+        description: "Zeilen früherer Läufe (Run-IDs, mit Leerzeichen getrennt) für den Vergleich mitnehmen"
         default: ""
+      vergleichen:
+        description: "Vergleich am Ende rechnen (true/false)"
+        default: "true"
 
 permissions:
   contents: write
@@ -113,7 +116,7 @@ jobs:
     needs: setup
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    name: winter ${{ matrix.season }} region ${{ matrix.shard }}
+    name: winter ${{ matrix.season }} region ${{ matrix.shard }} teil ${{ matrix.teil || 0 }}
     strategy:
       fail-fast: false
       max-parallel: 20
@@ -218,20 +221,21 @@ jobs:
           python -u hindcast/kombi.py run --model-dir model --quelle sf --season ${{ matrix.season }} \
             --shard ${{ matrix.shard }} --snowpack-bin "$PREFIX/bin/snowpack" --snowpack-libs "$PREFIX/lib" \
             --workers "$(nproc)" --cache data/snowclass_cache --imis-tss --imis-cache data/imis-zyk $M \
-            --out out/rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl
-          python hindcast/datafile.py encrypt out/rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl \
-            rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl.enc > /dev/null
+            --teil ${{ matrix.teil || 0 }} --teile ${{ matrix.teile || 1 }} \
+            --out out/rows_${{ matrix.season }}_${{ matrix.shard }}${{ matrix.teile && format('_t{0}', matrix.teil) || '' }}.jsonl
+          python hindcast/datafile.py encrypt out/rows_${{ matrix.season }}_${{ matrix.shard }}${{ matrix.teile && format('_t{0}', matrix.teil) || '' }}.jsonl \
+            rows_${{ matrix.season }}_${{ matrix.shard }}${{ matrix.teile && format('_t{0}', matrix.teil) || '' }}.jsonl.enc > /dev/null
           rm -rf out
       - uses: actions/upload-artifact@v4
         with:
-          name: tsstest-zeilen-${{ matrix.season }}-${{ matrix.shard }}
-          path: rows_${{ matrix.season }}_${{ matrix.shard }}.jsonl.enc
+          name: tsstest-zeilen-${{ matrix.season }}-${{ matrix.shard }}${{ matrix.teile && format('-t{0}', matrix.teil) || '' }}
+          path: rows_${{ matrix.season }}_${{ matrix.shard }}${{ matrix.teile && format('_t{0}', matrix.teil) || '' }}.jsonl.enc
           retention-days: 90
           compression-level: 0
 
   vergleich:
     needs: merkmale
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && inputs.vergleichen != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -249,9 +253,10 @@ jobs:
           rid=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=stufen-speicher&per_page=50" \
                  --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .workflow_run.id // ""')
           gh run download "$rid" -R "${{ github.repository }}" -n stufen-speicher -D enc
-          if [ -n "${{ inputs.dazu }}" ]; then
-            gh run download "${{ inputs.dazu }}" -R "${{ github.repository }}" -p 'tsstest-zeilen-*' -D enc/neu0
-          fi
+          k=0
+          for r in ${{ inputs.dazu }}; do
+            gh run download "$r" -R "${{ github.repository }}" -p 'tsstest-zeilen-*' -D "enc/neu0/$k"; k=$((k + 1))
+          done
           gh run download "${{ github.run_id }}" -R "${{ github.repository }}" -p 'tsstest-zeilen-*' -D enc/neu
       - name: Vergleich
         env:
@@ -261,7 +266,7 @@ jobs:
           mkdir -p dec/neu out
           python hindcast/datafile.py decrypt enc/speicher.jsonl.enc dec/speicher.jsonl > /dev/null
           # erst der frühere Lauf, dann dieser: gleiche Zelle -> die neue Rechnung gilt
-          for d in enc/neu0 enc/neu; do
+          for d in $(ls -d enc/neu0/* 2>/dev/null) enc/neu; do
             [ -d "$d" ] || continue
             find "$d" -name '*.enc' | while read -r f; do python hindcast/datafile.py decrypt "$f" "dec/neu/$(basename "$f" .enc)" > /dev/null; done
           done
