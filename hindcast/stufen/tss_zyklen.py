@@ -78,11 +78,22 @@ def _get(url, headers=None, tries=4, timeout=180):
     return None
 
 
-def stationen():
-    r = _get(META)
+def stationen(cache: Path | None = None):
+    """Stationsliste (SNOW_FLAT, SNOW_SLOPE). Mit `cache` einmal gespeichert: viele parallele Jobs fragen
+    den Server sonst gleichzeitig an, und eine verlorene Antwort hiesse «Lauf ohne SNOWPACK»."""
+    f = Path(cache) / "stationen.csv" if cache is not None else None
+    if f is not None and f.exists() and f.stat().st_size > 1000:
+        text = f.read_text(encoding="utf-8")
+    else:
+        r = _get(META, tries=8)
+        if r is None:
+            raise RuntimeError("IMIS-Stationsliste nicht erreichbar")
+        text = r.content.decode("utf-8", "replace")
+        if f is not None:
+            f.write_text(text, encoding="utf-8")
     out = []
     import csv
-    for p in list(csv.reader(r.content.decode("utf-8", "replace").splitlines()))[1:]:
+    for p in list(csv.reader(text.splitlines()))[1:]:
         if len(p) >= 8 and p[7] in ("SNOW_FLAT", "SNOW_SLOPE"):
             out.append({"code": p[1], "name": p[2], "lon": float(p[4]), "lat": float(p[5]),
                         "elev": float(p[6]), "typ": p[7]})
@@ -119,7 +130,7 @@ def lade(cache: Path, t0: datetime, t1: datetime, log=print):
     h0 = int((t0 - EPOCH).total_seconds() // 3600)
     n = int((t1 - t0).total_seconds() // 3600)
     out = {}
-    sts = stationen()
+    sts = stationen(cache)
     for k, s in enumerate(sts):
         f = cache / f"z_{s['code']}_{h0}_{n}.npz"
         if f.exists():

@@ -5,8 +5,6 @@ name: SNOWPACK mit IMIS-Oberflächentemperatur (Test)
 # vergleichen (tss_bc_vergleich.py). Zeilen nur verschlüsselt; Bericht nur Kennzahlen.
 
 on:
-  push:
-    paths: [".github/workflows/imis-snowpack.yml"]
   workflow_dispatch:
     inputs:
       winter:
@@ -15,6 +13,12 @@ on:
       probe:
         description: "Probe: nur eine Region, wenige Orte (true/false)"
         default: "true"
+      zellen:
+        description: 'Nur diese Zellen nachrechnen, JSON z. B. [{"season":2024,"shard":3}] (leer = alle)'
+        default: ""
+      dazu:
+        description: "Zeilen eines früheren Laufs (Run-ID) für den Vergleich mitnehmen (leer = keine)"
+        default: ""
 
 permissions:
   contents: write
@@ -97,6 +101,8 @@ jobs:
           set -e
           if [ "$PROBE" = "true" ]; then
             echo 'cells=[{"season":2025,"shard":6}]' >> "$GITHUB_OUTPUT"
+          elif [ -n '${{ inputs.zellen }}' ]; then
+            echo 'cells=${{ inputs.zellen }}' >> "$GITHUB_OUTPUT"
           else
             W=$(python3 -c "import json;print(' '.join(map(str,json.loads('${{ inputs.winter || '[2024, 2025]' }}'))))")
             python3 hindcast/kombi.py setup --quelle sf --winter $W > setup.json
@@ -243,6 +249,9 @@ jobs:
           rid=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=stufen-speicher&per_page=50" \
                  --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .workflow_run.id // ""')
           gh run download "$rid" -R "${{ github.repository }}" -n stufen-speicher -D enc
+          if [ -n "${{ inputs.dazu }}" ]; then
+            gh run download "${{ inputs.dazu }}" -R "${{ github.repository }}" -p 'tsstest-zeilen-*' -D enc/neu0
+          fi
           gh run download "${{ github.run_id }}" -R "${{ github.repository }}" -p 'tsstest-zeilen-*' -D enc/neu
       - name: Vergleich
         env:
@@ -251,7 +260,11 @@ jobs:
           set -e
           mkdir -p dec/neu out
           python hindcast/datafile.py decrypt enc/speicher.jsonl.enc dec/speicher.jsonl > /dev/null
-          find enc/neu -name '*.enc' | while read -r f; do python hindcast/datafile.py decrypt "$f" "dec/neu/$(basename "$f" .enc)" > /dev/null; done
+          # erst der frühere Lauf, dann dieser: gleiche Zelle -> die neue Rechnung gilt
+          for d in enc/neu0 enc/neu; do
+            [ -d "$d" ] || continue
+            find "$d" -name '*.enc' | while read -r f; do python hindcast/datafile.py decrypt "$f" "dec/neu/$(basename "$f" .enc)" > /dev/null; done
+          done
           python -u hindcast/stufenmodell.py tss-bc-vergleich --model-dir model --rows dec/speicher.jsonl \
             --neu "dec/neu/*.jsonl" --out out/imis_snowpack_vergleich.md
           rm -rf dec enc
