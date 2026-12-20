@@ -365,6 +365,70 @@ def wahrscheinlichkeiten(model, f):
     return {c: e[j] / s for j, c in enumerate(model["klassen"])}
 
 
+def matrix(model, F):
+    """(n, Merkmale) in der Reihenfolge model['namen'] aus einer Liste von Merkmals-dicts."""
+    ix = model["_ix"]
+    X = np.full((len(F), len(model["namen"])), np.nan)
+    for j, f in enumerate(F):
+        for k, v in f.items():
+            i = ix.get(k)
+            if i is not None:
+                X[j, i] = v
+    return X
+
+
+def wahrscheinlichkeiten_matrix(model, X):
+    """(n, Klassen) für viele Zeilen auf einmal (numpy); Spalten von X in der Reihenfolge model['namen'].
+    Rechnet genau wie wahrscheinlichkeiten(), nur vektorisiert."""
+    X = np.asarray(X, float)
+    n = X.shape[0]
+    cols = []
+    kat = model.get("kategorien") or {}
+    for j in model.get("reihenfolge") or range(X.shape[1]):
+        v = X[:, j].copy()
+        cats = kat.get(str(j))
+        if cats is not None:
+            code = np.full(n, np.nan)
+            for ci, cv in enumerate(cats):
+                code[v == cv] = ci
+            v = code
+        cols.append(v)
+    Xt = np.column_stack(cols) if cols else np.zeros((n, 0))
+    known = np.asarray(model["known"], np.int64)
+    fmap = np.asarray(model["fmap"], np.int64)
+    k = model["n_klassen"]
+    raw = np.tile(np.asarray(model["basis"], float), (n, 1))
+    rows = np.arange(n)
+    for t_i, t in enumerate(model["baeume"]):
+        f = np.asarray(t["f"]); thr = np.asarray(t["t"], float); le = np.asarray(t["l"]); ri = np.asarray(t["r"])
+        ml = np.asarray(t["m"], bool); leaf = np.asarray(t["b"], bool); val = np.asarray(t["v"], float)
+        cat = np.asarray(t["c"], bool); bs = np.asarray(t["s"]); bits = np.asarray(t["bits"], np.int64).reshape(-1, 8)
+        node = np.zeros(n, np.int64)
+        act = ~leaf[node]
+        while act.any():
+            a = np.nonzero(act)[0]
+            nd = node[a]
+            v = Xt[rows[a], f[nd]]
+            miss = np.isnan(v)
+            go_l = np.where(miss, ml[nd], v <= thr[nd])
+            c = cat[nd] & ~miss
+            if c.any():
+                cc = np.nonzero(c)[0]
+                vv = v[cc]
+                neg = vv < 0
+                vi = np.where(neg, 0, vv).astype(np.int64) & 0xFF
+                inl = (bits[bs[nd[cc]], vi // 32] >> (vi % 32)) & 1
+                kn = (known[fmap[f[nd[cc]]], vi // 32] >> (vi % 32)) & 1
+                g = np.where(neg, ml[nd[cc]], np.where(inl == 1, True, np.where(kn == 1, False, ml[nd[cc]])))
+                go_l[cc] = g
+            node[a] = np.where(go_l, le[nd], ri[nd])
+            act = ~leaf[node]
+        raw[:, t_i % k] += val[node]
+    raw -= raw.max(1, keepdims=True)
+    e = np.exp(raw)
+    return e / e.sum(1, keepdims=True)
+
+
 # ------------------------------------------------------------------ Nachführung mit Meldungen (Forcing)
 # Evidenz einer Meldung j für den Ort i:  w = exp(-d/D - dz/Z - dt/T) * (s, wenn andere Seite) * Gewicht der Quelle
 # log p_neu(c) = log p(c) + a * Summe w über die Meldungen der Klasse c; Meldungen bis MAX_KM und MAX_H zurück.

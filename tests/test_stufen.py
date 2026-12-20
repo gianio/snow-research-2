@@ -292,3 +292,32 @@ def test_live_pruefung_und_export(tmp_path, monkeypatch):
     assert any(n_.startswith("zy.") for n_ in m["namen"]) and not any(n_.startswith("st.") for n_ in m["namen"])
     p = L.wahrscheinlichkeiten(m, L.merkmale({"total_hs_cm": 80.0}, 2200, 30, 0, 1, 10, "north"))
     assert abs(sum(p.values()) - 1) < 1e-9
+
+
+def test_live_baeume_gleich_wie_sklearn():
+    """JSON-Bäume (einzeln und vektorisiert) = scikit-learn, auch mit kategorischen, unbekannten und fehlenden Werten."""
+    import json as _json
+
+    from sklearn.ensemble import HistGradientBoostingClassifier
+
+    from stufen import live as L
+    rng = np.random.default_rng(0)
+    n = 3000
+    X = rng.normal(size=(n, 5))
+    X[:, 3] = rng.integers(0, 13, n)
+    X[:, 4] = rng.integers(0, 21, n)
+    X[rng.random(n) < .15, 0] = np.nan
+    y = np.array(L.LERN)[(X[:, 1] > 0).astype(int) + 2 * (X[:, 3] % 3 == 0) + (X[:, 4] > 15)]
+    g = HistGradientBoostingClassifier(max_iter=40, categorical_features=np.array([0, 0, 0, 1, 1], bool),
+                                       random_state=0).fit(X, y)
+    names = ["a", "b", "c", "kl.ski6", "kl.ski18"]
+    m = _json.loads(_json.dumps(L.exportiere(g, names)))
+    m["_ix"] = {k: i for i, k in enumerate(names)}
+    Xt = rng.normal(size=(500, 5))
+    Xt[:, 3] = rng.integers(-1, 16, 500)
+    Xt[:, 4] = rng.integers(0, 25, 500)
+    Xt[rng.random(500) < .2, 0] = np.nan
+    P = g.predict_proba(Xt)
+    Q1 = np.array([[L.wahrscheinlichkeiten(m, dict(zip(names, x)))[c] for c in g.classes_] for x in Xt])
+    Q2 = L.wahrscheinlichkeiten_matrix(m, Xt)
+    assert np.abs(P - Q1).max() < 1e-12 and np.abs(P - Q2).max() < 1e-12
