@@ -252,3 +252,43 @@ def test_wetternetz_lernt_aus_wetter(tmp_path, monkeypatch):
     j = lambda name: float(zeile[name].split("|")[2])  # noqa: E731
     assert j("Wetter-Netz (rohe Zeitreihen)") > j("Stufenmodell (Physik)") + 0.2
     assert j("Gradient Boosting auf Wetter") > 0.4
+
+
+def test_live_pruefung_und_export(tmp_path, monkeypatch):
+    """Live-Modell (nur Merkmale, die die App pro Hang hat): Prüfung, Nachführung, JSON-Bäume = scikit-learn."""
+    from datetime import datetime, timezone
+
+    from pyproj import Transformer
+
+    from stufen import auswertung as A
+    from stufen import live as L
+    from stufen import live_pruefung as LP
+    from stufen import tss_zyklen as Z
+    rows = fake_raeumlich(n=2500)
+    for r in rows:
+        r["ski6"], r["ski18"] = None, None
+    t0 = datetime(2024, 8, 1, tzinfo=timezone.utc)
+    h0 = int((t0 - Z.EPOCH).total_seconds() // 3600)
+    n = 2 * 366 * 24
+    tr = Transformer.from_crs(2056, 4326, always_xy=True)
+    rng = np.random.default_rng(1)
+    data = {}
+    for k in range(6):
+        lon, lat = tr.transform(2600000 + 20000 * k, 1180000)
+        hh = np.arange(n)
+        tss = -8 + 7 * np.sin(2 * np.pi * (hh % 24) / 24) + rng.normal(0, 1, n)
+        data[f"S{k}"] = {"s": {"lat": lat, "lon": lon, "elev": 2000.0 + 100 * k, "typ": "SNOW_FLAT"},
+                         "tss": tss.astype(np.float32), "ta": (tss + 2).astype(np.float32),
+                         "rh": np.full(n, 80, np.float32), "vw": np.full(n, 3, np.float32),
+                         "hs": np.full(n, 120, np.float32), "rswr": np.full(n, np.nan, np.float32)}
+    monkeypatch.setattr(Z, "lade", lambda cache, a, b, log=print: (data, h0))
+    A.GRID = {"D": (5.0, 20.0), "Z": (300.0,), "T": (24.0,), "s": (1.0,), "a": (1.0, 4.0)}
+    out, mod = tmp_path / "stufen_live.md", tmp_path / "stufen_live.json.gz"
+    LP.main(rows, tmp_path, out, mod)
+    md = out.read_text()
+    assert "Live-Merkmale + Frost-Tau-Zyklen" in md and "Nachführung" in md
+    m = L.lade(mod)
+    assert m["forcing"]["a"] in (1.0, 4.0) and m["n_klassen"] == 5
+    assert any(n_.startswith("zy.") for n_ in m["namen"]) and not any(n_.startswith("st.") for n_ in m["namen"])
+    p = L.wahrscheinlichkeiten(m, L.merkmale({"total_hs_cm": 80.0}, 2200, 30, 0, 1, 10, "north"))
+    assert abs(sum(p.values()) - 1) < 1e-9

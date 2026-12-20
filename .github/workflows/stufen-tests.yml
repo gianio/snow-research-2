@@ -6,12 +6,10 @@ name: Stufenmodell Einzeltests (Forcing-Varianten, IMIS-Oberflächentemperatur)
 # SF nur aus den Secrets (für die Orte), nur im Rechenschritt. Berichte nur mit Kennzahlen.
 
 on:
-  push:
-    paths: [".github/workflows/stufen-tests.yml"]
   workflow_dispatch:
     inputs:
       tests:
-        description: "forcing, tss, wind, zyklen (mit Komma)"
+        description: "forcing, tss, wind, zyklen, live (mit Komma)"
         default: "zyklen"
 
 permissions:
@@ -131,6 +129,8 @@ jobs:
         run: |
           mkdir -p berichte
           cp out/*.md berichte/
+          # Modell für die App (nur Bäume, keine Daten; wird in der App veröffentlicht)
+          if [ -f modelle/stufen_live.json.gz ]; then git add modelle/stufen_live.json.gz; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add berichte/

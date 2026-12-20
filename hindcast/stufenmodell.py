@@ -134,6 +134,10 @@ def cmd_tests(a):
             elif t == "zyklen":
                 from stufen import tss_zyklen
                 tss_zyklen.test(rows, Path(a.out), Path(a.cache), profile=a.profile or (), log=log)
+            elif t == "live":
+                from stufen import live_pruefung
+                live_pruefung.main(rows, Path(a.cache), Path(a.out) / "stufen_live.md",
+                                   Path("modelle") / "stufen_live.json.gz", log=log)
             elif t == "tss":
                 from stufen import imis_tss
                 imis_tss.test(rows, Path(a.out), Path(a.cache), log)
