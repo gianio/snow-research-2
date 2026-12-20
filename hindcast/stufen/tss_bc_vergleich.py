@@ -35,6 +35,22 @@ def main(store, neu_glob, out, log=print):
                 neu[_key(r)] = r
     keys = sorted(set(alt) & set(neu))
     log(f"  gemeinsame Ziele: {len(keys)} (alt {len(alt)}, neu {len(neu)})")
+    # Diagnose (nur Anzahlen): welches Schlüsselfeld passt nicht?
+    for name, f in (("Ort", lambda k: k[4]), ("Winter+Datum", lambda k: (k[0], k[1])),
+                    ("Winter+Datum+Ort", lambda k: (k[0], k[1], k[4])), ("ohne Stunde", lambda k: (k[0], k[1], k[3], k[4]))):
+        a_ = {f(k) for k in alt}
+        log(f"    passend nach {name}: {sum(1 for k in neu if f(k) in a_)} von {len(neu)}")
+    alle = {}
+    for line in open(store, encoding="utf-8"):
+        r = json.loads(line)
+        alle[_key(r)] = r
+    hit = [alle[k] for k in neu if k in alle]
+    log(f"    im Speicher ohne Filter: {len(hit)}; davon ohne SNOWPACK {sum(1 for r in hit if r.get('va') is None)}, "
+        f"ohne snowclass {sum(1 for r in hit if r.get('rules') is None)}")
+    if len(keys) < 200:
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        Path(out).write_text(f"# Vergleich nicht möglich\n\nGemeinsame Ziele: {len(keys)}\n", encoding="utf-8")
+        return
     R0 = [alt[k] for k in keys]
     R1 = []
     for k in keys:
