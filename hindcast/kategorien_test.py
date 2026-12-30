@@ -749,6 +749,10 @@ def part_pr(raw, a):
             d = sc[PRV[2]] - sc[x]
             L.append(f"- {x} → PR: {tf(yy, V[PRV[2]][q])[1] - tf(yy, V[x][q])[1]:+.3f} (95 %: {np.percentile(d, 2.5):+.3f} bis {np.percentile(d, 97.5):+.3f}, {len(ud)} Tage)")
         L.append("")
+    tage = np.array([lab[i]["t"][:10] for i in ids])
+    T_, KV = pr_varianten(neu, m, sun, rf, K[PRV[0]], y, use, seas, elv, tage)
+    gleich = 100 * (KV["PR (RF dünn gilt)"] == np.asarray(K[PRV[2]], int)).mean()
+    L += T_ + [f"_Nachbau der PR gleich wie ihr Code: {gleich:.2f} %._", ""] + rf_duenn_tabelle(neu, m, rf, np.asarray(K[PRV[3]], int), y8)
     # Aufteilung
     teile = [("Süd", side == "south"), ("Nord", side == "north"), ("flach", side == "flat"),
              ("vor 9 Uhr", std < 9), ("9–12 Uhr", (std >= 9) & (std < 12)), ("12–15 Uhr", (std >= 12) & (std < 15)), ("nach 15 Uhr", std >= 15),
@@ -789,6 +793,105 @@ def part_pr(raw, a):
     L += ["", "### Was die neue Karte zeigt und was dort gemeldet wurde", ""] + klassen_tabelle(np.asarray(K[PRV[2]], int), y8, DE)
     L += ["Zum Vergleich die heute gezeichnete Karte:", ""] + klassen_tabelle(np.asarray(K[PRV[0]], int), y8, DE)
     return L
+
+
+
+PULVER = (3, 4, 5, 8, 9)
+
+
+def rf_karte(C, lab, rf, pw, hs, duenn="ja", ohne=(), gew=None):
+    """ski6_rf der PR (Kruste der Regeln bleibt ausser bei «nass») mit Schaltern:
+    duenn  ja = «dünn» des RF gilt, nie = Regel bleibt, nicht_pulver = Regel bleibt, wo sie Pulver sagt,
+           zweit = der RF wählt nur unter den Oberflächen (ohne dünn/kein), dünn entscheidet die Schneehöhe der Regeln
+    ohne   RF-Klassen, bei denen die Regel bleibt; gew = Gewichte je Klasse (sonst RF_W_* der App)."""
+    N = list(C.RF_CLASSES)
+    P = np.stack([np.nan_to_num(np.asarray(rf[f"rf_{c}"], float)) for c in N], -1)
+    W = np.array([getattr(C, "RF_W_" + c.upper()) if gew is None else gew.get(c, 1.0) for c in N])
+    if duenn == "zweit":
+        W = W * np.array([c not in ("thin", "none") for c in N])
+    PW = P * W
+    k = np.where(P.max(-1) > 0, PW.argmax(-1), -1)
+    lab = np.asarray(lab, np.uint8)
+    band = np.where(pw < C.SK_P1, 3, np.where(pw < C.SK_P2, 4, np.where(pw < C.SK_P3, 5, np.where(pw < C.SK_P4, 8, 9))))
+    ist_p = np.isin(lab, PULVER)
+    out = np.select([k == j for j in range(7)],
+                    [np.where(ist_p, lab, band), 2, np.where(lab == 6, 6, 7), np.where(lab == 12, 12, 1), 11,
+                     np.where((lab == 2) & ~(hs >= C.THIN_COVER_HS), 2, 10), 0], default=lab)
+    use = (k >= 0) & (hs >= C.SK_THIN_POWDER_HS) & ((lab != 2) | (k == 2))
+    if duenn == "nie":
+        use &= k < 5
+    elif duenn == "nicht_pulver":
+        use &= ~((k == 5) & (ist_p | (lab == 11)))
+    elif duenn == "zweit":
+        use &= lab != 10
+    for c in ohne:
+        use &= k != N.index(c)
+    return np.where(use, out, lab).astype(np.uint8)
+
+
+def pr_varianten(neu, m, sun, rf, heute, y, use, seas, elv, tage):
+    """Wie gehört der RF auf die gezeichnete Karte? Jede Variante gegen die heute gezeichnete Karte, je Winter und Höhe."""
+    pw, hs = m["powder_depth_cm"], m["total_hs_cm"]
+    regel = neu.classify_ski6(*[m[k] for k in ARGS], sun=sun, rf=None)
+    eins = {c: 1.0 for c in neu.RF_CLASSES}
+    halb = {c: float(np.sqrt(getattr(neu, "RF_W_" + c.upper()))) for c in neu.RF_CLASSES}
+    K = {"gezeichnet heute": np.asarray(heute, int), "nur Regeln, Sonnenkruste < 5 cm": np.asarray(regel, int)}
+    for nm, kw in [("PR (RF dünn gilt)", {}), ("RF dünn nie", dict(duenn="nie")), ("RF dünn nicht auf Pulver", dict(duenn="nicht_pulver")),
+                   ("RF nur Oberfläche, dünn aus den Regeln", dict(duenn="zweit")),
+                   ("… ohne RF hart", dict(duenn="zweit", ohne=("hard",))), ("… ohne RF kantig", dict(duenn="zweit", ohne=("faceted",))),
+                   ("… nur RF nass", dict(duenn="zweit", ohne=("powder", "crust", "hard", "faceted"))),
+                   ("… nur RF nass und Kruste", dict(duenn="zweit", ohne=("powder", "hard", "faceted"))),
+                   ("… Gewichte 1", dict(duenn="zweit", gew=eins)), ("… Gewichte halb", dict(duenn="zweit", gew=halb)),
+                   ("RF dünn nie, Gewichte 1", dict(duenn="nie", gew=eins))]:
+        K[nm] = np.asarray(rf_karte(neu, regel, rf, pw, hs, **kw), int)
+    V = {k: np.array([G_OF[int(v)] for v in lb]) for k, lb in K.items()}
+    winters = sorted(set(seas))
+    teile = [("alle", np.ones(len(y), bool)), ("über 1800 m", elv >= 1800), ("unter 1800 m", elv < 1800), ("Modell ≥ 20 cm Schnee", hs >= 20)]
+    L = ["### Wie gehört der RF auf die Karte? T − F (richtig %)", "",
+         "| Variante | " + " | ".join(f"{t} {w[2:]}" for t, _ in teile for w in winters) + " | dünn/kein | Kruste | Pulver |", "|---|" + "---|" * (len(teile) * len(winters) + 3)]
+    for k, g in V.items():
+        c = []
+        for _, z in teile:
+            for w in winters:
+                q = use & z & (seas == w)
+                c.append(f"{tf(y[q], g[q])[1]:+.3f} ({100 * (g[q] == y[q]).mean():.0f})" if min((y[q] == j).sum() for j in range(3)) >= 20 else "–")
+        L.append(f"| {k} | " + " | ".join(c) + f" | {100 * np.isin(K[k], (0, 10)).mean():.0f} % | {100 * (K[k] == 2).mean():.0f} % | {100 * np.isin(K[k], PULVER + (11,)).mean():.0f} % |")
+    L += ["", "Differenz zur heute gezeichneten Karte mit 95 %-Bereich (Tage gezogen), alle / über 1800 m:", "",
+          "| Variante | " + " | ".join(f"{w} alle | {w} über 1800 m" for w in winters) + " |", "|---|" + "---|---|" * len(winters)]
+    Z = {}
+    for w in winters:
+        for t, z in teile[:2]:
+            q = use & z & (seas == w)
+            ud, di = np.unique(tage[q], return_inverse=True)
+            yy, B = y[q], np.random.default_rng(0).multinomial(len(ud), np.ones(len(ud)) / len(ud), 600).astype(float)
+            N = np.stack([np.stack([np.bincount(di, yy == c, len(ud)), np.bincount(di, yy != c, len(ud))], 1) for c in range(3)], 1)
+            den = np.maximum(np.einsum("bd,dck->bck", B, N), 1)
+            sc = {}
+            for k, g in V.items():
+                gg = g[q]
+                T = np.stack([np.stack([np.bincount(di, (gg == c) & (yy == c), len(ud)), np.bincount(di, (gg == c) & (yy != c), len(ud))], 1) for c in range(3)], 1)
+                v = np.einsum("bd,dck->bck", B, T) / den
+                sc[k] = (v[..., 0] - v[..., 1]).mean(1)
+            for k in V:
+                d = sc[k] - sc["gezeichnet heute"]
+                Z[(k, w, t)] = f"{tf(yy, V[k][q])[1] - tf(yy, V['gezeichnet heute'][q])[1]:+.3f} ({np.percentile(d, 2.5):+.3f}…{np.percentile(d, 97.5):+.3f})"
+    for k in list(V)[1:]:
+        L.append(f"| {k} | " + " | ".join(Z[(k, w, t)] for w in winters for t, _ in teile[:2]) + " |")
+    return L + [""], K
+
+
+def rf_duenn_tabelle(neu, m, rf, regel, y8):
+    """Wo der RF «dünn» sagt: Schneehöhe im Modell, Regel-Klasse und was gemeldet wurde."""
+    k, hs = neu.rf_class(rf), m["total_hs_cm"]
+    L = ["### RF sagt «dünn»: Was wurde gemeldet?", "", "| Modell-Schneehöhe | Regeln zeigen | n | " + " | ".join(DE) + " |", "|---|---|---|" + "---|" * 8]
+    for hn, z in [("3–20 cm", (hs >= 3) & (hs < 20)), ("20–40 cm", (hs >= 20) & (hs < 40)), ("≥ 40 cm", hs >= 40)]:
+        for rn, r in [("Pulver", np.isin(regel, PULVER + (11,))), ("Kruste/hart", np.isin(regel, (1, 2, 12))), ("nass", np.isin(regel, (6, 7))), ("dünn", regel == 10)]:
+            q = (k == 5) & z & r
+            if q.sum() < 100:
+                continue
+            c = np.bincount(y8[q], minlength=8) / q.sum() * 100
+            L.append(f"| {hn} | {rn} | {int(q.sum())} | " + " | ".join(f"{v:.0f} %" for v in c) + " |")
+    return L + [""]
 
 
 
