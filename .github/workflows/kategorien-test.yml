@@ -1,7 +1,7 @@
 name: Kategorien-Test (nur Kennzahlen)
 
 # Sind die Schneekategorien gut geschnitten? Beobachter-Paare, Krusten-Regel gegen lockeren Schnee,
-# «Pulver auf Kruste» in den SLF-Profilen (hindcast/kategorien_test.py).
+# «Pulver auf Kruste» in den SLF-Profilen, eine App-PR gegen main (hindcast/kategorien_test.py).
 # Datenschutz: SF nur aus Secrets und nur im Rechenschritt; Modellzeilen und Profile bleiben auf dem
 # Runner. Ausgegeben werden nur Summen, keine einzelne Meldung, kein einzelnes Profil, kein Artefakt.
 
@@ -23,15 +23,16 @@ jobs:
     outputs:
       meldungen: ${{ steps.p.outputs.meldungen }}
       profile: ${{ steps.p.outputs.profile }}
+      pr: ${{ steps.p.outputs.pr }}
     steps:
       - uses: actions/checkout@v4
       - id: p
         run: |
-          python3 -c "import json; c=json.load(open('hindcast/kategorien_test.json')); print('meldungen=' + str(bool(c.get('meldungen'))).lower()); print('profile=' + json.dumps(c.get('profile') or []))" >> "$GITHUB_OUTPUT"
+          python3 -c "import json; c=json.load(open('hindcast/kategorien_test.json')); print('meldungen=' + str(bool(c.get('meldungen'))).lower()); print('profile=' + json.dumps(c.get('profile') or [])); print('pr=' + ''.join(x for x in str(c.get('pr') or '') if x in '0123456789abcdef'))" >> "$GITHUB_OUTPUT"
 
   meldungen:
     needs: plan
-    if: needs.plan.outputs.meldungen == 'true'
+    if: needs.plan.outputs.meldungen == 'true' || needs.plan.outputs.pr != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -40,6 +41,9 @@ jobs:
         with: {repository: gianio/snow-mapper-v17, ref: 6f11e662947cce7b008ebe0ecff26fac83423662, path: model}
       - uses: actions/checkout@v4
         with: {repository: gianio/snow-mapper-v17, ref: 28e77f26e36bdeb6bf0952193e718c86b4b4272a, path: app}
+      - if: needs.plan.outputs.pr != ''
+        uses: actions/checkout@v4
+        with: {repository: gianio/snow-mapper-v17, ref: "${{ needs.plan.outputs.pr }}", path: app_neu}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -q numpy pandas scipy scikit-learn requests pdfminer.six pyyaml cryptography
@@ -87,9 +91,12 @@ jobs:
           SFX18: ${{ secrets.SFX18 }}
           SFX19: ${{ secrets.SFX19 }}
           SFX20: ${{ secrets.SFX20 }}
+          TEILE: ${{ needs.plan.outputs.meldungen == 'true' && 'sf' || '' }} ${{ needs.plan.outputs.pr != '' && 'pr' || '' }}
         run: |
-          python -u hindcast/kategorien_test.py sf --model-dir model --app-dir app --exp "dl/out/model_c_kt_p120_*.jsonl" | tee k.md
-          cat k.md >> "$GITHUB_STEP_SUMMARY"
+          for t in $TEILE; do
+            python -u hindcast/kategorien_test.py "$t" --model-dir model --app-dir app --app-neu app_neu --exp "dl/out/model_c_kt_p120_*.jsonl" | tee k.md
+            cat k.md >> "$GITHUB_STEP_SUMMARY"
+          done
 
   profile:
     needs: plan

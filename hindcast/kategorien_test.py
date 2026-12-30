@@ -8,6 +8,7 @@
               Dicke des lockeren Schnees, den das Modell dort gleichzeitig rechnet? Und: ab wie viel
               lockerem Schnee sollte die Regel nicht mehr greifen (Schwelle aus einem Winter, geprüft im
               anderen), für die Regeln allein und wie live (RF_MAP, RF_KEEP_CRUST der App)?
+  pr       Der Code einer App-PR gegen main an denselben Meldungen: was die Karte heute zeichnet, was sie rechnet, PR.
   profile  C) SLF-Schneeprofile: Wie oft liegt wenig lockerer Schnee direkt auf einer Kruste («Pulver auf
               Kruste»), wie oft bricht / trägt eine Kruste, und erkennt das Modell das?
 
@@ -669,11 +670,134 @@ def part_e(recs, ids, m):
     return L
 
 
+# ── App-Änderung (PR) gegen heute ──────────────────────────────────────────
+
+def _app(app_dir, name):
+    """classify einer App-Version unter eigenem Namen: zwei Versionen nebeneinander."""
+    import importlib
+    import importlib.util
+    init = Path(app_dir) / "variant_a" / "__init__.py"
+    spec = importlib.util.spec_from_file_location(name, init, submodule_search_locations=[str(init.parent)])
+    m = importlib.util.module_from_spec(spec)
+    sys.modules[name] = m
+    spec.loader.exec_module(m)
+    return importlib.import_module(name + ".classify")
+
+
+PRV = ("gezeichnet heute (ohne Sonnenkruste, ohne RF)", "gerechnet heute (Punktkarte, Statistik)", "PR", "PR ohne RF (Rückfall)")
+
+
+def part_pr(raw, a):
+    """Der echte Code der PR gegen main an denselben Meldungen. Die Kacheln der App rechneten sun_crust und rf_* nicht
+    mit (metsFor); «gezeichnet heute» bildet das nach."""
+    import sf_ml as SM
+    import surface_rf_app as APP
+    from surface_rf_train import make_ts
+    sys.path.insert(0, str(Path(a.model_dir).resolve()))
+    from variant_a import classify as cl
+    alt, neu = _app(a.app_dir, "app_alt"), _app(a.app_neu, "app_neu")
+    RF = APP.load(str(Path(a.app_dir) / "variant_a" / "data" / "surface_rf.json.gz"))
+    lab = SM.labels(raw)
+    rows = load_rows(a.exp, {p: v["t"] for p, v in lab.items()}, cl, RF, APP, make_ts)
+    ids = sorted(i for i in rows if "x" in rows[i])
+    L = ["## PR gegen heute", ""]
+    if not ids:
+        return L + ["_keine Modellzeilen_", ""]
+    y8 = np.array([lab[i]["y"] for i in ids])
+    y = Y_OF[y8]
+    use = y >= 0
+    seas = np.array([SM.season_of(lab[i]["t"]) for i in ids])
+    side = np.array([lab[i]["side"] for i in ids])
+    std = np.array([hrs(lab[i]["t"]) for i in ids])
+    mon = np.array([int(lab[i]["t"][5:7]) for i in ids])
+    elv = np.array([float(rows[i]["elev"] or 0) for i in ids])
+    m = {k: metric(rows, ids, k) for k in ARGS + ("sun_crust",)}
+    P = rf_proba(RF, [rows[i]["x"] for i in ids])
+    rf = {f"rf_{c}": P[:, j] for j, c in enumerate(RF["classes"])}
+    args, sun = [m[k] for k in ARGS], m["sun_crust"]
+    K = {PRV[0]: alt.classify_ski6(*args, sun=None, rf=None), PRV[1]: alt.classify_ski6(*args, sun=sun, rf=rf),
+         PRV[2]: neu.classify_ski6(*args, sun=sun, rf=rf), PRV[3]: neu.classify_ski6(*args, sun=sun, rf=None)}
+    V = {k: np.array([G_OF[int(v)] for v in lb]) for k, lb in K.items()}
+    # dieselbe Regel wie im Vorversuch? (sun nur < 5 cm, RF nass geht vor)
+    nach = variants(alt, m, sun, rf)[VAR[5]]
+    winters = sorted(set(seas))
+    L += [f"{len(ids)} Ziele ({', '.join(f'{w} {int((seas == w).sum())}' for w in winters)}); PR-Code gleich wie die getestete Variante bei "
+          f"{100 * (nach == V[PRV[2]]).mean():.2f} % der Ziele.", "",
+          "Treffer / Fehlalarm je Gruppe; Mittel T − F (0 = geraten, 1 = perfekt); «uneben» gemeldete Ziele zählen hier nicht.", ""]
+    for w in winters:
+        q = use & (seas == w)
+        L += [f"**{w}** ({int(q.sum())} Ziele)", "", "| Karte | Mittel | locker | feucht | Kruste/hart | richtig | zeigt Kruste | zeigt locker |", "|---|---|---|---|---|---|---|---|"]
+        for k, g in V.items():
+            r, mj = tf(y[q], g[q])
+            z = seas == w
+            L.append(f"| {k} | {mj:+.3f} | " + " | ".join(f"{100 * t:.0f} / {100 * f:.0f} %" for t, f in r) +
+                     f" | {100 * (g[q] == y[q]).mean():.0f} % | {100 * (K[k][z] == 2).mean():.0f} % | {100 * (g[z] == 0).mean():.0f} % |")
+        day = np.array([lab[i]["t"][:10] for i in ids])[q]
+        ud, di = np.unique(day, return_inverse=True)
+        yy = y[q]
+        N = np.stack([np.stack([np.bincount(di, yy == c, len(ud)), np.bincount(di, yy != c, len(ud))], 1) for c in range(3)], 1)
+        B = np.random.default_rng(0).multinomial(len(ud), np.ones(len(ud)) / len(ud), 1000).astype(float)
+        den = np.maximum(np.einsum("bd,dck->bck", B, N), 1)
+        sc = {}
+        for k, g in V.items():
+            gg = g[q]
+            T = np.stack([np.stack([np.bincount(di, (gg == c) & (yy == c), len(ud)), np.bincount(di, (gg == c) & (yy != c), len(ud))], 1) for c in range(3)], 1)
+            v = np.einsum("bd,dck->bck", B, T) / den
+            sc[k] = (v[..., 0] - v[..., 1]).mean(1)
+        L.append("")
+        for x in (PRV[0], PRV[1]):
+            d = sc[PRV[2]] - sc[x]
+            L.append(f"- {x} → PR: {tf(yy, V[PRV[2]][q])[1] - tf(yy, V[x][q])[1]:+.3f} (95 %: {np.percentile(d, 2.5):+.3f} bis {np.percentile(d, 97.5):+.3f}, {len(ud)} Tage)")
+        L.append("")
+    # Aufteilung
+    teile = [("Süd", side == "south"), ("Nord", side == "north"), ("flach", side == "flat"),
+             ("vor 9 Uhr", std < 9), ("9–12 Uhr", (std >= 9) & (std < 12)), ("12–15 Uhr", (std >= 12) & (std < 15)), ("nach 15 Uhr", std >= 15),
+             ("Okt–Dez", mon >= 10), ("Jan–Feb", mon <= 2), ("März–Mai", (mon >= 3) & (mon <= 6)),
+             ("unter 1800 m", elv < 1800), ("1800–2200 m", (elv >= 1800) & (elv < 2200)), ("über 2200 m", elv >= 2200)]
+    L += ["### Aufgeteilt: Mittel T − F (und richtig) je Winter", "",
+          "| | " + " | ".join(f"{w}: n | gezeichnet heute | PR" for w in winters) + " |", "|---|" + "---|---|---|" * len(winters)]
+    for nm, z in teile:
+        c = []
+        for w in winters:
+            q = use & (seas == w) & z
+            if q.sum() < 200 or min((y[q] == j).sum() for j in range(3)) < 20:
+                c.append(f"{int(q.sum()) if q.sum() >= MIN_N else f'<{MIN_N}'} | – | –")
+                continue
+            c.append(f"{int(q.sum())} | " + " | ".join(f"{tf(y[q], V[k][q])[1]:+.2f} ({100 * (V[k][q] == y[q]).mean():.0f} %)" for k in (PRV[0], PRV[2])))
+        L.append(f"| {nm} | " + " | ".join(c) + " |")
+    # geänderte Orte
+    a0, b0 = V[PRV[0]], V[PRV[2]]
+    L += ["", "### Wo die PR die gezeichnete Karte ändert: Was wurde gemeldet?", "", "| Karte heute → PR | n | " + " | ".join(DE) + " |", "|---|---|" + "---|" * 8]
+    GN = {0: "locker", 1: "feucht/nass", 2: "Kruste/hart", -1: "dünn/kein"}
+    for x in (0, 1, 2, -1):
+        for z in (0, 1, 2, -1):
+            q = (a0 == x) & (b0 == z)
+            if x == z or q.sum() < 100:
+                continue
+            c = np.bincount(y8[q], minlength=8) / q.sum() * 100
+            L.append(f"| {GN[x]} → {GN[z]} | {int(q.sum())} | " + " | ".join(f"{v:.0f} %" for v in c) + " |")
+    # RF nass gegen Regel-Kruste, nach Tageszeit
+    q0 = (K[PRV[1]] == 2) & np.isin(K[PRV[2]], (6, 7))
+    L += ["", "### Regel sagt Kruste, RF sagt nass (PR zeigt nass): Was wurde gemeldet?", "", "| Zeit | n | locker | feucht | Kruste | uneben |", "|---|---|---|---|---|---|"]
+    for nm, z in [("alle", std >= 0)] + teile[3:7]:
+        q = q0 & z
+        if q.sum() < MIN_N:
+            L.append(f"| {nm} | <{MIN_N} | | | | |")
+            continue
+        c = np.bincount(y8[q], minlength=8) / q.sum() * 100
+        L.append(f"| {nm} | {int(q.sum())} | {c[:4].sum():.0f} % | {c[4]:.0f} % | {c[5] + c[6]:.0f} % | {c[7]:.0f} % |")
+    L += ["", "### Was die neue Karte zeigt und was dort gemeldet wurde", ""] + klassen_tabelle(np.asarray(K[PRV[2]], int), y8, DE)
+    L += ["Zum Vergleich die heute gezeichnete Karte:", ""] + klassen_tabelle(np.asarray(K[PRV[0]], int), y8, DE)
+    return L
+
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("teil", choices=["sf", "profile"])
+    ap.add_argument("teil", choices=["sf", "profile", "pr"])
     ap.add_argument("--model-dir", required=True)
     ap.add_argument("--app-dir", required=True)
+    ap.add_argument("--app-neu", help="App-Stand der PR (Teil pr)")
     ap.add_argument("--exp", required=True)
     ap.add_argument("--profiles", action="append", default=[])
     a = ap.parse_args()
@@ -682,6 +806,9 @@ if __name__ == "__main__":
         raw_ = SO.load()
         print("\n".join(part_a(raw_)), flush=True)
         print("\n".join(part_b(raw_, a)))
+    elif a.teil == "pr":
+        import surf_obs as SO
+        print("\n".join(part_pr(SO.load(), a)))
     else:
         print("\n".join(part_c(a)))
     print("_Nur Kennzahlen; keine einzelne Meldung, kein einzelnes Profil. Kein Modell gespeichert._")
