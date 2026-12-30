@@ -47,24 +47,32 @@ SCHEMES = {
 }
 
 
-def pair_matrix(raw, max_h=None):
-    """Symmetrische Zählmatrix 8 × 8 der Paare verschiedener Meldungen (Tag, 0.01°, Exposition)."""
+def hrs(t):
+    return int(t[11:13]) + int(t[14:16]) / 60
+
+
+def pairs_of(raw):
+    """Alle Paare (Tag, 0.01°, Exposition): Arrays Kategorie a, b, Zeitabstand h, Distanz m, Winter."""
     grp = defaultdict(dict)
     for r in raw:
         for side in SIDES:
             c = r.get(side)
             if c in CATS:
                 grp[(r["t"][:10], round(r["lat"], 2), round(r["lon"], 2), side)][(r["t"], r["lat"], r["lon"])] = CATS.index(c)
-    M = np.zeros((8, 8))
-    hrs = lambda t: int(t[11:13]) + int(t[14:16]) / 60
-    for g in grp.values():
-        if len(g) < 2:
-            continue
+    out = []
+    for (day, *_), g in grp.items():
         for (ka, a), (kb, b) in combinations(g.items(), 2):
-            if max_h is not None and abs(hrs(ka[0]) - hrs(kb[0])) > max_h:
-                continue
-            M[a, b] += 0.5
-            M[b, a] += 0.5
+            dm = np.hypot((ka[1] - kb[1]) * 111200, (ka[2] - kb[2]) * 111200 * np.cos(np.radians(ka[1])))
+            y, m = int(day[:4]), int(day[5:7])
+            out.append((a, b, abs(hrs(ka[0]) - hrs(kb[0])), dm, y if m >= 8 else y - 1))
+    return np.array(out, float)
+
+
+def matrix_of(P):
+    M = np.zeros((8, 8))
+    for a, b in P[:, :2].astype(int):
+        M[a, b] += 0.5
+        M[b, a] += 0.5
     return M
 
 
@@ -83,22 +91,35 @@ def agree(M, scheme):
 
 def part_a(raw):
     L = ["## A. Was können zwei Menschen am selben Hang unterscheiden?", ""]
-    M = pair_matrix(raw)
-    M3 = pair_matrix(raw, 3)
-    L += [f"{int(M.sum())} Paare (gleicher Tag, ~1 km, gleiche Exposition), davon {int(M3.sum())} innerhalb von 3 Stunden.", "",
-          "| Zuschnitt | gleich | Kappa | gleich (≤ 3 h) | Kappa (≤ 3 h) |", "|---|---|---|---|---|"]
-    for nm, s in SCHEMES.items():
-        a, k, _ = agree(M, s)
-        a3, k3, _ = agree(M3, s)
-        L.append(f"| {nm} | {100 * a:.0f} % | {k:.2f} | {100 * a3:.0f} % | {k3:.2f} |")
-    L += ["", "Zeile: eine Meldung; Spalte: was die andere sagt (Anteil der Zeile).", "",
-          "| | n | " + " | ".join(DE) + " |", "|---|---|" + "---|" * 8]
-    for i in range(8):
-        n = M[i].sum()
-        if n < MIN_N:
+    P = pairs_of(raw)
+    same = P[:, 0] == P[:, 1]
+    cell = lambda q: f"{100 * same[q].mean():.0f} % ({int(q.sum())})" if q.sum() >= 30 else "–"
+    dt, dm = P[:, 2], P[:, 3]
+    TB = [(-1, 1e-9, "gleiche Minute"), (1e-9, 0.25, "≤ 15 min"), (0.25, 1, "≤ 1 h"), (1, 3, "1–3 h"), (3, 24, "> 3 h")]
+    DB = [(-1, 1, "≤ 1 m"), (1, 30, "≤ 30 m"), (30, 100, "≤ 100 m"), (100, 300, "≤ 300 m"), (300, 5000, "> 300 m")]
+    L += [f"{len(P)} Paare insgesamt. Anteil gleicher Kategorie (Anzahl) nach Zeitabstand und Distanz; sehr nahe Paare sind meist dieselbe Meldung:", "",
+          "| | " + " | ".join(n for *_, n in DB) + " |", "|---|" + "---|" * len(DB)]
+    for lo, hi, n in TB:
+        L.append(f"| {n} | " + " | ".join(cell((dt > lo) & (dt <= hi) & (dm > a) & (dm <= b)) for a, b, _ in DB) + " |")
+    L += ["", "Je Winter: " + ", ".join(f"{int(w)}/{(int(w) + 1) % 100:02d} {int((P[:, 4] == w).sum())} Paare" for w in sorted(set(P[:, 4]))) + ".", ""]
+    for nm, q in (("Winter 2024/25 und 2025/26 (Präfix SF)", np.isin(P[:, 4], (2024, 2025))),
+                  ("unabhängig: > 100 m auseinander und nicht gleiche Minute", (dm > 100) & (dt > 1e-9)),
+                  ("streng: > 300 m auseinander und > 15 min", (dm > 300) & (dt > 0.25))):
+        if q.sum() < 100:
+            L.append(f"_{nm}: nur {int(q.sum())} Paare_")
             continue
-        L.append(f"| {DE[i]} | {n:.0f} | " + " | ".join(("**%d %%**" if i == j else "%d %%") % round(100 * M[i, j] / n) for j in range(8)) + " |")
-    return L + [""]
+        M = matrix_of(P[q])
+        L += [f"### {nm}: {int(q.sum())} Paare", "", "| Zuschnitt | gleich | Kappa |", "|---|---|---|"]
+        for k, sch in SCHEMES.items():
+            a, kp, _ = agree(M, sch)
+            L.append(f"| {k} | {100 * a:.0f} % | {kp:.2f} |")
+        L += ["", "Zeile: eine Meldung; Spalte: was die andere sagt.", "", "| | n | " + " | ".join(DE) + " |", "|---|---|" + "---|" * 8]
+        for i in range(8):
+            n = M[i].sum()
+            if n >= MIN_N:
+                L.append(f"| {DE[i]} | {n:.0f} | " + " | ".join(("**%d %%**" if i == j else "%d %%") % round(100 * M[i, j] / n) for j in range(8)) + " |")
+        L.append("")
+    return L
 
 
 # ── Modellzeilen ───────────────────────────────────────────────────────────
@@ -113,6 +134,11 @@ def load_rows(pattern, want, cl=None, RF=None, APP=None, make_ts=None):
             if pid not in want or pid in out or not app.get("m"):
                 continue
             r = {"m": app["m"], "k6": int(app.get("k6", 1)), "elev": m.get("run_elev")}
+            ser = app.get("ser") or {}
+            tl = np.array(ser.get("top_lw") or [0.0], float)[-int(7 * 24 / float(ser.get("dt_h") or 2)):]
+            on = tl >= 0.3
+            r["melt_h"] = float(on.sum() * float(ser.get("dt_h") or 2))
+            r["melt_max"] = float(tl.max())
             if RF is not None and m.get("model"):
                 mod = m["model"]
                 ts = make_ts(mod, False) if mod.get("layers") else {"n": 0}
@@ -255,6 +281,61 @@ def part_b(raw, a):
                 j0, j1 = tf(y[qte], G[(live, 1e9)][qte])[1], tf(y[qte], G[(live, best)][qte])[1]
                 L.append(f"- Grenze aus {wtr}: {'keine' if best > 1e8 else f'{best:g} cm'}; im anderen Winter {wte}: {j0:+.3f} → {j1:+.3f} ({j1 - j0:+.3f})")
         L.append("")
+    # Schmelzstärke: hilft sie dort, wo das Modell lockeren Schnee rechnet?
+    mh = np.array([rows[i]["melt_h"] for i in ids])
+    MB = [(0, 6), (6, 12), (12, 24), (24, 48), (48, 999)]
+    L += ["Wo die Regel greift, nach Stunden mit Schmelzwasser oben in den letzten 7 Tagen: «locker» / «Kruste» in den Beobachtungen:", "",
+          "| lockerer Schnee im Modell | " + " | ".join(f"{a}–{b} h" if b < 999 else f"> {a} h" for a, b in MB) + " |", "|---|" + "---|" * len(MB)]
+    for lo, hi in ((0, 5), (5, 10), (10, 20), (20, 999)):
+        cells = []
+        for a_, b_ in MB:
+            q = hit & (pw >= lo) & (pw < hi) & (mh >= a_) & (mh < b_)
+            if q.sum() < MIN_N:
+                cells.append(f"<{MIN_N}")
+                continue
+            c = np.bincount(y8[q], minlength=8) / q.sum() * 100
+            cells.append(f"{c[:4].sum():.0f} / {c[5] + c[6]:.0f} % (n {int(q.sum())})")
+        L.append(f"| {lo}–{hi if hi < 999 else '…'} cm | " + " | ".join(cells) + " |")
+
+    def k6m(x, h_):
+        s_ = np.where((pw < x) | (mh >= h_), sun, 0.0)
+        return np.array([G_OF[int(v)] for v in C.classify_ski6(*[m[k] for k in ARGS], sun=s_, rf=rf)])
+
+    grid = [(x, h_) for x in (5, 8, 10, 15) for h_ in (24, 36, 48, 72, 96, 1e9)]
+    GM = {g: k6m(*g) for g in grid}
+    L += ["", "Regel «Kruste, wenn lockerer Schnee < X oder Schmelzstunden ≥ H» (wie live), Grenzen aus einem Winter, geprüft im anderen:", ""]
+    if len(winters) == 2:
+        for wtr, wte in ((winters[0], winters[1]), (winters[1], winters[0])):
+            qtr, qte = use & (seas == wtr), use & (seas == wte)
+            best = max(grid, key=lambda g: tf(y[qtr], GM[g][qtr])[1])
+            r, mj = tf(y[qte], GM[best][qte])
+            r5, m5 = tf(y[qte], G[(True, 5)][qte])
+            r0, m0 = tf(y[qte], G[(True, 1e9)][qte])
+            L.append(f"- Grenzen aus {wtr}: X {best[0]:g} cm, H {'keine' if best[1] > 1e8 else f'{best[1]:g} h'}; in {wte}: heute {m0:+.3f}, nur X = 5 cm {m5:+.3f}, "
+                     f"mit H {mj:+.3f} (Kruste {100 * r[2][0]:.0f} / {100 * r[2][1]:.0f} %, locker {100 * r[0][0]:.0f} / {100 * r[0][1]:.0f} %)")
+    L.append("")
+    # trägt / bricht unter beobachteter Kruste
+    kr = np.isin(y8, (5, 6))
+    L += ["Unter beobachteter Kruste: Anteil «brüchig» nach lockerem Schnee im Modell (alle Ziele / nur wo die Karte Kruste zeigt):", "",
+          "| lockerer Schnee im Modell | " + " | ".join(winters) + " | wo Karte Kruste zeigt |", "|---|" + "---|" * (len(winters) + 1)]
+    for lo, hi in bins:
+        cells = []
+        for q in [kr & (seas == w) for w in winters] + [kr & hit]:
+            q = q & (pw >= lo) & (pw < hi)
+            cells.append(f"{100 * (y8[q] == 6).mean():.0f} % (n {int(q.sum())})" if q.sum() >= MIN_N else f"<{MIN_N}")
+        L.append(f"| {lo}–{hi if hi < 999 else '…'} cm | " + " | ".join(cells) + " |")
+
+    def auc(x, pos):
+        r_ = np.argsort(np.argsort(x + 1e-9 * np.arange(len(x)))).astype(float)
+        n1, n0 = pos.sum(), (~pos).sum()
+        return (r_[pos].sum() - n1 * (n1 - 1) / 2) / (n1 * n0)
+
+    L += ["", "Wie gut trennt ein einzelner Modellwert «brüchig» von «tragfähig»? (AUC, 0.5 = gar nicht, 1 = perfekt)", "",
+          "| Modellwert | " + " | ".join(winters) + " |", "|---|" + "---|" * len(winters)]
+    for nm, x in (("lockerer Schnee (cm)", pw), ("Schneehöhe", hs), ("gefrorene Unterlage (cm)", -m["mf_base_cm"]), ("Schmelzstunden 7 Tage", -mh),
+                  ("Krustendicke", -m["crust_thick_cm"]), ("Dichte oben", -m["surface_density"])):
+        L.append(f"| {nm} | " + " | ".join(f"{auc(x[kr & (seas == w)], y8[kr & (seas == w)] == 6):.2f}" for w in winters) + " |")
+    L.append("")
     # Exposition
     L += ["Wo die Regel greift, je Exposition: Anteil «locker» / «Kruste» in den Beobachtungen:", "",
           "| lockerer Schnee im Modell | Nord | Süd | flach |", "|---|---|---|---|"]
@@ -369,8 +450,7 @@ if __name__ == "__main__":
     if a.teil == "sf":
         import surf_obs as SO
         raw_ = SO.load()
-        out = part_a(raw_)
-        print("\n".join(out), flush=True)
+        print("\n".join(part_a(raw_)), flush=True)
         print("\n".join(part_b(raw_, a)))
     else:
         print("\n".join(part_c(a)))

@@ -7,7 +7,7 @@ name: Kategorien-Test (nur Kennzahlen)
 
 on:
   push:
-    paths: ["hindcast/kategorien_test.py", ".github/workflows/kategorien-test.yml"]
+    paths: ["hindcast/kategorien_test.json"]
   workflow_dispatch:
 
 permissions:
@@ -15,11 +15,23 @@ permissions:
   actions: read
 
 concurrency:
-  group: kategorien-test-${{ github.ref }}
-  cancel-in-progress: true
+  group: kategorien-test-${{ github.sha }}
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      meldungen: ${{ steps.p.outputs.meldungen }}
+      profile: ${{ steps.p.outputs.profile }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        run: |
+          python3 -c "import json; c=json.load(open('hindcast/kategorien_test.json')); print('meldungen=' + str(bool(c.get('meldungen'))).lower()); print('profile=' + json.dumps(c.get('profile') or []))" >> "$GITHUB_OUTPUT"
+
   meldungen:
+    needs: plan
+    if: needs.plan.outputs.meldungen == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -80,11 +92,13 @@ jobs:
           cat k.md >> "$GITHUB_STEP_SUMMARY"
 
   profile:
+    needs: plan
+    if: needs.plan.outputs.profile != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: {jahr: [2023, 2024, 2025]}
+      matrix: {jahr: "${{ fromJSON(needs.plan.outputs.profile) }}"}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
