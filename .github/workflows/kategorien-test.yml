@@ -120,13 +120,17 @@ jobs:
           done
           n=0; find dl/r -name "model_*.jsonl" | while read -r f; do n=$((n+1)); cp "$f" "dl/out/$(basename "$f" .jsonl)_$n.jsonl"; done
           ls dl/out | wc -l
-      - uses: actions/cache/restore@v4
-        with: {path: data/sds, key: "sds-pdf-${{ matrix.jahr }}-none", restore-keys: "sds-pdf-${{ matrix.jahr }}-"}
-      - name: Profile lesen
+      - name: Gelesene Profile holen und entschlüsseln (aus demselben Lauf, kein Zugriff auf den SLF-Dienst)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
         run: |
-          python -u hindcast/sds_profiles.py --model-dir model --start ${{ matrix.jahr }}-09-01 --end $(( ${{ matrix.jahr }} + 1 ))-07-01 --cache data/sds --out data/profiles_${{ matrix.jahr }}.jsonl > /dev/null 2> err.log || true; tail -1 err.log
-          rm -rf data/sds
-      - name: Pulver auf Kruste
+          mkdir -p dl/p data
+          gh run download 49534389246 -R "${{ github.repository }}" -n "schneeprofile-${{ matrix.jahr }}-verschluesselt" -D dl/p
+          f=$(find dl/p -name "*.tar.gz.enc" | head -1)
+          python hindcast/datafile.py decrypt "$f" dl/p/p.tar.gz && tar -xzf dl/p/p.tar.gz -C dl/p && rm -f "$f" dl/p/p.tar.gz
+          cp "$(find dl/p -name "profiles_${{ matrix.jahr }}.jsonl" | head -1)" data/ && wc -l < data/profiles_${{ matrix.jahr }}.jsonl
+      - name: Pulver auf Kruste und Krusten-Regel
         run: |
           python -u hindcast/kategorien_test.py profile --model-dir model --app-dir app --exp "dl/out/model_c_kt_p120_*.jsonl" --profiles data/profiles_${{ matrix.jahr }}.jsonl | tee k.md
           cat k.md >> "$GITHUB_STEP_SUMMARY"

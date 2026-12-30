@@ -195,6 +195,68 @@ def tf(y, g):
     return r, float(np.mean([a - b for a, b in r]))
 
 
+VAR = ("nur Regeln", "RF allein (RF_KEEP_CRUST 0)", "heute (RF, Regel-Kruste bleibt)", "Regel-Kruste nur < 5 cm locker", "Regel-Kruste nur < 8 cm locker")
+
+
+def variants(C, m, sun, rf):
+    """Kartengruppe je Variante; ändert nur, was die App über RF_KEEP_CRUST und die Sonnenkruste entscheidet."""
+    pw = m["powder_depth_cm"]
+    args = [m[k] for k in ARGS]
+    g = lambda lab: np.array([G_OF[int(v)] for v in lab])
+    keep = C.RF_KEEP_CRUST
+    out = {VAR[0]: g(C.classify_ski6(*args, sun=sun, rf=None))}
+    try:
+        C.RF_KEEP_CRUST = 0.0
+        out[VAR[1]] = g(C.classify_ski6(*args, sun=sun, rf=rf))
+        C.RF_KEEP_CRUST = 1.0
+        out[VAR[2]] = g(C.classify_ski6(*args, sun=sun, rf=rf))
+        out[VAR[3]] = g(C.classify_ski6(*args, sun=np.where(pw < 5, sun, 0.0), rf=rf))
+        out[VAR[4]] = g(C.classify_ski6(*args, sun=np.where(pw < 8, sun, 0.0), rf=rf))
+    finally:
+        C.RF_KEEP_CRUST = keep
+    return out
+
+
+def variant_table(y, V, grp, wahl, nm3=("locker", "feucht", "Kruste/hart")):
+    """Tabelle Treffer / Fehlalarm je Variante und je Gruppe (Winter), dazu Differenzen mit 95 %-Bereich (Tage gezogen)."""
+    L = []
+    use = y >= 0
+    for w in sorted(set(grp)):
+        q = use & (grp == w)
+        if q.sum() < 100 or min((y[q] == c).sum() for c in range(3)) < MIN_N:
+            continue
+        L += [f"**{w}** ({int(q.sum())} Ziele: " + ", ".join(f"{nm3[c]} {int((y[q] == c).sum())}" for c in range(3)) + ")", "",
+              "| Variante | Mittel T − F | " + " | ".join(nm3) + " | richtig |", "|---|---|---|---|---|---|"]
+        for k, g in V.items():
+            r, mj = tf(y[q], g[q])
+            L.append(f"| {k} | {mj:+.3f} | " + " | ".join(f"{100 * a:.0f} / {100 * b:.0f} %" for a, b in r) + f" | {100 * (g[q] == y[q]).mean():.0f} % |")
+        # Tage ziehen: Meldungen eines Tages hängen zusammen
+        days = wahl[q]
+        ud, di = np.unique(days, return_inverse=True)
+        yy = y[q]
+        cnt = {}
+        for k, g in V.items():
+            gg = g[q]
+            T = np.zeros((len(ud), 3, 2))     # Treffer, Fehlalarm je Tag
+            for c in range(3):
+                T[:, c, 0] = np.bincount(di, (gg == c) & (yy == c), len(ud))
+                T[:, c, 1] = np.bincount(di, (gg == c) & (yy != c), len(ud))
+            cnt[k] = T
+        N = np.stack([np.stack([np.bincount(di, yy == c, len(ud)), np.bincount(di, yy != c, len(ud))], 1) for c in range(3)], 1)
+        rng = np.random.default_rng(0)
+        B = rng.multinomial(len(ud), np.ones(len(ud)) / len(ud), 1000).astype(float)
+        den = np.einsum("bd,dck->bck", B, N)
+        sc = {k: (np.einsum("bd,dck->bck", B, T) / np.maximum(den, 1)) for k, T in cnt.items()}
+        sc = {k: (v[..., 0] - v[..., 1]).mean(1) for k, v in sc.items()}
+        L.append("")
+        for a_, b_ in ((VAR[2], VAR[3]), (VAR[2], VAR[1]), (VAR[1], VAR[3])):
+            d = sc[b_] - sc[a_]
+            j = tf(yy, V[b_][q])[1] - tf(yy, V[a_][q])[1]
+            L.append(f"- {a_} → {b_}: {j:+.3f} (95 %: {np.percentile(d, 2.5):+.3f} bis {np.percentile(d, 97.5):+.3f}, {len(ud)} Tage)")
+        L.append("")
+    return L
+
+
 def part_b(raw, a):
     import sf_ml as SM
     import run_model as RM
@@ -281,6 +343,10 @@ def part_b(raw, a):
                 j0, j1 = tf(y[qte], G[(live, 1e9)][qte])[1], tf(y[qte], G[(live, best)][qte])[1]
                 L.append(f"- Grenze aus {wtr}: {'keine' if best > 1e8 else f'{best:g} cm'}; im anderen Winter {wte}: {j0:+.3f} → {j1:+.3f} ({j1 - j0:+.3f})")
         L.append("")
+    V = variants(C, m, sun, rf)
+    L += ["### Schalter der App im Vergleich", "",
+          "Dieselben Meldungen, je Winter; Treffer / Fehlalarm. Bereich: Tage zufällig neu gezogen.", ""]
+    L += variant_table(y, V, seas, np.array([lab[i]["t"][:10] for i in ids]))
     # Schmelzstärke: hilft sie dort, wo das Modell lockeren Schnee rechnet?
     mh = np.array([rows[i]["melt_h"] for i in ids])
     MB = [(0, 6), (6, 12), (12, 24), (24, 48), (48, 999)]
@@ -436,6 +502,52 @@ def part_c(a):
             q = kl == k
             if q.sum() >= MIN_N:
                 L.append(f"| {k} | {int(q.sum())} | {np.median(pw[q]):.0f} | {100 * (sun[q] >= .5).mean():.0f} % |")
+    return L + [""] + part_d(a, recs)
+
+
+CL_G1 = {"powder": 0, "faceted": 0, "wet": 1, "crust": 2, "hard": 2}     # beobachtete Oberfläche im Profil
+
+
+def part_d(a, recs):
+    """Dieselben Schalter gegen die Oberfläche in den SLF-Profilen (zweite, unabhängige Art Beobachtung)."""
+    import run_model as RM
+    import surface_rf_app as APP
+    from surface_rf_train import make_ts
+    sys.path.insert(0, str(Path(a.model_dir).resolve()))
+    from variant_a import classify as cl
+    C, _SP, _W = RM._load_app(a.app_dir)
+    RF = APP.load(str(Path(a.app_dir) / "variant_a" / "data" / "surface_rf.json.gz"))
+    want = {i: r["t"] for i, r in recs.items() if r.get("surface") in CL_G1}
+    rows = load_rows(a.exp, want, cl, RF, APP, make_ts)
+    ids = sorted(i for i in rows if "x" in rows[i])
+    L = ["## D. Krusten-Regel gegen SLF-Profile", ""]
+    if len(ids) < 100:
+        return L + [f"_nur {len(ids)} Profile mit Modell_", ""]
+    ob = np.array([recs[i]["surface"] for i in ids])
+    y = np.array([CL_G1[o] for o in ob])
+    m = {k: metric(rows, ids, k) for k in ARGS + ("sun_crust",)}
+    P = rf_proba(RF, [rows[i]["x"] for i in ids])
+    rf = {f"rf_{c}": P[:, j] for j, c in enumerate(RF["classes"])}
+    sun, pw, hs = m["sun_crust"], m["powder_depth_cm"], m["total_hs_cm"]
+    base = C.classify_ski6(*[m[k] for k in ARGS], sun=sun, rf=None)
+    hit = (base == 2) & (sun >= 0.5) & (hs >= C.THIN_COVER_HS)
+    L += [f"{len(ids)} Profile mit Modell. Wo die Karte wegen der Sonnenkrusten-Regel «Kruste» zeigt, im Profil beobachtet "
+          "(unabhängig vom RF, also ohne Vorteil aus dem Training):", "",
+          "| lockerer Schnee im Modell | n | Pulver oder kantig | nass | Kruste | hart |", "|---|---|---|---|---|---|"]
+    for lo, hi in ((0, 5), (5, 10), (10, 20), (20, 999), (5, 999), (0, 999)):
+        q = hit & (pw >= lo) & (pw < hi)
+        n = int(q.sum())
+        nm = "alle" if (lo, hi) == (0, 999) else (f"{lo}–{hi} cm" if hi < 999 else f"≥ {lo} cm")
+        if n < MIN_N:
+            L.append(f"| {nm} | <{MIN_N} | | | | |")
+            continue
+        L.append(f"| {nm} | {n} | {100 * np.isin(ob[q], ('powder', 'faceted')).mean():.0f} % | " +
+                 " | ".join(f"{100 * (ob[q] == k).mean():.0f} %" for k in ("wet", "crust", "hard")) + " |")
+    n = len(ids)
+    L.append(f"| _zum Vergleich: alle Profile_ | {n} | {100 * np.isin(ob, ('powder', 'faceted')).mean():.0f} % | " +
+             " | ".join(f"{100 * (ob == k).mean():.0f} %" for k in ("wet", "crust", "hard")) + " |")
+    L += ["", "Schalter der App gegen die Profile (Achtung: der RF der App hat diese Profile im Training gesehen, das begünstigt jede Variante, die ihm mehr überlässt):", ""]
+    L += variant_table(y, variants(C, m, sun, rf), np.array([Path(a.profiles[0]).stem] * n), np.array([recs[i]["t"][:10] for i in ids]))
     return L + [""]
 
 
