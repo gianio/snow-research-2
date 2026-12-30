@@ -721,7 +721,7 @@ def part_pr(raw, a):
     # dieselbe Regel wie im Vorversuch? (sun nur < 5 cm, RF nass geht vor)
     nach = variants(alt, m, sun, rf)[VAR[5]]
     winters = sorted(set(seas))
-    L += [f"{len(ids)} Ziele ({', '.join(f'{w} {int((seas == w).sum())}' for w in winters)}); PR-Code gleich wie die getestete Variante bei "
+    L += [f"{len(ids)} Ziele ({', '.join(f'{w} {int((seas == w).sum())}' for w in winters)}); PR-Code gleich wie der Vorversuch (< 5 cm, RF «nass») bei "
           f"{100 * (nach == V[PRV[2]]).mean():.2f} % der Ziele.", "",
           "Treffer / Fehlalarm je Gruppe; Mittel T − F (0 = geraten, 1 = perfekt); «uneben» gemeldete Ziele zählen hier nicht.", ""]
     for w in winters:
@@ -750,9 +750,10 @@ def part_pr(raw, a):
             L.append(f"- {x} → PR: {tf(yy, V[PRV[2]][q])[1] - tf(yy, V[x][q])[1]:+.3f} (95 %: {np.percentile(d, 2.5):+.3f} bis {np.percentile(d, 97.5):+.3f}, {len(ud)} Tage)")
         L.append("")
     tage = np.array([lab[i]["t"][:10] for i in ids])
-    T_, KV = pr_varianten(neu, m, sun, rf, K[PRV[0]], y, use, seas, elv, tage)
-    gleich = 100 * (KV["PR (RF dünn gilt)"] == np.asarray(K[PRV[2]], int)).mean()
-    L += T_ + [f"_Nachbau der PR gleich wie ihr Code: {gleich:.2f} %._", ""] + rf_duenn_tabelle(neu, m, rf, np.asarray(K[PRV[3]], int), y8)
+    T_, KV = pr_varianten(neu, alt, m, sun, rf, K[PRV[0]], y, use, seas, elv, tage)
+    L += T_ + ["Gleich wie der Code der PR: " + ", ".join(f"{k} {100 * (v == np.asarray(K[PRV[2]], int)).mean():.2f} %" for k, v in KV.items()
+                                                       if (v == np.asarray(K[PRV[2]], int)).mean() > .99) + ".", ""]
+    L += rf_duenn_tabelle(alt, m, rf, np.asarray(K[PRV[3]], int), y8)
     # Aufteilung
     teile = [("Süd", side == "south"), ("Nord", side == "north"), ("flach", side == "flat"),
              ("vor 9 Uhr", std < 9), ("9–12 Uhr", (std >= 9) & (std < 12)), ("12–15 Uhr", (std >= 12) & (std < 15)), ("nach 15 Uhr", std >= 15),
@@ -829,21 +830,22 @@ def rf_karte(C, lab, rf, pw, hs, duenn="ja", ohne=(), gew=None):
     return np.where(use, out, lab).astype(np.uint8)
 
 
-def pr_varianten(neu, m, sun, rf, heute, y, use, seas, elv, tage):
+def pr_varianten(neu, alt, m, sun, rf, heute, y, use, seas, elv, tage):
     """Wie gehört der RF auf die gezeichnete Karte? Jede Variante gegen die heute gezeichnete Karte, je Winter und Höhe."""
     pw, hs = m["powder_depth_cm"], m["total_hs_cm"]
     regel = neu.classify_ski6(*[m[k] for k in ARGS], sun=sun, rf=None)
     eins = {c: 1.0 for c in neu.RF_CLASSES}
-    halb = {c: float(np.sqrt(getattr(neu, "RF_W_" + c.upper()))) for c in neu.RF_CLASSES}
+    gw = {c: float(getattr(alt, "RF_W_" + c.upper())) for c in alt.RF_CLASSES}          # Gewichte von main (mit dünn 1.67)
+    halb = {c: v ** .5 for c, v in gw.items()}
     K = {"gezeichnet heute": np.asarray(heute, int), "nur Regeln, Sonnenkruste < 5 cm": np.asarray(regel, int)}
-    for nm, kw in [("PR (RF dünn gilt)", {}), ("RF dünn nie", dict(duenn="nie")), ("RF dünn nicht auf Pulver", dict(duenn="nicht_pulver")),
+    for nm, kw in [("RF dünn gilt (wie main)", {}), ("RF dünn nie", dict(duenn="nie")), ("RF dünn nicht auf Pulver", dict(duenn="nicht_pulver")),
                    ("RF nur Oberfläche, dünn aus den Regeln", dict(duenn="zweit")),
                    ("… ohne RF hart", dict(duenn="zweit", ohne=("hard",))), ("… ohne RF kantig", dict(duenn="zweit", ohne=("faceted",))),
                    ("… nur RF nass", dict(duenn="zweit", ohne=("powder", "crust", "hard", "faceted"))),
                    ("… nur RF nass und Kruste", dict(duenn="zweit", ohne=("powder", "hard", "faceted"))),
                    ("… Gewichte 1", dict(duenn="zweit", gew=eins)), ("… Gewichte halb", dict(duenn="zweit", gew=halb)),
                    ("RF dünn nie, Gewichte 1", dict(duenn="nie", gew=eins))]:
-        K[nm] = np.asarray(rf_karte(neu, regel, rf, pw, hs, **kw), int)
+        K[nm] = np.asarray(rf_karte(neu, regel, rf, pw, hs, **{"gew": gw, **kw}), int)
     V = {k: np.array([G_OF[int(v)] for v in lb]) for k, lb in K.items()}
     winters = sorted(set(seas))
     teile = [("alle", np.ones(len(y), bool)), ("über 1800 m", elv >= 1800), ("unter 1800 m", elv < 1800), ("Modell ≥ 20 cm Schnee", hs >= 20)]
