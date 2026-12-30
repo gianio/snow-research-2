@@ -360,6 +360,28 @@ Sagt eine Person «trägt», sagt die andere in 48 % auch «trägt» und in 36 %
 - Mehr Schmelzstunden retten die Regel über 5 cm nicht (jede zusätzliche Grenze fällt im anderen Winter weg).
 - Live 28.–30.12. (26 Meldungen von 6 Personen, 23 Profile): 21 von 49 richtig heute, 20 mit der Änderung, also kein Unterschied.
 
+**Nachtrag 30.12.: Die gezeichnete Karte rechnet anders als die App** (Läufe 52848192670, 52848807271, 52849572725; `kategorien_test.py pr`)
+
+Beim Bau der App-Änderung gefunden: Die Kacheln rechnen nur die Werte aus `metsFor('ski6')`, dort fehlten `sun_crust` und `rf_*`. Ab
+Zoom 7 zeigt die Karte darum die blossen Regeln, ohne Sonnenkruste und ohne RF. «App heute» in den Tabellen hier meint die Vollrechnung
+(Punktkarte, Statistik, Übersicht), **nicht** das gezeichnete Bild. Der Satz «die Karte zeigt an 44 % Kruste» gilt also nur für diese.
+
+| Mittel T − F (richtig) | 2024/25 | 2025/26 | über 1800 m | unter 1800 m |
+|---|---|---|---|---|
+| gezeichnet heute | +0.300 (57 %) | +0.338 (58 %) | +0.320 · +0.366 | +0.254 · +0.287 |
+| gerechnet heute | +0.287 (49 %) | +0.270 (48 %) | | |
+| nur Regeln, Sonnenkruste < 5 cm | +0.300 (57 %) | +0.338 (58 %) | +0.320 · +0.366 | +0.254 · +0.287 |
+| Vorversuch oben auf der Karte (RF «dünn» gilt) | +0.339 (53 %) | +0.350 (52 %) | +0.426 · +0.434 | +0.230 · +0.236 |
+| **App-PR: RF wählt nur die Oberfläche, dünn sagt die Schneehöhe** | **+0.372 (58 %)** | **+0.386 (58 %)** | **+0.434 · +0.440** | **+0.289 · +0.309** |
+
+- Gegen die gezeichnete Karte: +0.072 (+0.058 bis +0.087) und +0.047 (+0.036 bis +0.060), besser in jeder Aufteilung (Süd/Nord/flach,
+  Tageszeit, Monat, Höhe). Der Gewinn kommt aus dem RF; die 5-cm-Grenze allein ändert die Gruppen nicht, sie verhindert nur, dass die
+  Sonnenkrusten-Regel den RF überstimmt.
+- «dünn» des RF: Wo die Regeln Pulver zeigen und der RF «dünn» sagt (5 % der Ziele), war zu 73 % lockerer Schnee gemeldet.
+- «hart» des RF bleibt: an SLF-Profilen (RF je Winter ungesehen) war es dort zu 62 % hart oder verkrustet (Zufall 40 %); die SF-Beobachter
+  melden dort 32 % uneben (Zufall 14 %). Ohne «hart» wäre T − F um 0.005 höher, «uneben» zählt darin aber nicht.
+- Live 25.–30.12. (51 Meldungen und Profile): 20 richtig gezeichnet, 21 mit der PR, also kein Unterschied.
+
 **Wenn die Karte eine Klasse zeigt: was wurde gemeldet?** (App heute)
 
 | Karte | Anteil der Ziele | gemeldet |
