@@ -320,7 +320,7 @@ ski6 Regeln +0.30, ski6 RF live +0.54, Engine +0.33 (A) / +0.31 (B); Kruste im P
   Pulver. Die Hindcast-Punkte rasten auf 900/1200/1500/1800/2100 m ein, das Band 1400–1600 m ist
   nicht aufgelöst.
 
-## Kategorien-Test (Läufe 52843591689, 52844447829; Skript kategorien_test.py)
+## Kategorien-Test (Läufe 52843591689, 52844447829, 52844963590; Skript kategorien_test.py)
 
 Frage: Sind die Schneeklassen so geschnitten, dass Menschen sie unterscheiden und das Modell sie treffen kann?
 SF-Ziele wie oben (38 191, Winter 2024/25 und 2025/26, Physik wie App), dazu 3532 SLF-Profile aus vier Wintern.
@@ -347,8 +347,13 @@ Sagt eine Person «trägt», sagt die andere in 48 % auch «trägt» und in 36 %
 | Regel-Kruste nur bei < 5 cm lockerem Schnee | +0.325 | +0.329 | 56 / 22 · 60 / 24 % |
 | **dazu: sagt der RF «nass», gilt nass** | **+0.339** | **+0.350** | 53 / 20 · 56 / 21 % |
 
-- Gegen heute: +0.052 (95 %: +0.038 bis +0.065) und +0.080 (+0.067 bis +0.092). Die Grenze 5 cm kommt aus jedem der beiden
-  Winter unabhängig heraus. Der Vorrang für «nass» kam nachträglich dazu und ist nicht getrennt gewählt.
+- Gegen heute: +0.052 (95 %: +0.038 bis +0.065) und +0.080 (+0.067 bis +0.092). Der Vorrang für «nass» kam nachträglich
+  dazu und ist nicht getrennt gewählt.
+- Die Grenze ist unkritisch (Lauf 52844963590): zwischen 0 und 6 cm gleich gut (+0.338 bis +0.340 · +0.348 bis +0.350), ab 8 cm
+  schlechter. Neben dem RF bringt die Sonnenkrusten-Regel also nichts mehr; sie schadet, wo sie bei tiefem lockerem Schnee gewinnt.
+  5 cm passt zu `SK_POWDER_MIN` (Pulver ab 5 cm).
+- Umsetzung (App, Python und Client gleich): Sonnenkrusten-Zeile in `classify_ski6` nur bei `powder_depth_cm < SK_POWDER_MIN`;
+  in `ski6_rf` bleibt die Regel-Kruste nur, wenn der RF nicht «wet» sagt (entsprechend `clsSki6rules` und `clsSki6`).
 - Die Karte zeigt heute an 44 % der Ziele Kruste, gemeldet ist Kruste an 26 %. Mit der Änderung 28 %.
 - SLF-Profile (vier Winter, der RF kennt sie aus dem Training): +0.13 · +0.09 · +0.15 · +0.15 gegen heute. Unabhängig vom RF: Wo die
   Regel greift, hat das Profil bei < 5 cm lockerem Schnee im Modell in 52 % der Fälle eine Kruste, ab 5 cm in 28 % (alle Profile 21 %).
