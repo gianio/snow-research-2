@@ -1,11 +1,6 @@
 {
   "_hilfe": "Startet den Kategorien-Test (nur Kennzahlen): meldungen = SF-Teil, profile = Winter der SLF-Profile, z. B. [2024, 2025].",
-  "lauf": 4,
+  "lauf": 5,
   "meldungen": true,
-  "profile": [
-    2022,
-    2023,
-    2024,
-    2025
-  ]
+  "profile": []
 }

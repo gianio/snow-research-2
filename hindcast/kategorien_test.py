@@ -282,6 +282,45 @@ def variant_table(y, V, grp, wahl, nm3=("locker", "feucht", "Kruste/hart")):
     return L
 
 
+def sicherheit(C, RF, P, y, g, seas):
+    """Weiss das Modell, wann es unsicher ist? Wahrscheinlichkeit der gezeigten Gruppe (Summe der RF-Klassen) gegen richtig."""
+    j = {c: k for k, c in enumerate(RF["classes"])}
+    W = np.array([dict(zip(C.RF_CLASSES, C.rf_weights())).get(c, 1.0) for c in RF["classes"]])
+    grp = {0: ("powder", "faceted"), 1: ("wet",), 2: ("crust", "hard")}
+    L = ["### Schraffur «unsicher»: Wie oft stimmt die gezeigte Gruppe?", "",
+         "Gruppen locker / feucht / Kruste+hart; Wahrscheinlichkeit der gezeigten Gruppe aus dem RF der App (Variante mit 5-cm-Grenze). "
+         "Uneben gemeldete Ziele zählen hier als falsch, weil die Karte sie nicht zeigen kann.", ""]
+    for nm, Q in (("Wahrscheinlichkeit wie berechnet", P), ("mit den Gewichten der App", P * W / (P * W).sum(1, keepdims=True))):
+        pg = np.stack([sum(Q[:, j[c]] for c in grp[k] if c in j) for k in range(3)], 1)
+        q = g >= 0
+        ps = np.where(q, pg[np.arange(len(g)), np.maximum(g, 0)], 0.0)
+        ok = g == y
+        L += [f"**{nm}**", "", "| Wahrscheinlichkeit | " + " | ".join(f"{w}: Anteil Orte | richtig" for w in sorted(set(seas))) + " |", "|---|" + "---|---|" * len(set(seas))]
+        for lo, hi in ((0, .3), (.3, .4), (.4, .5), (.5, .6), (.6, .7), (.7, .8), (.8, 1.01)):
+            c = []
+            for w in sorted(set(seas)):
+                z = q & (seas == w) & (ps >= lo) & (ps < hi)
+                c.append(f"{100 * z.sum() / (q & (seas == w)).sum():.0f} % | " + (f"{100 * ok[z].mean():.0f} %" if z.sum() >= 100 else "–"))
+            L.append(f"| {lo:.1f}–{min(hi, 1):.1f} | " + " | ".join(c) + " |")
+        L.append("")
+        for t in (.5, .6):
+            c = []
+            for w in sorted(set(seas)):
+                z = q & (seas == w)
+                c.append(f"{w}: sicher {100 * (ps[z] >= t).mean():.0f} % der Orte, dort {100 * ok[z & (ps >= t)].mean():.0f} % richtig; schraffiert {100 * ok[z & (ps < t)].mean():.0f} %")
+            L.append(f"- Schraffur unter {t:.1f}: " + " · ".join(c))
+        L.append("")
+    # je gezeigter Gruppe
+    L += ["Je gezeigter Gruppe (beide Winter): Anteil richtig, wenn die Regel-Kruste und der RF dieselbe Gruppe sagen, sonst:", "",
+          "| Karte zeigt | n einig | richtig | n uneinig | richtig |", "|---|---|---|---|---|"]
+    top = np.stack([sum((P * W)[:, j[c]] for c in grp[k] if c in j) for k in range(3)], 1).argmax(1)
+    for k, nm in ((0, "locker"), (1, "feucht / nass"), (2, "Kruste / hart")):
+        z = g == k
+        e, u = z & (top == k), z & (top != k)
+        L.append(f"| {nm} | {int(e.sum())} | " + (f"{100 * ok[e].mean():.0f} %" if e.sum() >= 30 else "–") + f" | {int(u.sum()) if u.sum() >= 30 else '<30'} | " + (f"{100 * ok[u].mean():.0f} %" if u.sum() >= 30 else "–") + " |")
+    return L + [""]
+
+
 def part_b(raw, a):
     import sf_ml as SM
     import run_model as RM
@@ -375,6 +414,7 @@ def part_b(raw, a):
     V12 = variants(C, m, sun, rf, klassen=True)
     for k in (VAR[2], VAR[5]):
         L += [f"Wenn die Karte eine Klasse zeigt, was wurde gemeldet? Stand: {k}", ""] + klassen_tabelle(V12[k], y8, DE)
+    L += sicherheit(C, RF, P, y, V[VAR[5]], seas)
     # Schmelzstärke: hilft sie dort, wo das Modell lockeren Schnee rechnet?
     mh = np.array([rows[i]["melt_h"] for i in ids])
     MB = [(0, 6), (6, 12), (12, 24), (24, 48), (48, 999)]
