@@ -195,26 +195,51 @@ def tf(y, g):
     return r, float(np.mean([a - b for a, b in r]))
 
 
-VAR = ("nur Regeln", "RF allein (RF_KEEP_CRUST 0)", "heute (RF, Regel-Kruste bleibt)", "Regel-Kruste nur < 5 cm locker", "Regel-Kruste nur < 8 cm locker")
+VAR = ("nur Regeln", "RF allein (RF_KEEP_CRUST 0)", "heute (RF, Regel-Kruste bleibt)", "Regel-Kruste nur < 5 cm locker", "Regel-Kruste nur < 8 cm locker",
+       "Regel-Kruste nur < 5 cm, RF «nass» geht vor")
+K12 = {3: "Pulver 0–10 cm", 4: "Pulver 10–20 cm", 5: "Pulver 20–30 cm", 8: "Pulver 30–40 cm", 9: "Pulver > 40 cm", 11: "lockerer Altschnee (kantig)",
+       2: "Kruste", 1: "durchgehend hart", 12: "gesetzt / kompakt", 6: "Sulz", 7: "nass / faul", 10: "dünne Schneedecke", 0: "kein / wenig Schnee"}
 
 
-def variants(C, m, sun, rf):
-    """Kartengruppe je Variante; ändert nur, was die App über RF_KEEP_CRUST und die Sonnenkruste entscheidet."""
-    pw = m["powder_depth_cm"]
+def variants(C, m, sun, rf, klassen=False):
+    """Karte je Variante (Gruppe oder Kartenklasse 0–12); ändert nur, was die App über RF_KEEP_CRUST und die Sonnenkruste entscheidet."""
+    pw, hs = m["powder_depth_cm"], m["total_hs_cm"]
     args = [m[k] for k in ARGS]
-    g = lambda lab: np.array([G_OF[int(v)] for v in lab])
+    g = (lambda lab: np.asarray(lab, int)) if klassen else (lambda lab: np.array([G_OF[int(v)] for v in lab]))
     keep = C.RF_KEEP_CRUST
+    lim = lambda x: np.where(pw < x, sun, 0.0)
     out = {VAR[0]: g(C.classify_ski6(*args, sun=sun, rf=None))}
     try:
         C.RF_KEEP_CRUST = 0.0
         out[VAR[1]] = g(C.classify_ski6(*args, sun=sun, rf=rf))
+        frei = C.classify_ski6(*args, sun=lim(5), rf=rf)
         C.RF_KEEP_CRUST = 1.0
         out[VAR[2]] = g(C.classify_ski6(*args, sun=sun, rf=rf))
-        out[VAR[3]] = g(C.classify_ski6(*args, sun=np.where(pw < 5, sun, 0.0), rf=rf))
-        out[VAR[4]] = g(C.classify_ski6(*args, sun=np.where(pw < 8, sun, 0.0), rf=rf))
+        halt = C.classify_ski6(*args, sun=lim(5), rf=rf)
+        out[VAR[3]] = g(halt)
+        out[VAR[4]] = g(C.classify_ski6(*args, sun=lim(8), rf=rf))
+        nass = C.rf_class(rf) == C.RF_CLASSES.index("wet")
+        out[VAR[5]] = g(np.where(nass, frei, halt))
     finally:
         C.RF_KEEP_CRUST = keep
     return out
+
+
+def klassen_tabelle(lab, kat, namen):
+    """Wenn die Karte X zeigt: Was wurde beobachtet? kat = Index in namen."""
+    L = ["| Karte zeigt | n | Anteil | " + " | ".join(namen) + " |", "|---|---|---|" + "---|" * len(namen)]
+    for k, nm in K12.items():
+        q = lab == k
+        n = int(q.sum())
+        if n < 30:
+            if n:
+                L.append(f"| {nm} | <30 | {100 * q.mean():.1f} % |" + " |" * len(namen))
+            continue
+        c = np.bincount(kat[q], minlength=len(namen)) / n * 100
+        L.append(f"| {nm} | {n} | {100 * q.mean():.0f} % | " + " | ".join(f"{v:.0f} %" for v in c) + " |")
+    c = np.bincount(kat, minlength=len(namen)) / len(kat) * 100
+    L.append(f"| _alle_ | {len(kat)} | 100 % | " + " | ".join(f"{v:.0f} %" for v in c) + " |")
+    return L + [""]
 
 
 def variant_table(y, V, grp, wahl, nm3=("locker", "feucht", "Kruste/hart")):
@@ -249,7 +274,7 @@ def variant_table(y, V, grp, wahl, nm3=("locker", "feucht", "Kruste/hart")):
         sc = {k: (np.einsum("bd,dck->bck", B, T) / np.maximum(den, 1)) for k, T in cnt.items()}
         sc = {k: (v[..., 0] - v[..., 1]).mean(1) for k, v in sc.items()}
         L.append("")
-        for a_, b_ in ((VAR[2], VAR[3]), (VAR[2], VAR[1]), (VAR[1], VAR[3])):
+        for a_, b_ in ((VAR[2], VAR[3]), (VAR[2], VAR[1]), (VAR[1], VAR[3]), (VAR[2], VAR[5]), (VAR[1], VAR[5])):
             d = sc[b_] - sc[a_]
             j = tf(yy, V[b_][q])[1] - tf(yy, V[a_][q])[1]
             L.append(f"- {a_} → {b_}: {j:+.3f} (95 %: {np.percentile(d, 2.5):+.3f} bis {np.percentile(d, 97.5):+.3f}, {len(ud)} Tage)")
@@ -347,6 +372,9 @@ def part_b(raw, a):
     L += ["### Schalter der App im Vergleich", "",
           "Dieselben Meldungen, je Winter; Treffer / Fehlalarm. Bereich: Tage zufällig neu gezogen.", ""]
     L += variant_table(y, V, seas, np.array([lab[i]["t"][:10] for i in ids]))
+    V12 = variants(C, m, sun, rf, klassen=True)
+    for k in (VAR[2], VAR[5]):
+        L += [f"Wenn die Karte eine Klasse zeigt, was wurde gemeldet? Stand: {k}", ""] + klassen_tabelle(V12[k], y8, DE)
     # Schmelzstärke: hilft sie dort, wo das Modell lockeren Schnee rechnet?
     mh = np.array([rows[i]["melt_h"] for i in ids])
     MB = [(0, 6), (6, 12), (12, 24), (24, 48), (48, 999)]
@@ -548,7 +576,33 @@ def part_d(a, recs):
              " | ".join(f"{100 * (ob == k).mean():.0f} %" for k in ("wet", "crust", "hard")) + " |")
     L += ["", "Schalter der App gegen die Profile (Achtung: der RF der App hat diese Profile im Training gesehen, das begünstigt jede Variante, die ihm mehr überlässt):", ""]
     L += variant_table(y, variants(C, m, sun, rf), np.array([Path(a.profiles[0]).stem] * n), np.array([recs[i]["t"][:10] for i in ids]))
-    return L + [""]
+    return L + part_e(recs, ids, m) + [""]
+
+
+def part_e(recs, ids, m):
+    """Wie genau ist die Pulvertiefe? Beobachtete lockere Auflage im Profil gegen powder_depth_cm und die fünf Stufen."""
+    o = [surface_of(recs[i]["layers"]) for i in ids]
+    q = np.array([k is not None and k.startswith("Pulver") for k, _ in o])
+    ob = np.array([float(d or 0) for _, d in o])
+    pw = m["powder_depth_cm"]
+    L = ["## E. Pulvertiefe: Modell gegen Profil", ""]
+    if q.sum() < 50:
+        return L + ["_zu wenige_"]
+    a_, b_ = ob[q], pw[q]
+    st = lambda x, g: np.digitize(x, g)
+    rk = lambda x: np.argsort(np.argsort(x)).astype(float)
+    L += [f"{int(q.sum())} Profile mit lockerer Auflage ≥ 3 cm. Median beobachtet {np.median(a_):.0f} cm, Modell {np.median(b_):.0f} cm; "
+          f"halbe aller Abweichungen grösser als {np.median(np.abs(a_ - b_)):.0f} cm; Rangkorrelation {np.corrcoef(rk(a_), rk(b_))[0, 1]:.2f}.", ""]
+    for nm, g in (("fünf Stufen (10/20/30/40 cm)", [10, 20, 30, 40]), ("drei Stufen (10/30 cm)", [10, 30]), ("zwei Stufen (15 cm)", [15])):
+        s1, s2 = st(a_, g), st(b_, g)
+        zuf = sum((s1 == k).mean() * (s2 == k).mean() for k in range(len(g) + 1))
+        L.append(f"- {nm}: gleiche Stufe {100 * (s1 == s2).mean():.0f} % (Zufall {100 * zuf:.0f} %), höchstens eine daneben {100 * (np.abs(s1 - s2) <= 1).mean():.0f} %")
+    L += ["", "| Karte zeigt | n | beobachtet: Median | mittlere Hälfte |", "|---|---|---|---|"]
+    for lo, hi in ((0, 5), (5, 10), (10, 20), (20, 30), (30, 40), (40, 999)):
+        z = (b_ >= lo) & (b_ < hi)
+        if z.sum() >= MIN_N:
+            L.append(f"| {lo}–{hi} cm | {int(z.sum())} | {np.median(a_[z]):.0f} cm | {np.percentile(a_[z], 25):.0f}–{np.percentile(a_[z], 75):.0f} cm |".replace("40–999 cm", "> 40 cm"))
+    return L
 
 
 if __name__ == "__main__":
