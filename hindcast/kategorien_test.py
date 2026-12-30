@@ -414,6 +414,30 @@ def part_b(raw, a):
     V12 = variants(C, m, sun, rf, klassen=True)
     for k in (VAR[2], VAR[5]):
         L += [f"Wenn die Karte eine Klasse zeigt, was wurde gemeldet? Stand: {k}", ""] + klassen_tabelle(V12[k], y8, DE)
+    # feinere Grenzen für die empfohlene Variante (RF «nass» geht vor)
+    keep_ = C.RF_KEEP_CRUST
+    nass = C.rf_class(rf) == C.RF_CLASSES.index("wet")
+    fein = {}
+    try:
+        for x in (0, 1, 2, 3, 4, 5, 6, 8, 10):
+            sx = np.where(pw < x, sun, 0.0)
+            C.RF_KEEP_CRUST = 0.0
+            fr = C.classify_ski6(*[m[k] for k in ARGS], sun=sx, rf=rf)
+            C.RF_KEEP_CRUST = 1.0
+            ha = C.classify_ski6(*[m[k] for k in ARGS], sun=sx, rf=rf)
+            fein[x] = np.array([G_OF[int(v)] for v in np.where(nass, fr, ha)])
+    finally:
+        C.RF_KEEP_CRUST = keep_
+    L += ["Feinere Grenzen für «Regel-Kruste nur < X, RF nass geht vor»:", "",
+          "| X | " + " | ".join(f"{w}: Mittel | Kruste | locker | richtig | Karte zeigt Kruste" for w in winters) + " |", "|---|" + "---|---|---|---|---|" * len(winters)]
+    for x, g in fein.items():
+        c = []
+        for w in winters:
+            q = use & (seas == w)
+            r, mj = tf(y[q], g[q])
+            c.append(f"{mj:+.3f} | {100 * r[2][0]:.0f} / {100 * r[2][1]:.0f} % | {100 * r[0][0]:.0f} / {100 * r[0][1]:.0f} % | {100 * (g[q] == y[q]).mean():.1f} % | {100 * (g[seas == w] == 2).mean():.0f} %")
+        L.append(f"| {x} cm | " + " | ".join(c) + " |")
+    L.append("")
     L += sicherheit(C, RF, P, y, V[VAR[5]], seas)
     # Schmelzstärke: hilft sie dort, wo das Modell lockeren Schnee rechnet?
     mh = np.array([rows[i]["melt_h"] for i in ids])

@@ -82,6 +82,7 @@ Gewichte nur aus dem Trainingswinter (Vorhersagen ausserhalb der Stichprobe, 5 G
 - gleiche Kategorie: **67 %** (mit zusammengelegten Nachbarn hart/brüchig/uneben und Reif klein/gross: 74 %).
 - je Kategorie: Neuschnee 76 %, feucht 71 %, Bruchharsch 64 %, hart 63 %, uneben 61 %, kantig 52 %, Reif 51–52 %.
 - Ein Teil der Paare kann von derselben Person stammen → eher zu hoch. Grobe Obergrenze für «Anteil richtig»: rund zwei Drittel.
+- **Korrektur 30.12.:** Nur Paare, die über 100 m auseinander liegen und nicht in derselben Minute erfasst sind (1397), stimmen zu **58 %** überein (Kappa 0.43). Die 67 % enthielten nahe Mehrfacheinträge. Einzelheiten unten im Abschnitt «Kategorien-Test».
 
 ### Merkmalsgruppe O: Meldungen der Vortage im Umkreis (gleiche Exposition, nie derselbe Tag)
 
@@ -318,3 +319,62 @@ ski6 Regeln +0.30, ski6 RF live +0.54, Engine +0.33 (A) / +0.31 (B); Kruste im P
   Engine Sonnenkruste auf Süd, sonst Pulver alt-locker; ski6 Regeln Kruste auf flach/Süd, RF überall
   Pulver. Die Hindcast-Punkte rasten auf 900/1200/1500/1800/2100 m ein, das Band 1400–1600 m ist
   nicht aufgelöst.
+
+## Kategorien-Test (Läufe 52843591689, 52844447829; Skript kategorien_test.py)
+
+Frage: Sind die Schneeklassen so geschnitten, dass Menschen sie unterscheiden und das Modell sie treffen kann?
+SF-Ziele wie oben (38 191, Winter 2024/25 und 2025/26, Physik wie App), dazu 3532 SLF-Profile aus vier Wintern.
+App-Stand 27.12. (`RF_MAP 1`, `RF_KEEP_CRUST 1`). Die Sonnenkrusten-Regel ist seit dem Hindcast unverändert.
+
+**Was zwei Menschen am selben Hang gleich melden** (1397 unabhängige Paare, > 100 m, nicht gleiche Minute)
+
+| Zuschnitt | gleich | Kappa |
+|---|---|---|
+| 8 Kategorien wie gemeldet | 58 % | 0.43 |
+| 5: locker · feucht · trägt · bricht · uneben | 64 % | 0.45 |
+| 4: locker · feucht · Kruste (trägt + bricht) · uneben | 71 % | **0.53** |
+
+Sagt eine Person «trägt», sagt die andere in 48 % auch «trägt» und in 36 % «bricht». Selten bestätigt: locker kantig
+27 %, kleiner Reif 11 %. Uneben (Wind) 51 %, in 33 % sagt die andere Neuschnee.
+
+**Kruste: der Schalter `RF_KEEP_CRUST` an der Saison nachgerechnet** (Mittel Treffer − Fehlalarm über locker, feucht, Kruste/hart)
+
+| Variante | 2024/25 | 2025/26 | Kruste Treffer / Fehlalarm |
+|---|---|---|---|
+| nur Regeln | +0.312 | +0.298 | 67 / 37 · 65 / 37 % |
+| RF allein (`RF_KEEP_CRUST 0`) | +0.335 | +0.335 | 47 / 16 · 47 / 17 % |
+| **App heute** (Regel-Kruste bleibt immer) | +0.287 | +0.270 | 68 / 38 · 67 / 38 % |
+| Regel-Kruste nur bei < 5 cm lockerem Schnee | +0.325 | +0.329 | 56 / 22 · 60 / 24 % |
+| **dazu: sagt der RF «nass», gilt nass** | **+0.339** | **+0.350** | 53 / 20 · 56 / 21 % |
+
+- Gegen heute: +0.052 (95 %: +0.038 bis +0.065) und +0.080 (+0.067 bis +0.092). Die Grenze 5 cm kommt aus jedem der beiden
+  Winter unabhängig heraus. Der Vorrang für «nass» kam nachträglich dazu und ist nicht getrennt gewählt.
+- Die Karte zeigt heute an 44 % der Ziele Kruste, gemeldet ist Kruste an 26 %. Mit der Änderung 28 %.
+- SLF-Profile (vier Winter, der RF kennt sie aus dem Training): +0.13 · +0.09 · +0.15 · +0.15 gegen heute. Unabhängig vom RF: Wo die
+  Regel greift, hat das Profil bei < 5 cm lockerem Schnee im Modell in 52 % der Fälle eine Kruste, ab 5 cm in 28 % (alle Profile 21 %).
+- Mehr Schmelzstunden retten die Regel über 5 cm nicht (jede zusätzliche Grenze fällt im anderen Winter weg).
+- Live 28.–30.12. (26 Meldungen von 6 Personen, 23 Profile): 21 von 49 richtig heute, 20 mit der Änderung, also kein Unterschied.
+
+**Wenn die Karte eine Klasse zeigt: was wurde gemeldet?** (App heute)
+
+| Karte | Anteil der Ziele | gemeldet |
+|---|---|---|
+| fünf Pulverstufen | 24 % | in allen fünf fast gleich: 48–60 % Neuschnee, 19–36 % uneben (Wind) |
+| lockerer Altschnee (kantig) | 7 % | 23 % kantig, 18 % Neuschnee, 24 % Reif |
+| Kruste | 44 % | 41 % Kruste, 40 % locker, 11 % uneben, 9 % feucht |
+| durchgehend hart | 1 % | **4 % hart**, 34 % uneben, 23 % kantig |
+| gesetzt / kompakt | 1 % | 3 % hart, 27 % kantig, 21 % uneben |
+| nass / faul | 5 % | 46 % feucht |
+| Sulz | < 0.1 % | kommt an den Meldezeiten praktisch nicht vor, nicht prüfbar |
+
+**Pulvertiefe** (1977 Profile mit ≥ 3 cm lockerer Auflage): dieselbe der fünf Stufen in 26–29 % (Zufall 20–22 %), halbe aller
+Abweichungen grösser als 11–12 cm, Rangkorrelation 0.20–0.35. Zwei Stufen (Grenze 15 cm): 60–71 % (Zufall 54–60 %).
+
+**Pulver auf Kruste** (3–12 cm locker auf Kruste): in 267 von 3580 Profilen (7.5 %). Das Modell findet 60 von 266 und zeigt es
+332-mal falsch, also stimmt es in 15 % der Fälle. Als eigene Kartenklasse nicht brauchbar, als Meldung schon.
+
+**Trägt oder bricht:** Kein einzelner Modellwert trennt es (AUC 0.45–0.63; lockerer Schnee, Schneehöhe, gefrorene Unterlage,
+Schmelzstunden, Krustendicke, Dichte).
+
+**Schraffur «unsicher»:** Wahrscheinlichkeit der gezeigten Gruppe unter 0.5: 18–20 % der Orte, dort 39–41 % richtig, sonst 60–62 %.
+Über 0.8: 69–77 % richtig. Das Modell weiss also, wo es unsicher ist.
