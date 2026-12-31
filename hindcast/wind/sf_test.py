@@ -329,7 +329,14 @@ def teil6(r, ordner):
             m = h.to_numpy() & (wald == k)
             L.append(f"| {wn} | {zeig(m.sum(), m.sum())} | " + " | ".join(str(zeig((m & (t == j)).sum(), f"{y[m & (t == j)].mean() if (m & (t == j)).any() else 0:.0%} ({int((m & (t == j)).sum())})")) for j in range(4)) + " |")
         L.append("")
-    return L
+    L += ["Zustand der Engine am Meldeort gegen «uneben» (Treffer / Fehlalarm, T−F):", "", "| Höhe | n | im Wald | ohne Wald gerechnet | mit Wald gerechnet |", "|---|---|---|---|---|"]
+    a = [np.isin(E.fleck(r.quelle.to_numpy(), r.spur.to_numpy(), r.E.to_numpy(), r.lee.to_numpy(), wald=x)[0], (E.VERBLASEN, E.ABGETRAGEN, E.WINDGEPRESST)) for x in (0.0, w[z, s])]
+    for name, h in (("1300 bis 1700 m", r.z.between(1300, 1700)), ("1700 bis 2100 m", r.z.between(1700, 2100)), ("über 2100 m", r.z > 2100), ("alle", r.z > 0)):
+        h = h.to_numpy()
+        for wn, m in (("alle", h), ("teils oder dicht", h & (wald > 0))):
+            if (m & y).sum() >= MIN_N:
+                L.append(f"| {name} | {m.sum()} | {wn} | " + " | ".join(f"{x[m & y].mean():.0%} / {x[m & ~y].mean():.0%}, {x[m & y].mean() - x[m & ~y].mean():+.2f}" for x in a) + " |")
+    return L + [""]
 
 
 def main():

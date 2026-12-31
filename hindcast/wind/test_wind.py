@@ -115,9 +115,10 @@ def test_windspur_bleibt_bis_neuschnee_sie_zudeckt():
 
 
 def test_im_wald_bleibt_der_schnee_liegen():
-    t = _sturm(16.0)
-    z = E.fleck(t["quelle"][0, -1], t["spur"][0, -1], np.array([0.7, 0.2, -0.3]), 10.0, wald=1.0)[0]
-    assert (z == E.UNGESTOERT).all()
+    t = _sturm(10.0)                                           # am freien Grat schon deutlich verblasen
+    offen, wald = (E.fleck(t["quelle"][0, -1], t["spur"][0, -1], np.array([0.7, 0.2, -0.3]), 10.0, wald=w) for w in (0.0, 1.0))
+    assert (offen[0] != E.UNGESTOERT).any() and (wald[0] == E.UNGESTOERT).all()
+    assert (wald[1] == 0).all() and (wald[2] < 0.5 * offen[2]).all()
 
 
 def test_ohne_neuschnee_nichts_zu_bewegen():
