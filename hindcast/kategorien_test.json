@@ -1,0 +1,7 @@
+{
+  "_hilfe": "Startet den Kategorien-Test (nur Kennzahlen): meldungen = SF-Teil, profile = Winter der SLF-Profile, z. B. [2024, 2025], pr = Commit einer App-PR (voller SHA), gegen main geprüft.",
+  "lauf": 9,
+  "meldungen": false,
+  "profile": [],
+  "pr": "abd9c7e2356d5d74c29663dbde813a435215b5ca"
+}

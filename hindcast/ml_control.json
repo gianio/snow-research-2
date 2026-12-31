@@ -6,14 +6,15 @@
     2022,
     2023,
     2024,
-    2025
+    2025,
+    2026
   ],
   "train": "2022/23,2023/24,2024/25",
   "test": "2025/26",
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
-  "note": "V1/V8: RF-Karte mit Entscheidungsgewichten direkt gegen die Kartenklasse, balanciert ohne 'none' (Lauf 47549965735, ICON-Werte aus Lauf 47550015608; Schwellen-Kalibrierung schon in Lauf 47567646703)",
+  "note": "Skiklassen-Engine (Ereignis-Logik) gegen ski6 Regeln/RF und LightGBM; Fold A/B; SLF-Profile; Fall Grüsch 13.12.",
   "source_runs": [
-    47549965735
+    49534389246
   ],
   "ml": false,
   "surface_rule": false,
@@ -38,13 +39,25 @@
   "tsurf_check": false,
   "mehrwert": false,
   "lernkurve": false,
-  "icon_hs": true,
-  "kartenklasse": [
-    "c_kt_p120",
-    "c_kt_obs_sw",
-    "c_kt_obs"
-  ],
-  "app_ref": "f2f8950be64c1ffcfed082f7a84821d522b7c39d",
+  "icon_hs": false,
+  "kartenklasse": [],
+  "app_ref": "555bb309469cc1148c40e427abd264b8fcfc58a6",
   "icon_hs_from": 47550015608,
-  "ski6_calib": false
+  "ski6_calib": false,
+  "terrain_eval": false,
+  "schichten": false,
+  "kritik": false,
+  "kritik_exp": "c_kt_p120",
+  "label_rule": false,
+  "field_eval": false,
+  "rerun": 22,
+  "physik_exps": [],
+  "sf_ml": [],
+  "sf_ml_obs": false,
+  "sf_ml_dichte": false,
+  "sf_ml_krusten": false,
+  "sf_ml_spez": false,
+  "sf_ml_assim": false,
+  "sf_ml_rf_ref": "0e9ce32",
+  "ski_engine": true
 }

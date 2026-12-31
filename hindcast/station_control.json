@@ -2,12 +2,7 @@
   "_hilfe": "Kontrollfile für 'Stations-Hindcast' (SNOWPACK an IMIS-Stationen gegen TSS und HS). Ändern und pushen startet den Lauf.",
   "run": true,
   "experiments": [
-    "c_kt_p120",
-    "c_ktn5_fb",
-    "c_kt_schloegl",
-    "c_kt_k06",
-    "c_kt_k10",
-    "c_kt_obs"
+    "r7_rich"
   ],
   "seasons": [
     {
@@ -35,6 +30,12 @@
   "model_ref": "6f11e662947cce7b008ebe0ecff26fac83423662",
   "obs_start": "2022-08-25",
   "obs_end": "2026-07-02",
-  "note": "V6 Oberflächen-Energiebilanz an IMIS-TSS (NEUTRAL 5 min, Schlögl, k 0.6/1.0, gemessener Antrieb) + V9 Schneehöhe SNOWPACK gegen ICON snow_depth; Lauf 2: .met ohne .pro gilt als ok",
-  "rerun": 1
+  "note": "Phase 1, Runde 6: Runde-5-Kombinationen + Neuschneedichte PAHAUT",
+  "merge_runs": [
+    48934537522,
+    48970462131,
+    49018032390,
+    49025265200,
+    49045424420
+  ]
 }

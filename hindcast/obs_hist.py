@@ -25,15 +25,16 @@ from datetime import datetime, timedelta
 
 import numpy as np
 
-QS = ["ta", "rh", "vw", "dw", "sw", "hs", "tss"]
+QS = ["ta", "rh", "vw", "dw", "sw", "hs", "tss", "ilwr", "ts25", "ts50", "ts100", "rswr"]
 SMN_META = "https://data.geo.admin.ch/ch.meteoschweiz.ogd-smn/ogd-smn_meta_stations.csv"
 SMN_URL = "https://data.geo.admin.ch/ch.meteoschweiz.ogd-smn/{a}/ogd-smn_{a}_h_{kind}.csv"
 SMN_COLS = {"ta": "tre200h0", "rh": "ure200h0", "vw": "fkl010h0", "dw": "dkl010h0",
-            "sw": "gre000h0", "hs": "htoauths"}
+            "sw": "gre000h0", "hs": "htoauths", "ilwr": "oli000h0"}
 IMIS_META = "https://measurement-data.slf.ch/imis/stations.csv"
 IMIS_URL = "https://measurement-data.slf.ch/imis/data/by_station/{c}.csv"
 IMIS_COLS = {"ta": "TA_30MIN_MEAN", "rh": "RH_30MIN_MEAN", "vw": "VW_30MIN_MEAN", "dw": "DW_30MIN_MEAN",
-             "hs": "HS", "tss": "TSS_30MIN_MEAN"}
+             "hs": "HS", "tss": "TSS_30MIN_MEAN", "ts25": "TS25_30MIN_MEAN", "ts50": "TS50_30MIN_MEAN",
+             "ts100": "TS100_30MIN_MEAN", "rswr": "RSWR_30MIN_MEAN"}
 IMIS_TAIL = 10_000_000          # Bytes vom Dateiende: ~5 Jahre Halbstundenwerte
 
 # wie variant_a/obs.py (main)

@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: station-hindcast
@@ -31,6 +32,8 @@ jobs:
       model_ref: ${{ steps.c.outputs.model_ref }}
       obs_start: ${{ steps.c.outputs.obs_start }}
       obs_end: ${{ steps.c.outputs.obs_end }}
+      report_run: ${{ steps.c.outputs.report_run }}
+      merge_runs: ${{ steps.c.outputs.merge_runs }}
     steps:
       - uses: actions/checkout@v4
       - id: c
@@ -42,7 +45,12 @@ jobs:
           exps = [e for e in c["experiments"] if e in known]
           n = int(c.get("chunks") or 4)
           cells = [{**s, "chunk": k, "nchunks": n} for s in c["seasons"] for k in range(n)]
-          print(f"run={'true' if c.get('run', True) and exps else 'false'}")
+          rr = str(c.get("report_from_run") or "")
+          # report_from_run: nur die Auswertung neu, Zeilen aus einem früheren Lauf
+          print(f"run={'true' if c.get('run', True) and exps and not rr else 'false'}")
+          print(f"report_run={rr}")
+          # merge_runs: Zeilen früherer Läufe (andere Experimente) zusätzlich in die Auswertung nehmen
+          print(f"merge_runs={' '.join(str(r) for r in (c.get('merge_runs') or []))}")
           print(f"cells={json.dumps(cells)}")
           print(f"exps={' '.join(exps)}")
           print(f"model_ref={c['model_ref']}")
@@ -65,7 +73,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: obs
-          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+          key: obs-hist-v2-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
       - name: Stationsdaten holen
         if: steps.oc.outputs.cache-hit != 'true'
         run: |
@@ -76,7 +84,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: obs
-          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+          key: obs-hist-v2-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
 
   stations:
     needs: [setup, obs]
@@ -97,7 +105,7 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: obs
-          key: obs-hist-v1-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
+          key: obs-hist-v2-${{ needs.setup.outputs.obs_start }}-${{ needs.setup.outputs.obs_end }}
           fail-on-cache-miss: true
       - name: SNOWPACK aus Cache
         id: spcache
@@ -123,7 +131,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: stmeteo
-          key: stforcing-${{ matrix.season }}-${{ matrix.chunk }}of${{ matrix.nchunks }}-${{ needs.setup.outputs.model_ref }}-v1
+          key: stforcing-${{ matrix.season }}-${{ matrix.chunk }}of${{ matrix.nchunks }}-${{ needs.setup.outputs.model_ref }}-v2
       - name: Varianten rechnen
         env:
           SNOWPACK_BIN: ${{ github.workspace }}/snowpack-build/install/bin/snowpack
@@ -152,7 +160,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: stmeteo
-          key: stforcing-${{ matrix.season }}-${{ matrix.chunk }}of${{ matrix.nchunks }}-${{ needs.setup.outputs.model_ref }}-v1
+          key: stforcing-${{ matrix.season }}-${{ matrix.chunk }}of${{ matrix.nchunks }}-${{ needs.setup.outputs.model_ref }}-v2
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -162,7 +170,7 @@ jobs:
 
   report:
     needs: [setup, stations]
-    if: always() && needs.setup.outputs.run == 'true'
+    if: always() && (needs.setup.outputs.run == 'true' || needs.setup.outputs.report_run != '')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -170,13 +178,35 @@ jobs:
         with: {python-version: "3.12"}
       - run: pip install numpy
       - uses: actions/download-artifact@v4
+        if: needs.setup.outputs.report_run == ''
         with: {pattern: "st-*", path: dl, merge-multiple: true}
+      - uses: actions/download-artifact@v4
+        if: needs.setup.outputs.report_run != ''
+        with:
+          pattern: "st-*"
+          path: dl
+          merge-multiple: true
+          run-id: ${{ needs.setup.outputs.report_run }}
+          github-token: ${{ github.token }}
+      - name: Zeilen früherer Läufe dazunehmen ${{ needs.setup.outputs.merge_runs }}
+        if: needs.setup.outputs.merge_runs != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dl
+          for R in ${{ needs.setup.outputs.merge_runs }}; do
+            gh run download "$R" -R "${{ github.repository }}" -p "st-*" -D "dlm/r$R"
+            find "dlm/r$R" -name "st_*.jsonl" | while read -r f; do cp "$f" "dl/$(basename "$f" .jsonl)_r$R.jsonl"; done
+          done
+          rm -rf dlm
       - name: Auswertung
         run: |
           ls dl | head -50
           cat dl/fallback_*.txt 2>/dev/null || true
           python hindcast/station_report.py --rows "dl/st_*.jsonl" --out report
           cat report/station_report.md >> $GITHUB_STEP_SUMMARY
+          python hindcast/physik_stationen.py --rows "dl/st_*.jsonl" --out report
+          cat report/physik_stationen.md >> $GITHUB_STEP_SUMMARY
           { echo; echo "### Abstürze NEUTRAL (Rückfälle)"; cat dl/fallback_*.txt 2>/dev/null; } >> $GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with: {name: station-report, path: report/, retention-days: 90}

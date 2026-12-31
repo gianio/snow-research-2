@@ -1,0 +1,143 @@
+name: Kategorien-Test (nur Kennzahlen)
+
+# Sind die Schneekategorien gut geschnitten? Beobachter-Paare, Krusten-Regel gegen lockeren Schnee,
+# «Pulver auf Kruste» in den SLF-Profilen, eine App-PR gegen main (hindcast/kategorien_test.py).
+# Datenschutz: SF nur aus Secrets und nur im Rechenschritt; Modellzeilen und Profile bleiben auf dem
+# Runner. Ausgegeben werden nur Summen, keine einzelne Meldung, kein einzelnes Profil, kein Artefakt.
+
+on:
+  push:
+    paths: ["hindcast/kategorien_test.json"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: kategorien-test-${{ github.sha }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      meldungen: ${{ steps.p.outputs.meldungen }}
+      profile: ${{ steps.p.outputs.profile }}
+      pr: ${{ steps.p.outputs.pr }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        run: |
+          python3 -c "import json; c=json.load(open('hindcast/kategorien_test.json')); print('meldungen=' + str(bool(c.get('meldungen'))).lower()); print('profile=' + json.dumps(c.get('profile') or [])); print('pr=' + ''.join(x for x in str(c.get('pr') or '') if x in '0123456789abcdef'))" >> "$GITHUB_OUTPUT"
+
+  meldungen:
+    needs: plan
+    if: needs.plan.outputs.meldungen == 'true' || needs.plan.outputs.pr != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: gianio/snow-mapper-v17, ref: 6f11e662947cce7b008ebe0ecff26fac83423662, path: model}
+      - uses: actions/checkout@v4
+        with: {repository: gianio/snow-mapper-v17, ref: 28e77f26e36bdeb6bf0952193e718c86b4b4272a, path: app}
+      - if: needs.plan.outputs.pr != ''
+        uses: actions/checkout@v4
+        with: {repository: gianio/snow-mapper-v17, ref: "${{ needs.plan.outputs.pr }}", path: app_neu}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q numpy pandas scipy scikit-learn requests pdfminer.six pyyaml cryptography
+      - name: Modellzeilen holen und entschlüsseln
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+        run: |
+          mkdir -p dl/out
+          gh run download 49534389246 -R "${{ github.repository }}" -p "model-c_kt_p120-2024-*" -p "model-c_kt_p120-2025-*" -D dl/r
+          find dl/r -name "model_*.tar.gz.enc" | while read -r f; do
+            python hindcast/datafile.py decrypt "$f" "${f%.enc}" && tar -xzf "${f%.enc}" -C "$(dirname "$f")" && rm -f "${f%.enc}" "$f"
+          done
+          n=0; find dl/r -name "model_*.jsonl" | while read -r f; do n=$((n+1)); cp "$f" "dl/out/$(basename "$f" .jsonl)_$n.jsonl"; done
+          ls dl/out | wc -l
+      - name: Beobachter-Paare und Krusten-Regel
+        env:
+          SF1: ${{ secrets.SF1 }}
+          SF2: ${{ secrets.SF2 }}
+          SF3: ${{ secrets.SF3 }}
+          SF4: ${{ secrets.SF4 }}
+          SF5: ${{ secrets.SF5 }}
+          SF6: ${{ secrets.SF6 }}
+          SF7: ${{ secrets.SF7 }}
+          SF8: ${{ secrets.SF8 }}
+          SF9: ${{ secrets.SF9 }}
+          SF10: ${{ secrets.SF10 }}
+          SFX1: ${{ secrets.SFX1 }}
+          SFX2: ${{ secrets.SFX2 }}
+          SFX3: ${{ secrets.SFX3 }}
+          SFX4: ${{ secrets.SFX4 }}
+          SFX5: ${{ secrets.SFX5 }}
+          SFX6: ${{ secrets.SFX6 }}
+          SFX7: ${{ secrets.SFX7 }}
+          SFX8: ${{ secrets.SFX8 }}
+          SFX9: ${{ secrets.SFX9 }}
+          SFX10: ${{ secrets.SFX10 }}
+          SFX11: ${{ secrets.SFX11 }}
+          SFX12: ${{ secrets.SFX12 }}
+          SFX13: ${{ secrets.SFX13 }}
+          SFX14: ${{ secrets.SFX14 }}
+          SFX15: ${{ secrets.SFX15 }}
+          SFX16: ${{ secrets.SFX16 }}
+          SFX17: ${{ secrets.SFX17 }}
+          SFX18: ${{ secrets.SFX18 }}
+          SFX19: ${{ secrets.SFX19 }}
+          SFX20: ${{ secrets.SFX20 }}
+          TEILE: ${{ needs.plan.outputs.meldungen == 'true' && 'sf' || '' }} ${{ needs.plan.outputs.pr != '' && 'pr' || '' }}
+        run: |
+          for t in $TEILE; do
+            python -u hindcast/kategorien_test.py "$t" --model-dir model --app-dir app --app-neu app_neu --exp "dl/out/model_c_kt_p120_*.jsonl" | tee k.md
+            cat k.md >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  profile:
+    needs: plan
+    if: needs.plan.outputs.profile != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: {jahr: "${{ fromJSON(needs.plan.outputs.profile) }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: gianio/snow-mapper-v17, ref: 6f11e662947cce7b008ebe0ecff26fac83423662, path: model}
+      - uses: actions/checkout@v4
+        with: {repository: gianio/snow-mapper-v17, ref: 28e77f26e36bdeb6bf0952193e718c86b4b4272a, path: app}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q numpy pandas scipy scikit-learn requests pdfminer.six pyyaml cryptography
+      - name: Modellzeilen holen und entschlüsseln
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+        run: |
+          mkdir -p dl/out
+          gh run download 49534389246 -R "${{ github.repository }}" -p "model-c_kt_p120-${{ matrix.jahr }}-*" -D dl/r
+          find dl/r -name "model_*.tar.gz.enc" | while read -r f; do
+            python hindcast/datafile.py decrypt "$f" "${f%.enc}" && tar -xzf "${f%.enc}" -C "$(dirname "$f")" && rm -f "${f%.enc}" "$f"
+          done
+          n=0; find dl/r -name "model_*.jsonl" | while read -r f; do n=$((n+1)); cp "$f" "dl/out/$(basename "$f" .jsonl)_$n.jsonl"; done
+          ls dl/out | wc -l
+      - name: Gelesene Profile holen und entschlüsseln (aus demselben Lauf, kein Zugriff auf den SLF-Dienst)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROFILE_DATA_KEY: ${{ secrets.PROFILE_DATA_KEY }}
+        run: |
+          mkdir -p dl/p data
+          gh run download 49534389246 -R "${{ github.repository }}" -n "schneeprofile-${{ matrix.jahr }}-verschluesselt" -D dl/p
+          f=$(find dl/p -name "*.tar.gz.enc" | head -1)
+          python hindcast/datafile.py decrypt "$f" dl/p/p.tar.gz && tar -xzf dl/p/p.tar.gz -C dl/p && rm -f "$f" dl/p/p.tar.gz
+          cp "$(find dl/p -name "profiles_${{ matrix.jahr }}.jsonl" | head -1)" data/ && wc -l < data/profiles_${{ matrix.jahr }}.jsonl
+      - name: Pulver auf Kruste und Krusten-Regel
+        run: |
+          python -u hindcast/kategorien_test.py profile --model-dir model --app-dir app --exp "dl/out/model_c_kt_p120_*.jsonl" --profiles data/profiles_${{ matrix.jahr }}.jsonl | tee k.md
+          cat k.md >> "$GITHUB_STEP_SUMMARY"
