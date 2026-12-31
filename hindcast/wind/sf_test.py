@@ -59,12 +59,17 @@ def meldungen(probe, ab, bis):
     return g.sort_values("k").reset_index(drop=True)
 
 
-def merkmale(g, s, D, EA, Z, S):
-    """Engine an jedem Ort der Meldungen; eine Zeile je Meldung."""
+def orte(g, Z):
+    """Meldungen ab 1000 m mit Lage (LV95) und Höhe aus dem 50-m-Raster."""
     g = g.copy()
     g["e"], g["n"] = G.punkte_lv95(g.lon, g.lat)
     g["z"] = G.bilinear(Z, g.e, g.n)
-    g = g[np.isfinite(g.z) & (g.z > 1000)].reset_index(drop=True)
+    return g[np.isfinite(g.z) & (g.z > 1000)].reset_index(drop=True)
+
+
+def merkmale(g, s, D, EA, Z, S, haken=None):
+    """Engine an jedem Ort der Meldungen; eine Zeile je Meldung. haken: rechnet je Tagesblock mit denselben Reihen weiter."""
+    g = g.copy()
     Ea = np.stack([G.bilinear(S[i], g.e, g.n) for i in range(4)], 1)
     sx = G.sx_punkte(Z, g.e, g.n, laengen=(300, 1000))
     q, dw = F.antrieb(D["vw"]), D["dw"]
@@ -89,6 +94,8 @@ def merkmale(g, s, D, EA, Z, S):
         mitt = lambda X: (ws @ np.nan_to_num(X)) / np.maximum(ws @ np.isfinite(X), 1e-9)
         P, T = mitt(pp), mitt(tt) - 0.0065 * z_[:, None]
         r = E.reihe(P, T, Q)
+        if haken is not None:
+            haken(g, ix, k0, g.k.to_numpy()[ix] - k0, P, T, Q)
         # Windspuren: bleiben, bis Neuschnee sie zudeckt oder sie verblassen
         b = np.where(r["dran"] * r["bewegt"] >= E.CM_SPUERBAR, r["bewegt"], 0.0)
         Es = F.exposition(Ea[ix].T, np.degrees(np.arctan2((Q * np.sin(np.radians(ri))).sum(1), (Q * np.cos(np.radians(ri))).sum(1))) % 360)
@@ -296,7 +303,7 @@ def main():
     s, EA = daten.lage(s, Z, S)
     print(f"{len(s)} Stationen, davon {int(s.frei.sum())} frei im Wind, {int(s.schneefeld.sum())} Schneefelder; {time.time() - t0:.0f} s", flush=True)
     g = meldungen(a.probe, a.ab, a.bis)
-    g = merkmale(g, s, D, EA, Z, S)
+    g = merkmale(orte(g, Z), s, D, EA, Z, S)
     r = zeilen(g)
     print(f"{len(g)} Orte und Zeiten gerechnet, nächste Gratstation im Median {g.km.median():.0f} km; {time.time() - t0:.0f} s", flush=True)
     L, _ = teil1(r)
