@@ -29,6 +29,7 @@ import daten  # noqa: E402
 import engine as E  # noqa: E402
 import feld as F  # noqa: E402
 import gelaende as G  # noqa: E402
+import muster  # noqa: E402
 
 CATS = ["LOOSE_NEW_SNOW", "LOOSE_FACETS", "SURFACE_HOAR_SMALL", "SURFACE_HOAR_LARGE", "MOIST", "HARD", "BREAKABLE", "UNEVEN"]
 DE = ["locker neu", "locker kantig", "Reif klein", "Reif gross", "feucht", "trägt", "bricht", "uneben"]
@@ -70,8 +71,11 @@ def orte(g, Z):
 def merkmale(g, s, D, EA, Z, S, haken=None):
     """Engine an jedem Ort der Meldungen; eine Zeile je Meldung. haken: rechnet je Tagesblock mit denselben Reihen weiter."""
     g = g.copy()
-    Ea = np.stack([G.bilinear(S[i], g.e, g.n) for i in range(4)], 1)
-    sx = G.sx_punkte(Z, g.e, g.n, laengen=(300, 1000))
+    g["E"] = G.bilinear(S.mean(0), g.e, g.n)                  # Exposition ohne Windrichtung
+    zelle = lambda a: muster.am_ort(a, g.e, g.n)
+    g["fang"] = zelle(muster.lesen()) if muster.KARTE.exists() else np.nan
+    g["fang"] = np.where(np.isfinite(g.fang), g.fang, muster.aus_exposition(g.E))
+    neig, hang = (zelle(a) for a in G.neigung(Z))
     q, dw = F.antrieb(D["vw"]), D["dw"]
     frei, sf = s.frei.to_numpy(), s.schneefeld.to_numpy()
     p = daten.neuschnee(D["hs"])
@@ -98,8 +102,7 @@ def merkmale(g, s, D, EA, Z, S, haken=None):
             haken(g, ix, k0, g.k.to_numpy()[ix] - k0, P, T, Q)
         # Windspuren: bleiben, bis Neuschnee sie zudeckt oder sie verblassen
         b = np.where(r["dran"] * r["bewegt"] >= E.CM_SPUERBAR, r["bewegt"], 0.0)
-        Es = F.exposition(Ea[ix].T, np.degrees(np.arctan2((Q * np.sin(np.radians(ri))).sum(1), (Q * np.cos(np.radians(ri))).sum(1))) % 360)
-        bf = E.anteil_am_fleck(b, Es[:, None])
+        bf = E.anteil_am_fleck(b, g.E.to_numpy()[ix][:, None])
         N = [np.zeros(len(ix)) for _ in NARBE]
         Nf = np.zeros(len(ix))
         zeit = g.k.to_numpy()[ix] - k0
@@ -130,10 +133,7 @@ def merkmale(g, s, D, EA, Z, S, haken=None):
                 A["km"][o] = d[j, nah[j]]
     for k, v in A.items():
         g[k] = v
-    a = g.richtung.to_numpy(float)
-    g["E"] = F.exposition(Ea.T, a)
-    pick = lambda L, x: sx[L][np.arange(n), (np.round(x / 10) % 36).astype(int)]
-    g["lee"], g["sx300"] = pick(1000, a) - pick(1000, a + 180), pick(300, a)
+    g["lee"] = E.hang_im_wind(neig, hang, g.richtung)
     g["bewegt_fleck"], g["spur_fleck"] = E.anteil_am_fleck(g.bewegt, g.E), E.anteil_am_fleck(g.spur, g.E)
     return g
 
@@ -192,7 +192,7 @@ def teil1(r):
     log = lambda c: np.log(np.maximum(r[c], 0) + {"q24": 20, "q48": 20}.get(c, 0.5))
     gross = np.stack([log("q24"), log("q48"), log("dran"), r.bewegt, log("frisch"), r.narbe2, r.narbe0, log("neu24"), log("neu72"), r.ta, r.z / 1000,
                       r.t.dt.dayofyear.map(lambda d: d if d < 200 else d - 365) / 100], 1)
-    fein = np.c_[gross, r.E, r.lee / 20, r.sx300 / 20, r.bewegt_fleck, r.narbe_fleck]
+    fein = np.c_[gross, r.E, r.fang, r.lee, r.bewegt_fleck, r.narbe_fleck]
     seite = np.c_[fein, r.seite.eq("north"), r.seite.eq("south"), r.lee_seite, r.lee_seite * r.bewegt]
     for name, M in (("gelernt: nur Wetter an der Höhe", gross), ("  dazu Gelände am Fleck (50 m)", fein), ("  dazu Seite Nord/Süd und Lee/Luv", seite)):
         for art in ("Formel", "Bäume"):
@@ -221,9 +221,12 @@ def teil1(r):
 
 def teil2(r):
     L = ["", "## 2. Was melden Leute, wo die Engine einen Zustand sagt?", ""]
-    lee = np.where(r.seite == "flat", 0.0, 20 * r.lee_seite)
-    for titel, Ex, le in (("Fleck aus der 50-m-Karte (Exposition und Lee am Meldeort)", r.E, r.lee), ("nur grob: Schneefeld (E = 0), Seite im Lee oder Luv", 0.0 * r.E, lee), ("nur grob: freier Grat (E = 0.7)", 0.0 * r.E + 0.7, 0 * lee)):
-        z, _, _ = E.fleck(r.quelle.to_numpy(), r.spur.to_numpy(), np.asarray(Ex, float), np.asarray(le, float))
+    seite, null = np.where(r.seite == "flat", 0.0, r.lee_seite), np.zeros(len(r))
+    for titel, Ex, fa, le in (("Fleck aus der 50-m-Karte (Exposition, Fang und Lee am Meldeort)", r.E, r.fang, r.lee),
+                              ("dito, Lee und Luv nach der gemeldeten Seite (Hang 30 Grad)", r.E, r.fang, seite),
+                              ("dito, Fang nur aus der Exposition geschätzt", r.E, None, r.lee),
+                              ("nur grob: Schneefeld (E = 0), Seite im Lee oder Luv", null, null, seite), ("nur grob: freier Grat (E = 0.7)", null + 0.7, None, null)):
+        z, _, _ = E.fleck(r.quelle.to_numpy(), r.spur.to_numpy(), np.asarray(Ex, float), None if fa is None else np.asarray(fa, float), np.asarray(le, float))
         L += [f"**{titel}**", "", "| Engine | n | " + " | ".join(DE) + " |", "|---|---|" + "---|" * 8]
         for k, name in enumerate(E.NAMEN):
             m = z == k
@@ -271,7 +274,7 @@ def teil3(r):
     L = ["", "## 3. Bringt das Gelände am Fleck (50 m) etwas?", "",
          "Paare vom selben Tag, gleiche Seite, 150 m bis 10 km auseinander, höchstens 200 m Höhenunterschied; eine Meldung nennt das Ziel, die andere nicht. "
          "Wie oft hat die Ziel-Meldung den höheren Wert? 50 % = Zufall. In Klammern der Bereich (90 %) über Tage gezogen.", "",
-         "| Ziel | Paare | Tage | Exposition E | Lee-Schutz | Schutz 300 m | Höhe |", "|---|---|---|---|---|---|---|"]
+         "| Ziel | Paare | Tage | Exposition E | Fang (feste Karte) | Lee am Hang | Höhe |", "|---|---|---|---|---|---|---|"]
     rg = np.random.default_rng(0)
     for name, ziel, gegen, wind in (("uneben, alle Tage", UNEBEN, None, 0), ("uneben, nach starkem Wind", UNEBEN, None, 0.4), ("uneben statt locker, nach starkem Wind", UNEBEN, [0, 1, 2, 3], 0.4),
                                     ("trägt statt locker, nach starkem Wind", TRAEGT, [0, 1, 2, 3], 0.4), ("locker neu, nach starkem Wind", LOCKER, None, 0.4)):
@@ -283,7 +286,7 @@ def teil3(r):
         tag = (q.k.to_numpy() // 24)[a]
         ut, inv = np.unique(tag, return_inverse=True)
         zelle = []
-        for c in ("E", "lee", "sx300", "z"):
+        for c in ("E", "fang", "lee", "z"):
             x = q[c].to_numpy(float)
             v = (x[a] > x[b]) + 0.5 * (x[a] == x[b])
             # jeder Tag zählt mit höchstens 20 Paaren, sonst bestimmen wenige Tage alles

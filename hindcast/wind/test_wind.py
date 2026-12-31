@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import engine as E  # noqa: E402
 import feld as F  # noqa: E402
 import gelaende as G  # noqa: E402
+import muster as M  # noqa: E402
 
 
 def _grat(achse="ns", n=240, h=300.0, breite=300.0):
@@ -76,8 +77,8 @@ def _sturm(u, stunden=24, neu=20.0, ta=-6.0):
     return E.reihe(p[None], np.full((1, n), ta), q[None])
 
 
-def _am(r, e, lee=0.0):
-    return E.fleck(r["quelle"][0, -1], r["spur"][0, -1], e, lee)
+def _am(r, e, lee=0.0, fang=None):
+    return E.fleck(r["quelle"][0, -1], r["spur"][0, -1], e, fang, lee)
 
 
 def test_kein_wind_ungestoert():
@@ -87,7 +88,7 @@ def test_kein_wind_ungestoert():
 
 def test_sturm_vier_zustaende():
     t = _sturm(16.0)
-    z, ab, _ = _am(t, np.array([1.2, 0.71, 0.2, -0.3]), np.array([0.0, 0.0, 0.0, 10.0]))
+    z, ab, _ = _am(t, np.array([1.2, 0.71, 0.2, -0.3]), np.array([0.0, 0.0, 0.0, 0.5]))
     assert z[0] == z[1] == E.ABGETRAGEN
     assert z[2] in (E.WINDGEPRESST, E.VERBLASEN)
     assert z[3] == E.ABGELAGERT and ab[3] >= 5
@@ -156,9 +157,61 @@ def test_kurze_formel_trifft_die_volle_rechnung():
     assert np.allclose(E.anteil_am_fleck(grat["bewegt"][0], F.E0), grat["bewegt"][0], atol=1e-5)
 
 
-def test_netto_vorzeichen():
-    assert E.netto(0.8) == -1 and E.netto(0.07) == 0 and E.netto(-0.4) == E.GEWINN
-    assert E.netto(0.07, 20) > 0 > E.netto(0.07, -20)
+def test_netto_kuppe_mulde_lee_luv():
+    assert E.netto(-1.0) < E.netto(0.0) == 0 < E.netto(0.8)
+    assert E.netto(0.0, 1.0) == E.LEE and E.netto(0.0, -1.0) == -E.LEE
+    assert E.netto(0.0, 0.5) == E.LEE / 2 and E.netto(0.0, 3.0) == E.LEE            # linear, ab 30 Grad gleich
+    assert E.netto(-5.0) == E.NETTO_MIN and E.netto(5.0) == E.NETTO_MAX
+
+
+def test_hang_im_wind():
+    assert abs(E.hang_im_wind(30.0, 90.0, 270.0) - 1) < 1e-9                       # Westwind, Hang schaut nach Osten: Lee
+    assert abs(E.hang_im_wind(30.0, 270.0, 270.0) + 1) < 1e-9
+    assert abs(E.hang_im_wind(30.0, 180.0, 270.0)) < 1e-9 and E.hang_im_wind(0.0, 90.0, 270.0) == 0
+
+
+def test_fang_aus_exposition_faellt():
+    f = M.aus_exposition(np.linspace(-0.8, 1.2, 41))
+    assert (np.diff(f) <= 0).all() and abs(M.aus_exposition(0.0)) < 0.05 and M.aus_exposition(F.E0) <= -0.95
+
+
+def test_steiler_leehang_bekommt_triebschnee_luv_wird_gepresst():
+    quelle, spur, E0 = 28.0, 0.9, np.zeros(3)
+    z, cm, _ = E.fleck(quelle, spur, E0, np.zeros(3), E.hang_im_wind(38.0, np.array([135.0, 315.0, 45.0]), 315.0))      # Nordwestwind
+    assert list(z) == [E.ABGELAGERT, E.WINDGEPRESST, E.WINDGEPRESST] and abs(cm[0] - E.LEE * quelle) < 1e-6
+
+
+def test_abgetragen_heisst_neuschnee_mehrheitlich_weg():
+    # gleiche Kuppe, gleiche Spur am Fleck: ist am Grat nur gut die Hälfte unterwegs, fehlt am Fleck noch keine Hälfte
+    z = [E.zustand(0.7, g, 10.0, -0.8)[0] for g in (0.55, 0.90)]
+    assert z == [E.WINDGEPRESST, E.ABGETRAGEN]
+
+
+def test_fehlender_fang_wird_ersetzt():
+    a = E.fleck(20.0, 0.8, np.array([0.8, -0.4]))
+    b = E.fleck(20.0, 0.8, np.array([0.8, -0.4]), np.array([np.nan, np.nan]))
+    assert all(np.array_equal(x, y) for x, y in zip(a, b)) and list(a[0]) == [E.ABGETRAGEN, E.ABGELAGERT]
+
+
+def test_formwerte_kuppe_und_mulde():
+    y, x = np.mgrid[0:800, 0:800] * 10.0
+    berg = 60 * np.exp(-((x - 2500) ** 2 + (y - 4000) ** 2) / 200 ** 2) - 60 * np.exp(-((x - 5500) ** 2 + (y - 4000) ** 2) / 200 ** 2)
+    z = (2000 + berg).astype(np.float32)
+    X = M.formwerte(z, M.wellen(M.block(z, 5), 50.0, M.BAENDER_50))
+    assert len(X) == 24 and all(v.shape == (160, 160) and np.isfinite(v).all() for v in X.values())
+    kuppe, mulde = (80, 50), (80, 110)
+    assert X["b_200"][kuppe] > 0 > X["b_200"][mulde] and X["w300_mit"][kuppe] < -5 < 5 < X["w300_mit"][mulde]
+    d = {k: np.rot90(v) for k, v in X.items()}                                     # Drehen des Geländes ändert nichts
+    r_ = M.formwerte(np.rot90(z).copy(), M.wellen(M.block(np.rot90(z), 5), 50.0, M.BAENDER_50))
+    assert all(np.abs(d[k] - r_[k])[20:-20, 20:-20].max() < 0.05 * max(1.0, np.abs(d[k]).max()) for k in X)
+
+
+def test_karte_schreiben_und_lesen(tmp_path):
+    f = np.array([[np.nan, -1.23], [0.0, 1.51]], np.float32)
+    M.schreiben(f, tmp_path / "k.png")
+    g = M.lesen(tmp_path / "k.png")
+    assert np.isnan(g[0, 0]) and np.allclose(g[[0, 1, 1], [1, 0, 1]], [-1.2, 0.0, 1.5], atol=0.051)
+    assert np.isnan(M.am_ort(g, G.X0 + 25, G.Y1 - 25)) and M.am_ort(g, G.X0 + 25, G.Y1 - 75) == 0
 
 
 def test_gelaende_sx_und_neigung():
@@ -168,8 +221,18 @@ def test_gelaende_sx_und_neigung():
     assert G.sx_raster(Z, 90.0, 300)[50, 50] > 20 > -20 > G.sx_raster(Z, 270.0, 300)[50, 50]
 
 
+def test_karte_im_repo():
+    g = M.lesen()
+    m = np.isfinite(g)
+    assert g.shape == (4600, 7200) and 7e6 < m.sum() < 8e6 and abs(g[m].mean()) < 0.1
+    assert 0.02 < (g[m] < -0.55).mean() < 0.12 and 0.02 < (g[m] > 0.55).mean() < 0.12
+
+
 if __name__ == "__main__":
+    import inspect
+    import tempfile
     for k, f in list(globals().items()):
         if k.startswith("test_"):
-            f()
+            with tempfile.TemporaryDirectory() as o:
+                f(*([Path(o)] if inspect.signature(f).parameters else []))
             print("ok", k)

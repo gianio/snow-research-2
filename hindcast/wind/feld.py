@@ -2,7 +2,10 @@
 
   1. stroemung(Z)      Wie stark beschleunigt das Gelände den Wind? Vier Achsen (N-S, NO-SW, O-W, SO-NW),
                        lineare Umströmung (Jackson & Hunt). > 0 Kuppe/Grat quer zum Wind, < 0 Mulde.
-  2. exposition()      E an einem Ort für die Windrichtung. Freie Gratstation im Mittel E0 = 0.71, Schneefeld 0.
+                       Gebraucht wird das Mittel der vier Achsen, eine einzige feste Karte E: an Stationen, am
+                       Ausapern und an Schneehöhen ist sie so gut oder besser als E in Windrichtung.
+  2. exposition()      E für eine bestimmte Windrichtung (zum Vergleichen).
+                       Freie Gratstation im Mittel E0 = 0.71, Schneefeld 0.
   3. transport()       q = max(u - 5 m/s, 0)³ jeder Station, auf Gelände und Höhe des Zielorts umgerechnet,
                        dann nach Abstand gemittelt. Mittel von q, nicht von u: Böen am Grat zählen mit.
   4. richtung()        Woher der verfrachtende Wind kommt (mit q gewichtet).

@@ -12,10 +12,11 @@ Stundenschritt:
            (kalt langsam, um 0 Grad in Stunden) und ist nach Regen, Schmelzen oder Sonnenkruste gebunden.
   bewegt   davon hat der Wind verfrachtet: Anteil 1 - exp(-0.003 q^0.6) je Stunde
   spur     dieser Anteil, wie man ihn noch sieht: Windspuren bleiben Tage, bis Neuschnee sie zudeckt
-  netto    Gewinn oder Verlust am Fleck: exponiert minus, Mulde und Lee plus
+  netto    Gewinn oder Verlust am Fleck: Kuppe minus, Mulde plus (feste Karte «Fang»), Hang im Lee plus, im Luv minus
 
 Damit braucht die App je Wetterpunkt, Höhenband und Stunde nur zwei Zahlen (quelle, spur) und die Windrichtung
-(`reihe`). Den Fleck machen zwei feste 50-m-Karten daraus (`fleck`): Exposition E und Lee-Schutz je Windachse.
+(`reihe`). Den Fleck machen zwei feste Karten daraus (`fleck`): Exposition E (wie stark weht es hier) und Fang
+(was bleibt hier liegen, muster.py). Lee und Luv kommen aus Neigung und Hangrichtung, die hat die App schon.
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from dataclasses import dataclass
 import numpy as np
 
 import feld
+import muster
 
 UNGESTOERT, VERBLASEN, ABGETRAGEN, WINDGEPRESST, ABGELAGERT = range(5)
 NAMEN = ("ungestört", "verblasen", "abgetragen", "windgepresst", "abgelagert")
@@ -32,18 +34,17 @@ NAMEN = ("ungestört", "verblasen", "abgetragen", "windgepresst", "abgelagert")
 K, HOCH = 0.003, 0.6                               # Anteil je Stunde = 1 - exp(-K q^HOCH)
 TAU_LOSE_H = 48.0                                  # so lange bleibt Neuschnee bei -6 Grad lose
 TAU_FRISCH_H = 18.0                                # so lange gilt verfrachteter Schnee als frisch
-# geeicht am Ausapern (Satellit, 14 Region-Winter): Kuppen zuerst, geschützte Zellen zuletzt
-E_NULL, E_VOLL, E_MULDE = 0.07, 0.50, -0.25        # netto 0, voller Verlust, voller Gewinn
-GEWINN = 0.35                                      # Mulde: cm Gewinn je cm, der in der Gegend bewegt wird
-LEE = 0.35                                         # Lee-Schutz 20 Grad: dito. Richtung im Bulletin bestätigt,
-                                                   # am einzelnen 50-m-Hang nicht nachweisbar (ergebnisse.md)
+# geeicht an gemessenen Schneehöhen (Flugzeug, Davos, 10 Winter): so viele cm je cm, der in der Gegend bewegt wird,
+# bekommt ein Hang von 30 Grad genau im Lee dazu und verliert er genau im Luv; linear mit dem Gefälle in Windrichtung
+LEE = 0.4
+NETTO_MIN, NETTO_MAX = -1.3, 1.6
 # geeicht an 165 846 Meldungen zur Schneeoberfläche (7 Winter): so lange melden Leute noch «uneben»
 TAU_SPUR_H, SPUR_CM = 96.0, 10.0                   # verblasst in 4 Tagen oder unter 10 cm Neuschnee (e-fach)
 # Grenzen der Zustände
 ANTEIL_WENIG, ANTEIL_VIEL = 0.30, 0.60             # Windspur am Fleck: ab 0.3 melden doppelt so viele «uneben» wie sonst,
                                                    # ab 0.6 mehr Leute «uneben» als «locker» (ergebnisse.md)
 CM_SPUERBAR, CM_ABLAGERUNG = 1.0, 5.0
-E_KUPPE = 0.35
+FEHLT = 0.5                                        # abgetragen: mindestens die Hälfte des Neuschnees ist weg
 
 
 def alterung(ta):
@@ -83,24 +84,32 @@ def stunde(v: Vorrat, neu_cm, ta, q, gebunden=False):
     return v
 
 
-def netto(E, lee=0.0):
-    """cm Gewinn (+) oder Verlust (-) je cm bewegtem Schnee. E: Exposition, lee: Sx(Luv) - Sx(Lee) in Grad, 1000 m."""
-    g = np.interp(np.asarray(E, float), [E_MULDE, E_NULL, E_VOLL], [GEWINN, 0.0, -1.0])
-    return np.clip(g + LEE * np.clip(np.asarray(lee, float) / 20.0, -1.0, 1.0), -1.0, 1.0)
+def hang_im_wind(neigung, hangrichtung, wind):
+    """Lee (+) oder Luv (-) am Hang: Gefälle in Windrichtung, 1 = 30 Grad steil und genau im Lee.
+    neigung in Grad; hangrichtung: wohin der Hang schaut; wind: woher er kommt (beide Grad ab Nord)."""
+    g = np.tan(np.radians(np.asarray(neigung, float))) / np.tan(np.radians(30.0))
+    return -g * np.cos(np.radians(np.asarray(hangrichtung, float) - np.asarray(wind, float)))
 
 
-def zustand(spur, quelle, E, lee=0.0):
+def netto(fang, lee=0.0):
+    """cm Gewinn (+) oder Verlust (-) je cm bewegtem Schnee. fang: feste Karte (muster.py), lee: hang_im_wind."""
+    return np.clip(np.asarray(fang, float) + LEE * np.clip(np.asarray(lee, float), -1.0, 1.0), NETTO_MIN, NETTO_MAX)
+
+
+def zustand(spur, spur_grat, quelle, n):
     """(Zustand, Ablagerung in cm) je Fleck.
 
-    spur     Windspur am Fleck selbst, 0..1
-    quelle   cm, die in der Gegend (freier Grat) verfrachtet wurden: Nachschub für Mulden und Lee
+    spur       Windspur am Fleck selbst, 0..1
+    spur_grat  Windspur am freien Grat: Anteil des Neuschnees, der in der Gegend unterwegs war
+    quelle     cm, die in der Gegend verfrachtet wurden: Nachschub für Mulden und Lee
+    n          Gewinn oder Verlust am Fleck je cm bewegtem Schnee (netto)
     """
-    spur, quelle, E = np.broadcast_arrays(*(np.asarray(x, float) for x in (spur, quelle, E)))
-    ablage = np.maximum(netto(E, lee), 0.0) * quelle
+    spur, spur_grat, quelle, n = np.broadcast_arrays(*(np.asarray(v, float) for v in (spur, spur_grat, quelle, n)))
+    ablage = np.maximum(n, 0.0) * quelle
     z = np.full(spur.shape, UNGESTOERT, np.int8)
     z = np.where(spur >= ANTEIL_WENIG, VERBLASEN, z)
     z = np.where(spur >= ANTEIL_VIEL, WINDGEPRESST, z)
-    z = np.where((spur >= ANTEIL_VIEL) & (E >= E_KUPPE), ABGETRAGEN, z)
+    z = np.where((spur >= ANTEIL_VIEL) & (-n * spur_grat >= FEHLT), ABGETRAGEN, z)
     z = np.where(ablage >= CM_ABLAGERUNG, ABGELAGERT, z)
     return z.astype(np.int8), ablage
 
@@ -136,11 +145,17 @@ def anteil_am_fleck(bewegt_grat, E, dz=0.0):
     return 1.0 - np.clip(1.0 - np.asarray(bewegt_grat, float), 1e-6, 1.0) ** x
 
 
-def fleck(quelle, spur_grat, E, lee=0.0, dz=0.0):
-    """Die 50-m-Karte: (Zustand, Ablagerung cm, Windspur am Fleck) für beliebig viele Flecken.
+def fleck(quelle, spur_grat, E, fang=None, lee=0.0, dz=0.0):
+    """Die Karte: (Zustand, Ablagerung cm, Windspur am Fleck) für beliebig viele Flecken.
+
+    E      Exposition ohne Windrichtung (feld.stroemung, Mittel der vier Achsen)
+    fang   feste Karte (muster.lesen); fehlt sie, wird sie aus E geschätzt
+    lee    hang_im_wind(Neigung, Hangrichtung, Wind)
 
     Kein Abzug für Wald: in bewaldeten 100-m-Feldern melden Leute nach Wind im gleichen Verhältnis öfter «uneben»
     wie im Offenen (sie fahren in Lichtungen); ein Abzug kostet dort zwei Drittel der Treffer (ergebnisse.md)."""
+    ersatz = muster.aus_exposition(E)
+    fang = ersatz if fang is None else np.where(np.isfinite(fang), fang, ersatz)
     b = anteil_am_fleck(spur_grat, E, dz)
-    z, ablage = zustand(b, quelle, E, lee)
+    z, ablage = zustand(b, spur_grat, quelle, netto(fang, lee))
     return z, ablage, b
