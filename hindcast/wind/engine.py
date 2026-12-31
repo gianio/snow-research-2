@@ -1,0 +1,136 @@
+"""Wind-Engine: was hat der Wind an einem Fleck mit dem Schnee gemacht?
+
+Fünf Zustände, wie man sie auf Ski erlebt:
+  0 UNGESTOERT    Wind hat höchstens wenig bewegt, der Schnee liegt, wie er gefallen ist
+  1 VERBLASEN     ein Teil ist weg, uneben, wechselhaft
+  2 ABGETRAGEN    exponierte Stelle, Neuschnee weitgehend weg, alte harte Oberfläche
+  3 WINDGEPRESST  nicht weg, aber vom Wind gepackt: Platte oder Deckel, kaum loser Schnee
+  4 ABGELAGERT    frischer Triebschnee ist dazugekommen
+
+Stundenschritt mit drei Vorräten in cm:
+  lose     loser Schnee, den der Wind bewegen kann. Neuschnee kommt dazu; er altert je nach Temperatur
+           (kalt langsam, um 0 Grad in Stunden) und ist nach Regen, Schmelzen oder Sonnenkruste gebunden.
+  bewegt   davon hat der Wind in letzter Zeit verfrachtet: Anteil 1 - exp(-0.003 q^0.6) je Stunde
+  netto    Gewinn oder Verlust am Fleck: exponiert minus, Mulde und Lee plus
+
+Damit braucht die App je Wetterpunkt, Höhenband und Stunde nur drei Zahlen und die Windrichtung (`reihe`).
+Den Fleck machen zwei feste 50-m-Karten daraus (`fleck`): Exposition E und Lee-Schutz je Windachse.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+import feld
+
+UNGESTOERT, VERBLASEN, ABGETRAGEN, WINDGEPRESST, ABGELAGERT = range(5)
+NAMEN = ("ungestört", "verblasen", "abgetragen", "windgepresst", "abgelagert")
+
+# geeicht am Lawinenbulletin (Triebschnee ja/nein, 61 174 Region-Abende, Grenze aus anderen Wintern)
+K, HOCH = 0.003, 0.6                               # Anteil je Stunde = 1 - exp(-K q^HOCH)
+TAU_LOSE_H = 48.0                                  # so lange bleibt Neuschnee bei -6 Grad lose
+TAU_FRISCH_H = 18.0                                # so lange gilt verfrachteter Schnee als frisch
+# geeicht am Ausapern (Satellit, 14 Region-Winter): Kuppen zuerst, geschützte Zellen zuletzt
+E_NULL, E_VOLL, E_MULDE = 0.07, 0.50, -0.25        # netto 0, voller Verlust, voller Gewinn
+GEWINN = 0.35                                      # Mulde: cm Gewinn je cm, der in der Gegend bewegt wird
+LEE = 0.35                                         # Lee-Schutz 20 Grad: dito. Richtung im Bulletin bestätigt,
+                                                   # am einzelnen 50-m-Hang nicht nachweisbar (ergebnisse.md)
+# Grenzen der Zustände
+ANTEIL_WENIG, ANTEIL_VIEL = 0.15, 0.70             # verfrachteter Anteil des losen Schnees
+CM_SPUERBAR, CM_ABLAGERUNG = 1.0, 5.0
+E_KUPPE = 0.35
+
+
+def alterung(ta):
+    """Anteil des losen Schnees, der nach einer Stunde noch lose ist (Lufttemperatur in Grad)."""
+    f = np.interp(np.asarray(ta, float), [-12.0, -6.0, -2.0, 0.5, 3.0], [1.4, 1.0, 0.55, 0.25, 0.10])
+    return np.exp(-1.0 / np.maximum(TAU_LOSE_H * f, 2.0))
+
+
+def anteil(q):
+    """Anteil des losen Schnees, den der Wind in dieser Stunde bewegt."""
+    return 1.0 - np.exp(-K * np.maximum(np.nan_to_num(q), 0.0) ** HOCH)
+
+
+@dataclass
+class Vorrat:
+    """Zustand eines Orts (Zahlen oder Felder gleicher Form). Alles in cm, ausser wo angegeben."""
+    lose: np.ndarray                               # noch lose, bewegbar
+    frisch: np.ndarray                             # vor kurzem verfrachtet (klingt mit 18 h ab)
+    dran: np.ndarray                               # loser Schnee, der dem Wind ausgesetzt war (gleiches Abklingen wie lose)
+    weg: np.ndarray                                # davon verfrachtet
+
+    @classmethod
+    def leer(cls, form):
+        return cls(*(np.zeros(form, np.float64) for _ in range(4)))
+
+
+def stunde(v: Vorrat, neu_cm, ta, q, gebunden=False):
+    """Eine Stunde weiter. neu_cm: Neuschnee, ta: Lufttemperatur, q: Verfrachtung am Ort, gebunden: Oberfläche
+    war nass, hat geregnet oder trägt eine Sonnenkruste (dann holt der Wind nichts mehr)."""
+    a = alterung(ta)
+    lose = np.where(gebunden, 0.0, v.lose * a) + neu_cm
+    b = lose * anteil(q)
+    v.dran = np.where(gebunden, 0.0, v.dran * a) + neu_cm
+    v.weg = np.where(gebunden, 0.0, v.weg * a) + b
+    v.lose = lose - b
+    v.frisch = v.frisch * np.exp(-1.0 / TAU_FRISCH_H) + b
+    return v
+
+
+def netto(E, lee=0.0):
+    """cm Gewinn (+) oder Verlust (-) je cm bewegtem Schnee. E: Exposition, lee: Sx(Luv) - Sx(Lee) in Grad, 1000 m."""
+    g = np.interp(np.asarray(E, float), [E_MULDE, E_NULL, E_VOLL], [GEWINN, 0.0, -1.0])
+    return np.clip(g + LEE * np.clip(np.asarray(lee, float) / 20.0, -1.0, 1.0), -1.0, 1.0)
+
+
+def zustand(bewegt, dran, quelle, E, lee=0.0):
+    """(Zustand, Ablagerung in cm) je Fleck.
+
+    bewegt   Anteil 0..1 des losen Schnees, den der Wind am Fleck selbst verfrachtet hat
+    dran     cm loser Schnee, die dem Wind ausgesetzt waren (davon liegen noch dran * (1 - bewegt) lose)
+    quelle   cm, die in der Gegend (freier Grat) verfrachtet wurden: Nachschub für Mulden und Lee
+    """
+    bewegt, dran, quelle, E = np.broadcast_arrays(*(np.asarray(x, float) for x in (bewegt, dran, quelle, E)))
+    ablage = np.maximum(netto(E, lee), 0.0) * quelle
+    spuerbar = dran * bewegt >= CM_SPUERBAR
+    z = np.full(bewegt.shape, UNGESTOERT, np.int8)
+    z = np.where(spuerbar & (bewegt >= ANTEIL_WENIG), VERBLASEN, z)
+    z = np.where(spuerbar & (bewegt >= ANTEIL_VIEL), WINDGEPRESST, z)
+    z = np.where(spuerbar & (bewegt >= ANTEIL_VIEL) & (E >= E_KUPPE), ABGETRAGEN, z)
+    z = np.where(ablage >= CM_ABLAGERUNG, ABGELAGERT, z)
+    return z.astype(np.int8), ablage
+
+
+def reihe(neu_cm, ta, q, gebunden=None):
+    """Zeitreihe an vielen Orten, Felder (Orte, Stunden). Mit q am freien Grat (feld.transport) sind das genau die
+    drei Zahlen, die die App je Wetterpunkt, Höhenband und Stunde braucht:
+        dran     cm loser Schnee, die dem Wind ausgesetzt waren
+        bewegt   Anteil davon, den der Wind am freien Grat verfrachtet hat
+        frisch   cm frischer Triebschnee (klingt mit rund 18 h ab)
+    dazu die Windrichtung (feld.richtung). Den Rest macht `fleck` mit den festen 50-m-Karten."""
+    neu_cm, ta, q = (np.asarray(x, float) for x in (neu_cm, ta, q))
+    v = Vorrat.leer(neu_cm.shape[0])
+    out = {k: np.zeros(neu_cm.shape, np.float32) for k in ("dran", "bewegt", "frisch")}
+    for t in range(neu_cm.shape[1]):
+        stunde(v, neu_cm[:, t], ta[:, t], q[:, t], False if gebunden is None else np.asarray(gebunden)[:, t])
+        out["dran"][:, t], out["frisch"][:, t] = v.dran, v.frisch
+        out["bewegt"][:, t] = v.weg / np.maximum(v.dran, 1e-3)
+    return out
+
+
+def anteil_am_fleck(bewegt_grat, E, dz=0.0):
+    """Vom Anteil am freien Grat auf einen Fleck mit Exposition E, dz Meter über dem Bezug.
+
+    Gleiches Gesetz wie je Stunde, in einem Schritt: Fehler gegen die volle Stundenrechnung im Mittel 0.01 bis 0.03
+    (149 Regionen, 3 Winter), Zustand zu 95 bis 98 % derselbe."""
+    x = np.exp(HOCH * (np.asarray(E, float) + feld.KZ * np.asarray(dz, float) / 1000.0 - feld.E0))
+    return 1.0 - np.clip(1.0 - np.asarray(bewegt_grat, float), 1e-6, 1.0) ** x
+
+
+def fleck(dran, bewegt_grat, E, lee=0.0, dz=0.0):
+    """Die 50-m-Karte: (Zustand, Ablagerung cm, Anteil bewegt) für beliebig viele Flecken."""
+    b = anteil_am_fleck(bewegt_grat, E, dz)
+    z, ablage = zustand(b, dran, np.asarray(dran, float) * np.asarray(bewegt_grat, float), E, lee)
+    return z, ablage, b
