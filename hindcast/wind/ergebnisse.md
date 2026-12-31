@@ -91,11 +91,11 @@ Die Seite im Lee der gemessenen Verfrachtung nennt das Bulletin an 91 % der Tage
 |---|---|---|---|
 | nächste Gratstation, 24 h | 50 % | 31 % | +0.19 |
 | Bergstationen auf den Ort gerechnet, 24 h | 62 % | 36 % | +0.26 |
-| **Windspur der Engine** | **61 %** | **32 %** | **+0.29** (in jedem Winter +0.26 bis +0.44) |
-| ein Windzustand auf der 50-m-Karte | 40 % | 15 % | +0.25 |
-| gelernt aus allem Wetter (Obergrenze) | 73 % | 32 % | +0.41 |
+| **Windspur der Engine** | **61 %** | **32 %** | **+0.29** (in jedem Winter +0.27 bis +0.45) |
+| ein Windzustand auf der 50-m-Karte | 40 % | 16 % | +0.24 (alte Formel +0.25) |
+| gelernt aus allem Wetter (Obergrenze) | 73 % | 31 % | +0.41 |
 
-Je stärker die Spur am Fleck, desto mehr «uneben»: unter 0.02 9 %, 0.3 bis 0.4 27 %, 0.6 bis 0.7 38 %, über 0.8 52 %. Ab 0.6 melden mehr Leute «uneben» als «locker». Daher die Grenzen 0.3 (verblasen) und 0.6 (abgetragen, windgepresst).
+Je stärker die Spur am Fleck, desto mehr «uneben»: unter 0.02 9 %, 0.3 bis 0.4 27 %, 0.6 bis 0.7 38 %, über 0.8 52 %. Ab 0.6 melden mehr Leute «uneben» als «locker». Daher die Grenzen 0.3 (verblasen) und 0.6 (abgetragen, windgepresst). Wo die Engine «abgelagert» sagt, melden 60 % lockeren Neuschnee (sonst 32 %; 716 Fälle).
 
 **Schneehöhe an 123 bis 126 Messfeldern, 10 Winter:** Vom Neuschnee (ab 10 cm) sind nach 24 h bei schwachem Wind 31 % weg (Setzung), bei 10 bis 13 m/s 57 %, ab 13 m/s 98 % (nur 23 Fälle).
 
@@ -105,7 +105,7 @@ Je stärker die Spur am Fleck, desto mehr «uneben»: unter 0.02 9 %, 0.3 bis 0.
 - Gelernt über 1900 m, in offenem Gelände bis 45 Grad, bei Davos, mit Wind meist aus Nordwest bis Nord. **1300 bis 1900 m und Wald sind nicht geprüft.**
 - Am Fuss steiler Hänge steckt auch Lawinen- und Rutschschnee im Muster.
 - Genaue Windstärke am 50-m-Fleck nur ±30 bis 45 %.
-- Die Meldungen helfen auf 50 m nicht weiter: zwei Meldungen am gleichen Tag unter 10 km Abstand unterscheiden sich nicht nach Gelände (49 bis 53 % richtig geordnet).
+- Die Meldungen sind für 50 m zu grob: Bei zwei Meldungen vom gleichen Tag unter 10 km Abstand ordnen Exposition und Fang nur 47 bis 53 % richtig (50 % = Zufall). Einzig das Lee zeigt sich schwach: Nach starkem Wind liegt in 54 % der Paare die lockere Meldung weiter im Lee und in 55 % die unebene weiter im Luv.
 - **Lizenz:** Die Karte ist aus Daten unter der Open Database License abgeleitet (`DATEN.md`). Vor einem Einsatz in einer kostenpflichtigen App klären, was das für die Karte heisst.
 
 ## Vorhersage
