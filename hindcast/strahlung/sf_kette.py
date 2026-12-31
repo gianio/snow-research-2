@@ -48,6 +48,22 @@ def schatten(g, Z):
     return s
 
 
+def schatten_flach(g, Z):
+    """Anteil der direkten Sonne, der flachem Boden am Meldeort fehlt: 250-m-Horizont wie variant_a/terrain.shade_fraction."""
+    Q = Z[:Z.shape[0] // 5 * 5, :Z.shape[1] // 5 * 5].reshape(Z.shape[0] // 5, 5, -1, 5).mean((1, 3))
+    H = R.horizont_punkte(Q, g.e.to_numpy(), g.n.to_numpy(), G.X0, G.Y1, res=250.0, n_az=16, weit=15000).T
+    s = np.zeros(len(g))
+    for tag, ix in g.groupby(g.t.dt.dayofyear).indices.items():
+        zu = voll = 0.0
+        for t in np.arange(0.125, 24, 0.25):
+            h, az = R.sonne(tag, t, 46.7, 8.2)
+            if h > 0:
+                w = np.sin(np.radians(h))
+                zu, voll = zu + w * (R.horizont_bei(H[:, ix], float(az)) > h), voll + w
+        s[ix] = zu / voll
+    return s
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--ordner", required=True)
@@ -64,12 +80,15 @@ def main():
     g["km"], g["wp"] = d.min(1), wp.index.to_numpy()[d.argmin(1)]
     g["band"] = np.where(g.z < 2100, 1800, 2400)
     g = g[(g.km <= 25) & (np.abs(g.z - g.band) <= 400)].reset_index(drop=True)
-    g["s"] = schatten(g, Z)
+    g["s"], g["s_flach"] = schatten(g, Z), schatten_flach(g, Z)
     r = pd.concat([g.assign(hang=x, y=g[x]) for x in T.SEITEN], ignore_index=True)
     r = r[r.y >= 0].assign(tag=lambda q: q.t.dt.normalize(), gem=lambda q: q.y.map(GEMELDET))
     r = r.merge(k.drop(columns=["lat", "lon"]).rename(columns={"z": "band"}), on=["wp", "band", "hang", "tag"], how="inner")
     nord = k[k.hang == "north"].drop(columns=["lat", "lon", "hang"]).rename(columns={"z": "band"})
     r = r.merge(nord[["wp", "band", "tag", *(f"klasse_{x}" for x in ARTEN)]], on=["wp", "band", "tag"], how="left", suffixes=("", "_nord"))
+    # flach im Bergschatten: gemischt mit dem 20-Grad-Nordhang, eigene Tabelle am Schluss
+    n20 = k[k.hang == "north20"].drop(columns=["lat", "lon", "hang"]).rename(columns={"z": "band"})
+    r = r.merge(n20[["wp", "band", "tag", *(f"klasse_{x}" for x in ARTEN)]], on=["wp", "band", "tag"], how="left", suffixes=("", "_n20"))
     ok = np.logical_and.reduce([r[f"klasse_{x}"].isin(list(GRUPPE)) for x in ARTEN])
     r = r[ok].reset_index(drop=True)
     r["s"] = np.where(r.hang == "south", r.s, 0.0)
@@ -121,6 +140,24 @@ def main():
         for w in wp.index:
             for j in (2025, 2026):
                 zeile(f"{hn}, {w}, Winter {j}/{j - 1999}", (r.wp == w) & (r.hang == hang) & r.mo.isin([12, 1]) & (r.winter == j))
+    # Schatten auf flachem Boden: heute wirkt er nicht. Mit ihm zählt der verdeckte Anteil als 20-Grad-Nordhang.
+    print("\n## Flach: Schatten am Ort nicht gerechnet, dann gerechnet (beides: Krusten-PR und Sonne)\n\n| Orte | n | Tage | Schatten im Mittel | "
+          + " | ".join(f"{x}: gemeldet, ohne, mit" for x in KL) + " | richtige Gruppe ohne, mit | mit minus ohne (90 %) |\n|---|---|---|---|" + "---|" * (len(KL) + 2))
+    fl = r[(r.hang == "flat") & r.gem.isin(KL) & r.klasse_B_n20.isin(list(GRUPPE))]
+    for zn, mo in (("Dez./Jan.", [12, 1]), ("Febr.–April", [2, 3, 4])):
+        for sn, lo, hi in (("alle", -1, 2), ("Schatten unter 10 %", -1, .1), ("10 bis 40 %", .1, .4), ("ab 40 %", .4, 2)):
+            q = fl[fl.mo.isin(mo) & (fl.s_flach >= lo) & (fl.s_flach < hi)]
+            if len(q) < MIN_N:
+                continue
+            ohne = {x: q.klasse_B.map(GRUPPE).eq(x).to_numpy(float) for x in KL}
+            mit = {x: (1 - q.s_flach.to_numpy()) * ohne[x] + q.s_flach.to_numpy() * q.klasse_B_n20.map(GRUPPE).eq(x).to_numpy(float) for x in KL}
+            a_, b_ = (sum(v[x] * q.gem.eq(x).to_numpy() for x in KL) for v in (ohne, mit))
+            _, inv = np.unique(q.tag, return_inverse=True)
+            nn, dd = np.bincount(inv), np.bincount(inv, b_ - a_)
+            rg = np.random.default_rng(0)
+            zg = [dd[i].sum() / nn[i].sum() for i in (rg.integers(0, len(nn), len(nn)) for _ in range(1000))]
+            print(f"| {zn} {sn} | {len(q)} | {q.tag.nunique()} | {q.s_flach.mean():.0%} | " + " | ".join(f"{q.gem.eq(x).mean():.0%}, {ohne[x].mean():.0%}, {mit[x].mean():.0%}" for x in KL)
+                  + f" | {a_.mean():.0%}, {b_.mean():.0%} | {(b_ - a_).mean():+.1%} ({np.quantile(zg, .05):+.1%} bis {np.quantile(zg, .95):+.1%}) |")
     print(f"\n_{time.time() - t0:.0f} s_")
 
 
