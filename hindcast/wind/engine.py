@@ -136,8 +136,11 @@ def anteil_am_fleck(bewegt_grat, E, dz=0.0):
     return 1.0 - np.clip(1.0 - np.asarray(bewegt_grat, float), 1e-6, 1.0) ** x
 
 
-def fleck(quelle, spur_grat, E, lee=0.0, dz=0.0):
-    """Die 50-m-Karte: (Zustand, Ablagerung cm, Windspur am Fleck) für beliebig viele Flecken."""
-    b = anteil_am_fleck(spur_grat, E, dz)
-    z, ablage = zustand(b, quelle, E, lee)
+def fleck(quelle, spur_grat, E, lee=0.0, dz=0.0, wald=0.0):
+    """Die 50-m-Karte: (Zustand, Ablagerung cm, Windspur am Fleck) für beliebig viele Flecken.
+
+    wald: Waldanteil 0..1 am Fleck (die App hat ihn auf 100 m). Unter Bäumen verfrachtet der Wind kaum etwas."""
+    offen = 1.0 - np.clip(np.asarray(wald, float), 0.0, 1.0)
+    b = anteil_am_fleck(spur_grat, E, dz) * offen
+    z, ablage = zustand(b, np.asarray(quelle, float) * offen, E, lee)
     return z, ablage, b

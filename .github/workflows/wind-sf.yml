@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install -q numpy pandas scipy scikit-learn requests rasterio pyproj
+      - run: pip install -q numpy pandas scipy scikit-learn requests rasterio pyproj pillow
       - name: Stationsdaten und Gelände aus Cache
         id: c
         uses: actions/cache/restore@v4

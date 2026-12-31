@@ -308,6 +308,30 @@ def teil4(g):
     return L
 
 
+def teil6(r, ordner):
+    """Wald: ist die Windspur unter Bäumen wirklich weg? Raster der App (ESA WorldCover, 100 m, 4 Stufen)."""
+    L = ["## 6. Wald: «uneben» je Windspur am freien Grat", ""]
+    f = Path(ordner) / "wald_100m.png"
+    if not f.exists():
+        b = daten._hole("https://raw.githubusercontent.com/gianio/sm-v17/release/1.0/variant_a/data/forest_100m.png")
+        if b is None:
+            return L + ["Waldraster nicht erreichbar", ""]
+        f.write_bytes(b)
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = None
+    w = np.asarray(Image.open(f), np.float32) / 255.0                # LV03, links 480 000, oben 300 000
+    z, s = ((300000.0 - (r.n - 1e6)) / 100).astype(int).clip(0, w.shape[0] - 1), ((r.e - 2e6 - 480000.0) / 100).astype(int).clip(0, w.shape[1] - 1)
+    wald = np.select([w[z, s] < 0.2, w[z, s] > 0.9], [0, 2], 1)
+    y, t = (r.y == UNEBEN).to_numpy(), np.digitize(r.spur, [0.1, 0.3, 0.6])
+    for name, h in (("1300 bis 1700 m", r.z.between(1300, 1700)), ("1700 bis 2100 m", r.z.between(1700, 2100))):
+        L += [f"**{name}**", "", "| Wald am Meldeort (100 m) | n | < 0.1 | 0.1–0.3 | 0.3–0.6 | > 0.6 |", "|---|---|---|---|---|---|"]
+        for k, wn in enumerate(("offen", "teils", "dicht")):
+            m = h.to_numpy() & (wald == k)
+            L.append(f"| {wn} | {zeig(m.sum(), m.sum())} | " + " | ".join(str(zeig((m & (t == j)).sum(), f"{y[m & (t == j)].mean() if (m & (t == j)).any() else 0:.0%} ({int((m & (t == j)).sum())})")) for j in range(4)) + " |")
+        L.append("")
+    return L
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--ordner", required=True)
@@ -327,7 +351,7 @@ def main():
     r = zeilen(g)
     print(f"{len(g)} Orte und Zeiten gerechnet, nächste Gratstation im Median {g.km.median():.0f} km; {time.time() - t0:.0f} s", flush=True)
     L, _ = teil1(r)
-    L = [f"# Wind-Engine an den SF-Meldungen (Winter {', '.join(f'{x}/{(x + 1) % 100}' for x in np.unique(g.winter))})", ""] + L + teil2(r) + teil3(r) + teil4(g) + teil5(r)
+    L = [f"# Wind-Engine an den SF-Meldungen (Winter {', '.join(f'{x}/{(x + 1) % 100}' for x in np.unique(g.winter))})", ""] + L + teil2(r) + teil3(r) + teil4(g) + teil5(r) + teil6(r, a.ordner)
     print("\n".join(L), flush=True)
     print(f"\n_{time.time() - t0:.0f} s_")
 
