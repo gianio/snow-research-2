@@ -318,6 +318,9 @@ def main():
     p.add_argument("--laden", action="store_true", help="nur die Strahlungsdaten der Stationen holen")
     a = p.parse_args()
     t0 = time.time()
+    teile = json.loads((HIER / "sf_sonne.json").read_text()).get("teile") or ["fair", "ziele", "wind"]
+    if not a.laden and not {"fair", "ziele", "wind"} & set(teile):
+        return                                     # nur sf_kette.py
     if a.laden:
         s, _, _ = laden(a.ordner, a.ab, a.bis)
         print(f"{len(s)} Stationen mit Globalstrahlung; {time.time() - t0:.0f} s")
@@ -339,7 +342,6 @@ def main():
             r[f"{q}_{art}"] = np.select([r.seite == x for x in SEITEN], [r[f"{q}_{art}_{x}"] for x in SEITEN])
     print(f"Oberfläche an {len(g)} Orten gerechnet; {time.time() - t0:.0f} s", flush=True)
     print(f"# Korrigierte Sonne an {len(r)} SF-Meldungen je Seite\n")
-    teile = json.loads((HIER / "sf_sonne.json").read_text()).get("teile") or ["fair", "ziele", "wind"]
     if "fair" in teile:
         print("\n".join(teil_fair(r, [])), flush=True)
     if "ziele" in teile:

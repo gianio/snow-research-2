@@ -3,7 +3,8 @@
 SF-Meldungen rund um die gerechneten Wetterpunkte. Nur Kennzahlen.
 
 kette_tage.csv.gz: eigene Modellläufe (kein Messwert, keine Meldung): Wetterpunkt, Höhe, Hang (38 Grad Nord und Süd,
-flach), Tag, Kartenklasse um 13 Uhr und Wasser oben je Art Sonne. A heute, B korrigiert, I ICON.
+flach), Tag und Kartenklasse um 13 Uhr. Sonne: A wie heute, B korrigiert, I ICON. Regel: mit 0 die Karte, wie sie heute
+gezeichnet wird, sonst mit der Regel des Krusten-PR (gianio/sm-v17, Nr. 295). Ohne die Korrektur aus den Meldungen (RF).
 Schatten am Ort: wie in der App wird der Südhang je nach Schatten mit dem Nordhang gemischt.
 
 Datenschutz wie hindcast/wind/sf_test.py: SF nur aus Secrets, nur Summen, Gruppen unter 20 Meldungen fehlen.
@@ -29,7 +30,7 @@ import uebertragen as U  # noqa: E402
 MIN_N = 20
 GRUPPE = {2: "Kruste", 3: "locker", 4: "locker", 5: "locker", 8: "locker", 9: "locker", 11: "locker", 12: "locker", 6: "feucht", 7: "feucht", 1: "hart"}
 GEMELDET = {0: "locker", 1: "locker", 2: "locker", 3: "locker", 4: "feucht", 5: "Kruste", 6: "Kruste", 7: "uneben"}
-ARTEN = {"A": "heute", "B": "korrigiert", "I": "ICON"}
+ARTEN = {"A0": "Karte heute", "A": "nur Krusten-PR", "B0": "nur Sonne", "B": "beides", "I": "ICON-Sonne und PR"}
 KL = ("locker", "Kruste", "feucht")
 
 
@@ -82,42 +83,44 @@ def main():
         s = r.s[m].to_numpy()
         return (1 - s) * eig + s * no
 
-    zeiten = {"Dez./Jan.": [12, 1], "Nov.": [11], "Febr.–April": [2, 3, 4], "alle": [11, 12, 1, 2, 3, 4]}
-    for km in (12, 25):
-        for sch in (False, True):
-            print(f"## bis {km} km, {'mit Schatten am Ort (wie die Karte)' if sch else 'ohne Schatten am Ort'}\n")
-            print("| Zeit | Hang | n | Tage | " + " | ".join(f"{x}: gemeldet, dann " + " / ".join(ARTEN.values()) for x in KL) + " | uneben gemeldet | richtige Gruppe " + " / ".join(ARTEN.values()) + " | korrigiert minus heute (90 %) |")
-            print("|---|---|---|---|" + "---|" * (len(KL) + 3))
-            for zn, mo in zeiten.items():
-                for hang, hn in (("south", "Süd"), ("flat", "flach"), ("north", "Nord")):
-                    m = (r.km <= km) & (r.hang == hang) & r.t.dt.month.isin(mo)
-                    if m.sum() < MIN_N or (sch and hang != "south"):
-                        continue
-                    gem = r.gem[m]
-                    sp = [f"{gem.eq(x).mean():.0%}, " + " / ".join(f"{anteil(q, x, m, sch).mean():.0%}" for q in ARTEN) for x in KL]
-                    mm = m & r.gem.isin(KL)
-                    if mm.sum() < MIN_N:
-                        continue
-                    tr = {q: sum(anteil(q, x, mm, sch) * r.gem[mm].eq(x).to_numpy() for x in KL) for q in ARTEN}
-                    _, inv = np.unique(r.tag[mm], return_inverse=True)
-                    dd, nn = np.bincount(inv, tr["B"] - tr["A"]), np.bincount(inv)
-                    rg = np.random.default_rng(0)
-                    b = [(lambda i: dd[i].sum() / nn[i].sum())(rg.integers(0, len(nn), len(nn))) for _ in range(1000)]
-                    print(f"| {zn} | {hn} | {m.sum()} | {r.tag[m].nunique()} | " + " | ".join(sp) + f" | {gem.eq('uneben').mean():.0%} | " + " / ".join(f"{tr[q].mean():.0%}" for q in ARTEN)
-                          + f" | {dd.sum() / nn.sum():+.0%} ({np.quantile(b, .05):+.0%} bis {np.quantile(b, .95):+.0%}) |")
-            print()
-    # Südseite je Wetterpunkt, damit nicht einer alles bestimmt
-    print("## Südhang Dez./Jan. je Wetterpunkt, mit Schatten am Ort, bis 25 km\n")
-    print("| Wetterpunkt | n | " + " | ".join(f"{x}: gemeldet, dann " + " / ".join(ARTEN.values()) for x in KL) + " | richtige Gruppe |")
-    print("|---|---|" + "---|" * (len(KL) + 1))
-    for w in wp.index:
-        m = (r.wp == w) & (r.hang == "south") & r.t.dt.month.isin([12, 1])
-        if m.sum() < MIN_N:
-            print(f"| {w} | <{MIN_N} |" + " |" * (len(KL) + 1))
-            continue
+    r["mo"] = r.t.dt.month
+    reihen = " / ".join(ARTEN.values())
+    print(f"Reihenfolge immer: {reihen}. «uneben» (Wind) kennt die Karte nicht, zählt bei «richtig» nicht mit.\n")
+    kopf = "| Orte | n | Tage | " + " | ".join(f"{x}: gemeldet, dann gerechnet" for x in KL) + " | uneben | richtige Gruppe | Kruste T−F | Sonne: beides minus nur PR (90 %) | alles: beides minus heute (90 %) |\n|---|---|---|" + "---|" * (len(KL) + 5)
+
+    def zeile(name, m):
         mm = m & r.gem.isin(KL)
-        print(f"| {w} | {m.sum()} | " + " | ".join(f"{r.gem[m].eq(x).mean():.0%}, " + " / ".join(f"{anteil(q, x, m, True).mean():.0%}" for q in ARTEN) for x in KL) + " | "
-              + " / ".join(f"{sum(anteil(q, x, mm, True) * r.gem[mm].eq(x).to_numpy() for x in KL).mean():.0%}" for q in ARTEN) + " |")
+        if mm.sum() < MIN_N:
+            return
+        gem = r.gem[m]
+        tr = {q: sum(anteil(q, x, mm, True) * r.gem[mm].eq(x).to_numpy() for x in KL) for q in ARTEN}
+        ist = r.gem[mm].eq("Kruste").to_numpy()
+        kr = {q: anteil(q, "Kruste", mm, True) for q in ARTEN}
+        _, inv = np.unique(r.tag[mm], return_inverse=True)
+        nn = np.bincount(inv)
+        rg = np.random.default_rng(0)
+        zieh = [rg.integers(0, len(nn), len(nn)) for _ in range(1000)]
+
+        def mehr(neu, alt):
+            dd = np.bincount(inv, tr[neu] - tr[alt])
+            b_ = [dd[i].sum() / nn[i].sum() for i in zieh]
+            return f"{dd.sum() / nn.sum():+.0%} ({np.quantile(b_, .05):+.0%} bis {np.quantile(b_, .95):+.0%})"
+        tf = " / ".join(f"{kr[q][ist].mean() - kr[q][~ist].mean():+.2f}" for q in ARTEN) if ist.sum() >= MIN_N and (~ist).sum() >= MIN_N else "–"
+        print(f"| {name} | {m.sum()} | {r.tag[m].nunique()} | " + " | ".join(f"{gem.eq(x).mean():.0%}, " + " / ".join(f"{anteil(q, x, m, True).mean():.0%}" for q in ARTEN) for x in KL)
+              + f" | {gem.eq('uneben').mean():.0%} | " + " / ".join(f"{tr[q].mean():.0%}" for q in ARTEN) + f" | {tf} | {mehr('B', 'A')} | {mehr('B', 'A0')} |")
+
+    HN = (("south", "Süd"), ("flat", "flach"), ("north", "Nord"))
+    for km in (12, 25):
+        print(f"## bis {km} km\n\n{kopf}")
+        for zn, mo in (("Dez./Jan.", [12, 1]), ("Febr.–April", [2, 3, 4]), ("Nov.–April", [11, 12, 1, 2, 3, 4])):
+            for hang, hn in HN:
+                zeile(f"{zn} {hn}", (r.km <= km) & (r.hang == hang) & r.mo.isin(mo))
+        print()
+    print(f"## Dez./Jan. je Wetterpunkt und Winter, bis 25 km\n\n{kopf}")
+    for hang, hn in HN[:2]:
+        for w in wp.index:
+            for j in (2025, 2026):
+                zeile(f"{hn}, {w}, Winter {j}/{j - 1999}", (r.wp == w) & (r.hang == hang) & r.mo.isin([12, 1]) & (r.winter == j))
     print(f"\n_{time.time() - t0:.0f} s_")
 
 
