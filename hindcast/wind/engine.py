@@ -44,8 +44,6 @@ ANTEIL_WENIG, ANTEIL_VIEL = 0.30, 0.60             # Windspur am Fleck: ab 0.3 m
                                                    # ab 0.6 mehr Leute «uneben» als «locker» (ergebnisse.md)
 CM_SPUERBAR, CM_ABLAGERUNG = 1.0, 5.0
 E_KUPPE = 0.35
-WALD = 2.8                                         # dichter Wald zählt wie so viel weniger Exposition; geeicht an 38 021
-                                                   # Meldungen von 1700 bis 2100 m (teils bewaldet: die Hälfte)
 
 
 def alterung(ta):
@@ -138,12 +136,11 @@ def anteil_am_fleck(bewegt_grat, E, dz=0.0):
     return 1.0 - np.clip(1.0 - np.asarray(bewegt_grat, float), 1e-6, 1.0) ** x
 
 
-def fleck(quelle, spur_grat, E, lee=0.0, dz=0.0, wald=0.0):
+def fleck(quelle, spur_grat, E, lee=0.0, dz=0.0):
     """Die 50-m-Karte: (Zustand, Ablagerung cm, Windspur am Fleck) für beliebig viele Flecken.
 
-    wald: Waldanteil 0..1 am Fleck (die App hat ihn auf 100 m). Bäume bremsen den Wind und lassen nichts durch."""
-    wald = np.clip(np.asarray(wald, float), 0.0, 1.0)
-    E = np.asarray(E, float)
-    b = anteil_am_fleck(spur_grat, E - WALD * wald, dz)
-    z, ablage = zustand(b, np.asarray(quelle, float) * (1.0 - wald), E, lee)
+    Kein Abzug für Wald: in bewaldeten 100-m-Feldern melden Leute nach Wind im gleichen Verhältnis öfter «uneben»
+    wie im Offenen (sie fahren in Lichtungen); ein Abzug kostet dort zwei Drittel der Treffer (ergebnisse.md)."""
+    b = anteil_am_fleck(spur_grat, E, dz)
+    z, ablage = zustand(b, quelle, E, lee)
     return z, ablage, b

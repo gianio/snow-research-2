@@ -6,6 +6,7 @@
   3. transport()       q = max(u - 5 m/s, 0)³ jeder Station, auf Gelände und Höhe des Zielorts umgerechnet,
                        dann nach Abstand gemittelt. Mittel von q, nicht von u: Böen am Grat zählen mit.
   4. richtung()        Woher der verfrachtende Wind kommt (mit q gewichtet).
+  5. antrieb_icon()    Dasselbe q für Stunden ohne Messung (Vorhersage), aus dem Höhenwind des Wettermodells.
 
 Alle Zahlen sind an IMIS und SwissMetNet geeicht (Winter 2020/21 bis 2025/26, Prüfstation jeweils weggelassen,
 siehe ergebnisse.md).
@@ -22,6 +23,7 @@ E0 = 0.71                                          # Median der Exposition freie
 KZ = 0.9                                           # Zunahme von ln q je km Höhe
 L_KM, H_M = 10.0, 600.0                            # Reichweite der Nachbarn: Abstand und Höhenunterschied
 FAKTOR_MAX = 8.0                                   # eine einzelne Station wird höchstens so stark hochgerechnet
+HOEHENWIND = 1.0                                   # freier Grat gegen Höhenwind auf gleicher Höhe (die App nimmt 0.6)
 
 
 def _tief(k, laenge):
@@ -67,6 +69,12 @@ def exposition(Eachse, richtung):
 def antrieb(u):
     """q = max(u - 5, 0)³ in m³/s³; fehlender Wind bleibt NaN."""
     return np.maximum(np.asarray(u, np.float32) - U_SCHWELLE, 0.0) ** 3
+
+
+def antrieb_icon(u10, u_frei):
+    """q am freien Grat aus dem Wettermodell. u10: Wind auf 10 m am Wetterpunkt; u_frei: Höhenwind auf Grathöhe,
+    zwischen 850, 700 und 500 hPa interpoliert (variant_a/wind.py free_air)."""
+    return antrieb(np.fmax(np.asarray(u10, float), HOEHENWIND * np.asarray(u_frei, float)))
 
 
 def gewichte(e, n, z, st_e, st_n, st_z, frei=None, l_km=L_KM, h_m=H_M):

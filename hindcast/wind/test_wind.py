@@ -55,6 +55,11 @@ def test_transport_rechnet_auf_gelaende_um():
     assert abs(F.am_ort(b, 0.0) - a) < 1e-6
 
 
+def test_vorhersage_nimmt_den_staerkeren_wind():
+    q = F.antrieb_icon([3.0, 12.0, 4.0], [15.0, 6.0, np.nan])
+    assert np.allclose(q, [1000.0, 343.0, 0.0])
+
+
 def test_richtung_folgt_dem_starken_wind():
     q, dw = F.antrieb(np.array([[15.0], [6.0]])), np.array([[270.0], [90.0]])
     d, _ = F.richtung(q, dw, np.array([[1.0, 1.0]]))
@@ -112,13 +117,6 @@ def test_windspur_bleibt_bis_neuschnee_sie_zudeckt():
     assert s[0, -1] < 0.1                                      # nach drei Wochen nicht mehr
     assert s[1, n + 72] < 0.5 * s[0, n + 72]                   # Neuschnee deckt sie zu
     assert E.fleck(0.0, s[0, n + 72], 0.71)[0] == E.ABGETRAGEN
-
-
-def test_im_wald_bleibt_der_schnee_liegen():
-    t = _sturm(10.0)                                           # am freien Grat schon deutlich verblasen
-    offen, wald = (E.fleck(t["quelle"][0, -1], t["spur"][0, -1], np.array([0.7, 0.2, -0.3]), 10.0, wald=w) for w in (0.0, 1.0))
-    assert (offen[0] != E.UNGESTOERT).any() and (wald[0] == E.UNGESTOERT).all()
-    assert (wald[1] == 0).all() and (wald[2] < 0.5 * offen[2]).all()
 
 
 def test_ohne_neuschnee_nichts_zu_bewegen():
