@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Bringt die korrigierte Sonne den Skifahrern etwas? Prüfung an den SF-Meldungen, nur Kennzahlen.
 
-Gleiche Oberflächen-Bilanz (oberflaeche.py) an jedem Meldeort, für Nordhang, Südhang (35 Grad) und flach, mit drei
+Gleiche Oberflächen-Bilanz (oberflaeche.py) an jedem Meldeort, für Nordhang, Südhang (35 Grad) und flach, mit vier
 Arten von Sonne:
-  A  wie die App heute: gemessene W/m² der nächsten Stationen gemittelt
+  A  wie der Modellhang der App heute: gemessene W/m² der nächsten Stationen gemittelt
+  D  wie die Karte heute: A, dazu der Schatten am Ort (der Stationsschatten zählt also doppelt)
   B  Klarheit nur von besonnten Stationen, auf Ort und Höhe gerechnet (uebertragen.py)
-  C  wie B, dazu der Berghorizont am Ort (50 m)
+  C  wie B, dazu der Schatten am Ort (50 m): genau einmal Schatten
 Ziele: «feucht», «Kruste» (trägt oder bricht), «uneben (Wind)». Dazu: wird die Wind-Engine besser, wenn sie weiss, wo
 der Schnee nass oder verkrustet und damit gebunden ist?
 
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import json
 import multiprocessing
 import os
 import sys
@@ -38,8 +40,8 @@ import uebertragen as U  # noqa: E402
 
 SEITEN = ("north", "south", "flat")
 NEIGUNG = ((35.0, 0.0), (35.0, 180.0), (0.0, 0.0))
-ARTEN = ("A", "B", "C")
-TEXT = {"A": "wie heute", "B": "korrigiert", "C": "korrigiert + Horizont am Ort"}
+ARTEN = ("A", "D", "B", "C")
+TEXT = {"A": "Modellhang heute", "D": "Karte heute (mit Schatten am Ort)", "B": "korrigiert", "C": "korrigiert, mit Schatten am Ort"}
 
 
 def _sonne_station(a):
@@ -140,9 +142,9 @@ class Sonne:
         j = np.arange(len(ix))
         self.lege("sonne_A", ix, [GA[a, max(0, q - 71):q + 1].sum() for a, q in zip(j, zeit)])
         self.lege("sonne_B", ix, [GB[a, max(0, q - 71):q + 1].sum() for a, q in zip(j, zeit)])
-        for art, cc, cs in (("A", cA, cos0), ("B", cB, cos0), ("C", cB, cosH)):
+        for art, cc, cs in (("A", cA, cos0), ("D", cA, cosH), ("B", cB, cos0), ("C", cB, cosH)):
             for i, sname in enumerate(SEITEN):
-                him_ant = self.F[i][ix][:, None] if art == "C" else (1 + np.cos(np.radians(NEIGUNG[i][0]))) / 2
+                him_ant = self.F[i][ix][:, None] if art in "CD" else (1 + np.cos(np.radians(NEIGUNG[i][0]))) / 2
                 sh = O.sonne_auf_hang(np.nan_to_num(cc), him["direkt"], him["diffus"], him["sinh"], cs[i], him_ant)
                 b = O.bilanz(sh, T_, wolken, P, him_ant)
                 for q in ("wasser", "schmelze", "deck"):
@@ -198,54 +200,75 @@ def teil_ziele(r, bericht):
         tag = (r.k // 24).to_numpy()
         ut, inv = np.unique(tag, return_inverse=True)
         rg = np.random.default_rng(0)
-        for b_ in ("B", "C"):
-            v = [T.auc(merk[ziel, b_][i], y[i]) - T.auc(merk[ziel, "A"][i], y[i]) for i in (np.flatnonzero(np.bincount(rg.integers(0, len(ut), len(ut)), minlength=len(ut))[inv] > 0) for _ in range(30))]
-            jw = [T.auc(merk[ziel, b_][w == u], y[w == u]) - T.auc(merk[ziel, "A"][w == u], y[w == u]) for u in np.unique(w)]
+        for b_, a_ in (("B", "A"), ("C", "D")):
+            v = [T.auc(merk[ziel, b_][i], y[i]) - T.auc(merk[ziel, a_][i], y[i]) for i in (np.flatnonzero(np.bincount(rg.integers(0, len(ut), len(ut)), minlength=len(ut))[inv] > 0) for _ in range(30))]
+            jw = [T.auc(merk[ziel, b_][w == u], y[w == u]) - T.auc(merk[ziel, a_][w == u], y[w == u]) for u in np.unique(w)]
             bericht.append("")
-            bericht.append(f"Gewinn {TEXT[b_]} gegen heute (AUC, gelernt): {np.mean(v):+.4f} ({np.quantile(v, .05):+.4f} bis {np.quantile(v, .95):+.4f}); besser in {sum(x > 0 for x in jw)} von {len(jw)} Wintern")
+            bericht.append(f"Gewinn {TEXT[b_]} gegen {TEXT[a_]} (AUC, gelernt): {np.mean(v):+.4f} ({np.quantile(v, .05):+.4f} bis {np.quantile(v, .95):+.4f}); besser in {sum(x > 0 for x in jw)} von {len(jw)} Wintern")
         bericht.append("")
     return bericht
 
 
-def teil_fair(r, bericht):
-    """Welche Sonne stimmt? Gelernt nur dort, wo der Stationsschatten fast nichts ausmacht (beide Arten innerhalb 10 %), ohne
-    Jahreszeit und Höhe als Hinweis; geprüft dort, wo die Sonne heute um mehr als 20 % zu klein ankommt. Immer andere Winter."""
+def _lern(X, y, tr, te):
     from sklearn.ensemble import HistGradientBoostingClassifier
+    m = HistGradientBoostingClassifier(max_iter=120, learning_rate=0.06, max_leaf_nodes=12, min_samples_leaf=150, l2_regularization=5, random_state=0)
+    return m.fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]
+
+
+def teil_fair(r, bericht):
+    """Welche Sonne stimmt? Gelernt nur dort, wo der Stationsschatten fast nichts ausmacht (A und B innerhalb 10 %): dort
+    lernt das Modell, was eine bestimmte Sonne mit der Oberfläche macht, ohne den Fehler von heute mitzulernen. Geprüft
+    dort, wo die Sonne heute um mehr als 20 % zu klein ankommt. Immer andere Winter."""
     v = r.sonne_A / np.maximum(r.sonne_B, 1)
     gut, weg = v.between(0.9, 1.1).to_numpy(), (v < 0.8).to_numpy()
-    w = r.winter.to_numpy()
+    stark, dj = (v < 0.6).to_numpy(), r.t.dt.month.isin([12, 1]).to_numpy()
+    w, tag = r.winter.to_numpy(), (r.k // 24).to_numpy()
     log = lambda c, a=0.5: np.log(np.maximum(r[c], 0) + a)
     grund = np.stack([r.ta, log("neu24"), log("neu72"), r.t.dt.hour, r.seite.eq("north"), r.seite.eq("south"), log("quelle"), r.spur], 1).astype(float)
-    ziele = {"feucht": (r.y == 4).to_numpy(), "trägt oder bricht": r.y.isin([5, 6]).to_numpy(), "locker (neu, kantig, Reif)": r.y.isin([0, 1, 2, 3]).to_numpy()}
+    zeit = np.stack([r.z / 1000, r.t.dt.dayofyear.map(lambda d: d if d < 200 else d - 365) / 100], 1).astype(float)
+    ziele = {"feucht": (r.y == 4).to_numpy(), "Kruste": r.y.isin([5, 6]).to_numpy(), "locker": r.y.isin([0, 1, 2, 3]).to_numpy()}
     M = {a: np.c_[grund, r[f"wasser_{a}"], np.log(r[f"schmelze_{a}"].clip(lower=0) + 0.1), r[f"deck_{a}"], r[f"wmax_{a}"], r[f"sh24_{a}"] / 1000] for a in ARTEN}
-    bericht += [f"## Welche Sonne stimmt? Gelernt an {gut.sum()} Meldungen ohne Stationsschatten, geprüft an {weg.sum()} mit", "",
-                "| Ziel | Seite | n | gemeldet | " + " | ".join(f"gerechnet, {TEXT[a]}" for a in ARTEN) + " | AUC " + " / ".join(ARTEN) + " | Fehlermass " + " / ".join(ARTEN) + " (kleiner ist besser) | B besser als A |",
-                "|---|---|---|---|---|---|---|---|---|---|"]
-    tag = (r.k // 24).to_numpy()
-    for ziel, y in ziele.items():
-        P = {a: np.full(len(r), np.nan) for a in ARTEN}
-        for u in np.unique(w[weg]):
-            m, tr = weg & (w == u), gut & (w != u)
-            for a in ARTEN:
-                P[a][m] = HistGradientBoostingClassifier(max_iter=120, learning_rate=0.06, max_leaf_nodes=12, min_samples_leaf=150, l2_regularization=5, random_state=0).fit(M[a][tr], y[tr]).predict_proba(M[a][m])[:, 1]
-        for sname, q in (("alle", weg), ("Süd", weg & (r.seite == "south").to_numpy()), ("flach", weg & (r.seite == "flat").to_numpy()), ("Nord", weg & (r.seite == "north").to_numpy())):
-            if q.sum() < 200 or y[q].sum() < T.MIN_N:
-                continue
-            ll = {a: -np.where(y[q], np.log(np.clip(P[a][q], 1e-4, 1)), np.log(np.clip(1 - P[a][q], 1e-4, 1))) for a in ARTEN}
-            _, inv = np.unique(tag[q], return_inverse=True)
-            d_, n_ = np.bincount(inv, ll["A"] - ll["B"]), np.bincount(inv)
-            rg = np.random.default_rng(0)
-            B = [(lambda i: d_[i].sum() / n_[i].sum())(rg.integers(0, len(n_), len(n_))) for _ in range(500)]
-            bericht.append(f"| {ziel} | {sname} | {q.sum()} | {y[q].mean():.0%} | " + " | ".join(f"{P[a][q].mean():.0%}" for a in ARTEN) + " | " + " / ".join(f"{T.auc(P[a][q], y[q]):.3f}" for a in ARTEN)
-                           + " | " + " / ".join(f"{ll[a].mean():.3f}" for a in ARTEN) + f" | {np.mean(d_.sum() / n_.sum()):+.3f} ({np.quantile(B, .05):+.3f} bis {np.quantile(B, .95):+.3f}) |")
+    kopf = " / ".join(TEXT[a] for a in ARTEN)
+    bericht += [f"## Welche Sonne stimmt? Gelernt an {gut.sum()} Meldungen ohne Stationsschatten, geprüft an {weg.sum()} mit", "", f"Reihenfolge immer: {kopf}", ""]
+    seite = r.seite.to_numpy()
+    gruppen = [("mit Stationsschatten", weg, None), ("mit Stationsschatten, Süd", weg, "south"), ("mit Stationsschatten, flach", weg, "flat"), ("mit Stationsschatten, Nord", weg, "north"),
+               ("starker Stationsschatten (über 40 %), Süd", stark, "south"), ("starker Stationsschatten, flach", stark, "flat"),
+               ("Kontrolle: ohne Stationsschatten, Dez./Jan., Süd", gut & dj, "south"), ("Kontrolle: ohne, Dez./Jan., flach", gut & dj, "flat")]
+    for hinweis, X in (("ohne Jahreszeit und Höhe als Hinweis", M), ("mit Jahreszeit und Höhe als Hinweis", {a: np.c_[M[a], zeit] for a in ARTEN})):
+        bericht += [f"### Gelernt {hinweis}", "", "| Ziel | Orte | n | gemeldet | gerechnet | AUC | Fehlermass (kleiner ist besser) | korrigiert mit Schatten besser als Karte heute (90 %) | korrigiert besser als Modellhang heute (90 %) |", "|---|---|---|---|---|---|---|---|---|"]
+        for ziel, y in ziele.items():
+            P = {a: np.full(len(r), np.nan) for a in ARTEN}
+            for u in np.unique(w):
+                te, tr = np.flatnonzero(w == u), np.flatnonzero(gut & (w != u))
+                for a in ARTEN:
+                    P[a][te] = _lern(X[a], y, tr, te)
+            for name, o, sn in gruppen:
+                q = o if sn is None else o & (seite == sn)
+                if q.sum() < 200 or y[q].sum() < T.MIN_N:
+                    continue
+                ll = {a: -np.where(y[q], np.log(np.clip(P[a][q], 1e-4, 1)), np.log(np.clip(1 - P[a][q], 1e-4, 1))) for a in ARTEN}
+                _, inv = np.unique(tag[q], return_inverse=True)
+                n_ = np.bincount(inv)
+                rg = np.random.default_rng(0)
+                zieh = [rg.integers(0, len(n_), len(n_)) for _ in range(400)]
+
+                def besser(neu, alt):
+                    d_ = np.bincount(inv, ll[alt] - ll[neu])
+                    b = [d_[i].sum() / n_[i].sum() for i in zieh]
+                    return f"{d_.sum() / n_.sum():+.4f} ({np.quantile(b, .05):+.4f} bis {np.quantile(b, .95):+.4f})"
+                bericht.append(f"| {ziel} | {name} | {q.sum()} | {y[q].mean():.1%} | " + " / ".join(f"{P[a][q].mean():.1%}" for a in ARTEN) + " | " + " / ".join(f"{T.auc(P[a][q], y[q]):.3f}" for a in ARTEN)
+                               + " | " + " / ".join(f"{ll[a].mean():.3f}" for a in ARTEN) + f" | {besser('C', 'D')} | {besser('B', 'A')} |")
+        bericht.append("")
     # dieselbe Regel wie in der App, ohne Lernen
-    bericht += ["", "Regel wie in der App, ohne Lernen (oben feucht; Kruste unter weniger als 5 cm Neuschnee):", "", "| Orte | Seite | n | gemeldet feucht | gerechnet " + " / ".join(ARTEN) + " | gemeldet trägt oder bricht | gerechnet " + " / ".join(ARTEN) + " | T−F Kruste " + " / ".join(ARTEN) + " |", "|---|---|---|---|---|---|---|---|"]
-    yk, yf = ziele["trägt oder bricht"], ziele["feucht"]
-    for name, o in (("mit Stationsschatten", weg), ("ohne", gut)):
+    bericht += ["Regel wie in der App, ohne Lernen (oben feucht; Kruste unter weniger als 5 cm Neuschnee):", "", "| Orte | Seite | n | gemeldet feucht | gerechnet | gemeldet Kruste | gerechnet | T−F Kruste |", "|---|---|---|---|---|---|---|---|"]
+    yk, yf = ziele["Kruste"], ziele["feucht"]
+    for name, o in (("mit Stationsschatten", weg), ("ohne", gut), ("ohne, Dez./Jan.", gut & dj)):
         for sname in SEITEN:
-            q = o & (r.seite == sname).to_numpy()
+            q = o & (seite == sname)
+            if q.sum() < 200:
+                continue
             na = {a: (r[f"wasser_{a}"] > O.NASS_MM).to_numpy()[q] for a in ARTEN}
-            kr = {a: ((r[f"deck_{a}"] < O.KRUSTE_CM) & (r[f"wmax_{a}"] > O.NASS_MM)).to_numpy()[q] & ~na[a] & (r.neu72.to_numpy()[q] < 5) for a in ARTEN}
+            kr = {a: ((r[f"deck_{a}"] < O.KRUSTE_CM) & (r[f"wmax_{a}"] > O.NASS_MM)).to_numpy()[q] & ~na[a] for a in ARTEN}
             bericht.append(f"| {name} | {dict(zip(SEITEN, ('Nord', 'Süd', 'flach')))[sname]} | {q.sum()} | {yf[q].mean():.0%} | " + " / ".join(f"{na[a].mean():.0%}" for a in ARTEN) + f" | {yk[q].mean():.0%} | "
                            + " / ".join(f"{kr[a].mean():.0%}" for a in ARTEN) + " | " + " / ".join(f"{kr[a][yk[q]].mean() - kr[a][~yk[q]].mean():+.2f}" for a in ARTEN) + " |")
     bericht.append("")
@@ -315,11 +338,14 @@ def main():
         for art in arten:
             r[f"{q}_{art}"] = np.select([r.seite == x for x in SEITEN], [r[f"{q}_{art}_{x}"] for x in SEITEN])
     print(f"Oberfläche an {len(g)} Orten gerechnet; {time.time() - t0:.0f} s", flush=True)
-    L = [f"# Korrigierte Sonne an {len(r)} SF-Meldungen je Seite", ""]
-    print("\n".join(teil_fair(r, L)), flush=True)
-    print("\n".join(teil_ziele(r, ["## Alle Orte, gelernt mit Jahreszeit und Höhe", ""])), flush=True)
-    L = teil_wind(r, [])
-    print("\n".join(L), flush=True)
+    print(f"# Korrigierte Sonne an {len(r)} SF-Meldungen je Seite\n")
+    teile = json.loads((HIER / "sf_sonne.json").read_text()).get("teile") or ["fair", "ziele", "wind"]
+    if "fair" in teile:
+        print("\n".join(teil_fair(r, [])), flush=True)
+    if "ziele" in teile:
+        print("\n".join(teil_ziele(r, ["## Alle Orte, gelernt mit Jahreszeit und Höhe", ""])), flush=True)
+    if "wind" in teile:
+        print("\n".join(teil_wind(r, [])), flush=True)
     print(f"\n_{time.time() - t0:.0f} s_")
 
 

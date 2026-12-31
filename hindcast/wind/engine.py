@@ -40,7 +40,8 @@ LEE = 0.35                                         # Lee-Schutz 20 Grad: dito. R
 # geeicht an 165 846 Meldungen zur Schneeoberfläche (7 Winter): so lange melden Leute noch «uneben»
 TAU_SPUR_H, SPUR_CM = 96.0, 10.0                   # verblasst in 4 Tagen oder unter 10 cm Neuschnee (e-fach)
 # Grenzen der Zustände
-ANTEIL_WENIG, ANTEIL_VIEL = 0.30, 0.55             # Windspur am Fleck: «uneben» melden dort doppelt / dreimal so viele wie sonst
+ANTEIL_WENIG, ANTEIL_VIEL = 0.30, 0.60             # Windspur am Fleck: ab 0.3 melden doppelt so viele «uneben» wie sonst,
+                                                   # ab 0.6 mehr Leute «uneben» als «locker» (ergebnisse.md)
 CM_SPUERBAR, CM_ABLAGERUNG = 1.0, 5.0
 E_KUPPE = 0.35
 

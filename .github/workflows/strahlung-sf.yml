@@ -74,5 +74,6 @@ jobs:
           SFX20: ${{ secrets.SFX20 }}
         shell: bash
         run: |
-          python -u hindcast/strahlung/sf_sonne.py --ordner wind_daten --ab 2020-10-01 --bis 2026-12-31 2>/dev/null | tee k.md
+          python -u hindcast/strahlung/sf_kette.py --ordner wind_daten 2>/dev/null | tee k.md
+          python -u hindcast/strahlung/sf_sonne.py --ordner wind_daten --ab 2020-10-01 --bis 2026-12-31 2>/dev/null | tee -a k.md
           cat k.md >> "$GITHUB_STEP_SUMMARY"
