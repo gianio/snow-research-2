@@ -72,7 +72,7 @@ def _sturm(u, stunden=24, neu=20.0, ta=-6.0):
 
 
 def _am(r, e, lee=0.0):
-    return E.fleck(r["dran"][0, -1], r["bewegt"][0, -1], e, lee)
+    return E.fleck(r["quelle"][0, -1], r["spur"][0, -1], e, lee)
 
 
 def test_kein_wind_ungestoert():
@@ -100,6 +100,18 @@ def test_warmer_und_gebundener_schnee_bleibt_liegen():
     p, q, g = np.zeros((1, n)), np.zeros((1, n)), np.zeros((1, n), bool)
     p[0, :10], q[0, 11:], g[0, 10] = 2.0, F.antrieb(20.0), True
     assert E.reihe(p, np.full((1, n), -6.0), q, g)["frisch"][0, -1] == 0
+
+
+def test_windspur_bleibt_bis_neuschnee_sie_zudeckt():
+    n, m = 34, 34 + 20 * 24
+    p, q, ta = np.zeros((2, m)), np.zeros((2, m)), np.full((2, m), -6.0)
+    p[:, :10], q[:, 10:n] = 2.0, F.antrieb(16.0)
+    p[1, n:n + 10] = 3.0                                       # zweiter Ort: danach 30 cm ohne Wind
+    s = E.reihe(p, ta, q)["spur"]
+    assert s[0, n - 1] > 0.9 and s[0, n + 72] > 0.5            # drei Tage später noch zu sehen
+    assert s[0, -1] < 0.1                                      # nach drei Wochen nicht mehr
+    assert s[1, n + 72] < 0.5 * s[0, n + 72]                   # Neuschnee deckt sie zu
+    assert E.fleck(0.0, s[0, n + 72], 0.71)[0] == E.ABGETRAGEN
 
 
 def test_ohne_neuschnee_nichts_zu_bewegen():

@@ -148,17 +148,10 @@ class Sonne:
                 for q in ("wasser", "schmelze", "deck"):
                     self.lege(f"{q}_{art}_{sname}", ix, b[q][j, zeit])
                 ww = b["wasser"]
-                self.lege(f"wmax_{art}_{sname}", ix, [ww[a, max(0, q - 47):q + 1].max() for a, q in zip(j, zeit)])
+                self.lege(f"wmax_{art}_{sname}", ix, [ww[a, max(0, q - O.KRUSTE_H + 1):q + 1].max() for a, q in zip(j, zeit)])
                 self.lege(f"sh24_{art}_{sname}", ix, [sh[a, max(0, q - 23):q + 1].sum() for a, q in zip(j, zeit)])
-                # Wind-Engine mit gebundenem Schnee
-                r = E.reihe(P, T_, Q, b["nass"])
-                an = np.where(r["dran"] * r["bewegt"] >= E.CM_SPUERBAR, r["bewegt"], 0.0)
-                N = np.zeros(len(ix))
-                spur = np.zeros(an.shape)
-                for u in range(nt):
-                    N = np.maximum(np.where(b["nass"][:, u], 0.0, N * np.exp(-1 / (24 * 4) - P[:, u] / 10)), an[:, u])
-                    spur[:, u] = N
-                self.lege(f"spur_{art}_{sname}", ix, spur[j, zeit])
+                if art == "B":                     # Wind-Engine, wenn nasser Schnee gebunden ist
+                    self.lege(f"spur_{art}_{sname}", ix, E.reihe(P, T_, Q, b["nass"])["spur"][j, zeit])
 
 
 _V = {}                                            # für die Kindprozesse (fork): grosse Felder nicht kopieren
@@ -179,19 +172,19 @@ def teil_ziele(r, bericht):
     log = lambda c, a=0.5: np.log(np.maximum(r[c], 0) + a)
     grund = np.stack([r.ta, r.z / 1000, log("neu24"), log("neu72"), r.t.dt.dayofyear.map(lambda d: d if d < 200 else d - 365) / 100, r.t.dt.hour,
                       r.seite.eq("north"), r.seite.eq("south")], 1).astype(float)
-    wind = np.stack([log("q24", 20), log("q48", 20), log("dran"), r.bewegt, log("frisch"), r.narbe1], 1)
+    wind = np.stack([log("q24", 20), log("q48", 20), log("dran"), r.bewegt, log("frisch"), r.spur], 1)
     anders = (r.sonne_A < 0.8 * r.sonne_B).to_numpy()
     bericht += [f"Orte, an denen die Sonne der letzten 3 Tage heute um mehr als 20 % zu klein ankommt: {anders.mean():.0%} aller Meldungen, "
                 f"im Dezember und Januar {anders[r.t.dt.month.isin([12, 1])].mean():.0%}", ""]
     formel = {"feucht": lambda a: r[f"wasser_{a}"], "Kruste (trägt oder bricht)": lambda a: np.where(r[f"wasser_{a}"] < O.NASS_MM, r[f"schmelze_{a}"] * np.exp(-r[f"deck_{a}"] / 5), 0),
-              "uneben (Wind)": lambda a: r[f"spur_{a}"]}
+              "uneben (Wind)": lambda a: r.spur}
     merk = {}
     for ziel, y in ziele.items():
         bericht += [f"### {ziel} ({y.mean():.0%} der Meldungen)", "", "| Sonne | Formel: Treffer / Fehlalarm | T−F | AUC | gelernt: T−F | AUC | gelernt, betroffene Orte: AUC | Südhang Dez./Jan.: AUC |", "|---|---|---|---|---|---|---|---|"]
         for a in ARTEN:
             x = np.nan_to_num(np.asarray(formel[ziel](a), float))
             h, f, _ = T.tf(x, y, w)
-            M = np.c_[grund, wind, r[f"wasser_{a}"], np.log(r[f"schmelze_{a}"].clip(lower=0) + 0.1), r[f"deck_{a}"], r[f"wmax_{a}"], r[f"sh24_{a}"] / 1000, r[f"spur_{a}"]]
+            M = np.c_[grund, wind, r[f"wasser_{a}"], np.log(r[f"schmelze_{a}"].clip(lower=0) + 0.1), r[f"deck_{a}"], r[f"wmax_{a}"], r[f"sh24_{a}"] / 1000]
             p = np.zeros(len(r))
             for v in np.unique(w):
                 m = w == v
@@ -214,15 +207,60 @@ def teil_ziele(r, bericht):
     return bericht
 
 
+def teil_fair(r, bericht):
+    """Welche Sonne stimmt? Gelernt nur dort, wo der Stationsschatten fast nichts ausmacht (beide Arten innerhalb 10 %), ohne
+    Jahreszeit und Höhe als Hinweis; geprüft dort, wo die Sonne heute um mehr als 20 % zu klein ankommt. Immer andere Winter."""
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    v = r.sonne_A / np.maximum(r.sonne_B, 1)
+    gut, weg = v.between(0.9, 1.1).to_numpy(), (v < 0.8).to_numpy()
+    w = r.winter.to_numpy()
+    log = lambda c, a=0.5: np.log(np.maximum(r[c], 0) + a)
+    grund = np.stack([r.ta, log("neu24"), log("neu72"), r.t.dt.hour, r.seite.eq("north"), r.seite.eq("south"), log("quelle"), r.spur], 1).astype(float)
+    ziele = {"feucht": (r.y == 4).to_numpy(), "trägt oder bricht": r.y.isin([5, 6]).to_numpy(), "locker (neu, kantig, Reif)": r.y.isin([0, 1, 2, 3]).to_numpy()}
+    M = {a: np.c_[grund, r[f"wasser_{a}"], np.log(r[f"schmelze_{a}"].clip(lower=0) + 0.1), r[f"deck_{a}"], r[f"wmax_{a}"], r[f"sh24_{a}"] / 1000] for a in ARTEN}
+    bericht += [f"## Welche Sonne stimmt? Gelernt an {gut.sum()} Meldungen ohne Stationsschatten, geprüft an {weg.sum()} mit", "",
+                "| Ziel | Seite | n | gemeldet | " + " | ".join(f"gerechnet, {TEXT[a]}" for a in ARTEN) + " | AUC " + " / ".join(ARTEN) + " | Fehlermass " + " / ".join(ARTEN) + " (kleiner ist besser) | B besser als A |",
+                "|---|---|---|---|---|---|---|---|---|---|"]
+    tag = (r.k // 24).to_numpy()
+    for ziel, y in ziele.items():
+        P = {a: np.full(len(r), np.nan) for a in ARTEN}
+        for u in np.unique(w[weg]):
+            m, tr = weg & (w == u), gut & (w != u)
+            for a in ARTEN:
+                P[a][m] = HistGradientBoostingClassifier(max_iter=120, learning_rate=0.06, max_leaf_nodes=12, min_samples_leaf=150, l2_regularization=5, random_state=0).fit(M[a][tr], y[tr]).predict_proba(M[a][m])[:, 1]
+        for sname, q in (("alle", weg), ("Süd", weg & (r.seite == "south").to_numpy()), ("flach", weg & (r.seite == "flat").to_numpy()), ("Nord", weg & (r.seite == "north").to_numpy())):
+            if q.sum() < 200 or y[q].sum() < T.MIN_N:
+                continue
+            ll = {a: -np.where(y[q], np.log(np.clip(P[a][q], 1e-4, 1)), np.log(np.clip(1 - P[a][q], 1e-4, 1))) for a in ARTEN}
+            _, inv = np.unique(tag[q], return_inverse=True)
+            d_, n_ = np.bincount(inv, ll["A"] - ll["B"]), np.bincount(inv)
+            rg = np.random.default_rng(0)
+            B = [(lambda i: d_[i].sum() / n_[i].sum())(rg.integers(0, len(n_), len(n_))) for _ in range(500)]
+            bericht.append(f"| {ziel} | {sname} | {q.sum()} | {y[q].mean():.0%} | " + " | ".join(f"{P[a][q].mean():.0%}" for a in ARTEN) + " | " + " / ".join(f"{T.auc(P[a][q], y[q]):.3f}" for a in ARTEN)
+                           + " | " + " / ".join(f"{ll[a].mean():.3f}" for a in ARTEN) + f" | {np.mean(d_.sum() / n_.sum()):+.3f} ({np.quantile(B, .05):+.3f} bis {np.quantile(B, .95):+.3f}) |")
+    # dieselbe Regel wie in der App, ohne Lernen
+    bericht += ["", "Regel wie in der App, ohne Lernen (oben feucht; Kruste unter weniger als 5 cm Neuschnee):", "", "| Orte | Seite | n | gemeldet feucht | gerechnet " + " / ".join(ARTEN) + " | gemeldet trägt oder bricht | gerechnet " + " / ".join(ARTEN) + " | T−F Kruste " + " / ".join(ARTEN) + " |", "|---|---|---|---|---|---|---|---|"]
+    yk, yf = ziele["trägt oder bricht"], ziele["feucht"]
+    for name, o in (("mit Stationsschatten", weg), ("ohne", gut)):
+        for sname in SEITEN:
+            q = o & (r.seite == sname).to_numpy()
+            na = {a: (r[f"wasser_{a}"] > O.NASS_MM).to_numpy()[q] for a in ARTEN}
+            kr = {a: ((r[f"deck_{a}"] < O.KRUSTE_CM) & (r[f"wmax_{a}"] > O.NASS_MM)).to_numpy()[q] & ~na[a] & (r.neu72.to_numpy()[q] < 5) for a in ARTEN}
+            bericht.append(f"| {name} | {dict(zip(SEITEN, ('Nord', 'Süd', 'flach')))[sname]} | {q.sum()} | {yf[q].mean():.0%} | " + " / ".join(f"{na[a].mean():.0%}" for a in ARTEN) + f" | {yk[q].mean():.0%} | "
+                           + " / ".join(f"{kr[a].mean():.0%}" for a in ARTEN) + " | " + " / ".join(f"{kr[a][yk[q]].mean() - kr[a][~yk[q]].mean():+.2f}" for a in ARTEN) + " |")
+    bericht.append("")
+    return bericht
+
+
 def teil_wind(r, bericht):
     y = (r.y == 7).to_numpy()
     w = r.winter.to_numpy()
     bericht += ["## Wind-Engine mit gebundenem Schnee", "", "| Mass | Treffer / Fehlalarm | T−F | AUC |", "|---|---|---|---|"]
-    for name, x in (("Windspur, ohne Nässe", r.narbe1), ("Windspur, Nässe löscht sie", r.spur_B), ("dito, und keine Kruste obenauf", r.spur_B * np.where((r.schmelze_B > 0.3) & (r.deck_B < 3), 0.4, 1.0))):
+    for name, x in (("Windspur, ohne Nässe", r.spur), ("nasser Schnee ist gebunden", r.spur_B), ("Windspur, aber nicht, wo es jetzt nass ist", r.spur * (r.wasser_B <= O.NASS_MM)), ("dito, und nicht, wo eine Kruste liegt", r.spur * ((r.wasser_B <= O.NASS_MM) & ~((r.deck_B < O.KRUSTE_CM) & (r.wmax_B > O.NASS_MM))))):
         h, f, _ = T.tf(np.asarray(x, float), y, w)
         bericht.append(f"| {name} | {h:.0%} / {f:.0%} | {h - f:+.3f} | {T.auc(np.asarray(x, float), y):.3f} |")
-    lage = np.select([r.wasser_B > O.NASS_MM, (r.schmelze_B > 0.3) & (r.deck_B < 5)], ["nass", "Kruste"], "trocken")
-    sp = np.digitize(r.spur_B, [0.05, 0.15, 0.4, 0.7])
+    lage = np.select([r.wasser_B > O.NASS_MM, (r.deck_B < O.KRUSTE_CM) & (r.wmax_B > O.NASS_MM)], ["nass", "Kruste"], "trocken")
+    sp = np.digitize(r.spur, [0.05, 0.15, 0.4, 0.7])
     bericht += ["", "Anteil «uneben» je Windspur (Zeile: Oberfläche nach der Bilanz):", "", "| | < 0.05 | 0.05–0.15 | 0.15–0.4 | 0.4–0.7 | > 0.7 |", "|---|---|---|---|---|---|"]
     for l in ("trocken", "Kruste", "nass"):
         bericht.append(f"| {l} | " + " | ".join(str(T.zeig(((lage == l) & (sp == k)).sum(), f"{y[(lage == l) & (sp == k)].mean():.0%} ({int(((lage == l) & (sp == k)).sum())})")) for k in range(5)) + " |")
@@ -233,7 +271,7 @@ def teil_wind(r, bericht):
     # was die Bäume mehr wissen: eine Gruppe weglassen
     from sklearn.ensemble import HistGradientBoostingClassifier
     log = lambda c, a=0.5: np.log(np.maximum(r[c], 0) + a)
-    M = {"Wind": np.stack([log("q24", 20), log("q48", 20), r.bewegt, log("frisch"), r.narbe1, r.spur_B], 1), "Neuschnee": np.stack([log("dran"), log("neu24"), log("neu72")], 1),
+    M = {"Wind": np.stack([log("q24", 20), log("q48", 20), r.bewegt, log("frisch"), r.spur, r.spur_B], 1), "Neuschnee": np.stack([log("dran"), log("neu24"), log("neu72")], 1),
          "Temperatur": r[["ta"]].to_numpy(), "Sonne und Nässe": np.stack([r.wasser_B, r.schmelze_B, r.deck_B, r.wmax_B, r.sh24_B], 1), "Höhe": r[["z"]].to_numpy(),
          "Jahreszeit": r.t.dt.dayofyear.map(lambda d: d if d < 200 else d - 365).to_numpy()[:, None], "Seite": np.stack([r.seite.eq("north"), r.seite.eq("south")], 1).astype(float)}
     bericht += ["", "Was braucht es, um «uneben» zu treffen? Gelerntes Modell, je eine Gruppe weggelassen:", "", "| weggelassen | T−F | AUC |", "|---|---|---|"]
@@ -273,13 +311,13 @@ def main():
     with ProcessPoolExecutor(4, mp_context=multiprocessing.get_context("fork")) as ex:
         g = pd.concat(ex.map(_winter, g.winter.value_counts().index), ignore_index=True).sort_values("k", kind="stable").reset_index(drop=True)
     r = T.zeilen(g)
-    for q in ("wasser", "schmelze", "deck", "wmax", "sh24", "spur"):
-        for art in ARTEN:
+    for q, arten in (("wasser", ARTEN), ("schmelze", ARTEN), ("deck", ARTEN), ("wmax", ARTEN), ("sh24", ARTEN), ("spur", "B")):
+        for art in arten:
             r[f"{q}_{art}"] = np.select([r.seite == x for x in SEITEN], [r[f"{q}_{art}_{x}"] for x in SEITEN])
     print(f"Oberfläche an {len(g)} Orten gerechnet; {time.time() - t0:.0f} s", flush=True)
     L = [f"# Korrigierte Sonne an {len(r)} SF-Meldungen je Seite", ""]
-    teil_ziele(r, L)
-    print("\n".join(L), flush=True)
+    print("\n".join(teil_fair(r, L)), flush=True)
+    print("\n".join(teil_ziele(r, ["## Alle Orte, gelernt mit Jahreszeit und Höhe", ""])), flush=True)
     L = teil_wind(r, [])
     print("\n".join(L), flush=True)
     print(f"\n_{time.time() - t0:.0f} s_")

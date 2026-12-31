@@ -77,7 +77,7 @@ def merkmale(g, s, D, EA, Z, S, haken=None):
     p = daten.neuschnee(D["hs"])
     st_e, st_n, st_z, st_E = (s[c].to_numpy(float) for c in ("e", "n", "z", "E"))
     n = len(g)
-    A = {k: np.full(n, np.nan, np.float32) for k in ("q24", "q48", "q24_nah", "dran", "bewegt", "frisch", "ta", "neu24", "neu72", "richtung", "einheit", "km")}
+    A = {k: np.full(n, np.nan, np.float32) for k in ("q24", "q48", "q24_nah", "quelle", "spur", "dran", "bewegt", "frisch", "ta", "neu24", "neu72", "richtung", "einheit", "km")}
     A |= {f"narbe{i}": np.zeros(n, np.float32) for i in range(len(NARBE))}
     A["narbe_fleck"] = np.zeros(n, np.float32)
     h = TAGE * 24
@@ -120,7 +120,7 @@ def merkmale(g, s, D, EA, Z, S, haken=None):
                 A["q24"][o], A["q48"][o] = cs[j, t + 1] - cs[j, t - 23], cs[j, t + 1] - cs[j, t - 47]
                 A["q24_nah"][o] = cn[j, t + 1] - cn[j, t - 23]
                 A["neu24"][o], A["neu72"][o] = cp[j, t + 1] - cp[j, t - 23], cp[j, t + 1] - cp[j, t - 71]
-                for a, b_ in (("dran", r["dran"]), ("bewegt", r["bewegt"]), ("frisch", r["frisch"]), ("ta", T)):
+                for a, b_ in (*((k_, r[k_]) for k_ in ("quelle", "spur", "dran", "bewegt", "frisch")), ("ta", T)):
                     A[a][o] = b_[j, t]
                 f = slice(t - 47, t + 1)
                 g_ = Q[j][:, f] + 1.0
@@ -134,7 +134,7 @@ def merkmale(g, s, D, EA, Z, S, haken=None):
     g["E"] = F.exposition(Ea.T, a)
     pick = lambda L, x: sx[L][np.arange(n), (np.round(x / 10) % 36).astype(int)]
     g["lee"], g["sx300"] = pick(1000, a) - pick(1000, a + 180), pick(300, a)
-    g["bewegt_fleck"] = E.anteil_am_fleck(g.bewegt, g.E)
+    g["bewegt_fleck"], g["spur_fleck"] = E.anteil_am_fleck(g.bewegt, g.E), E.anteil_am_fleck(g.spur, g.E)
     return g
 
 
@@ -184,7 +184,8 @@ def teil1(r):
     X = {"nächste Gratstation, 24 h": r.q24_nah, "Stationen auf den Ort gerechnet, 24 h": r.q24, "dito 48 h": r.q48,
          "Engine: Anteil bewegt am Grat": np.where(r.dran * r.bewegt >= E.CM_SPUERBAR, r.bewegt, 0),
          "Engine: Anteil bewegt am Fleck (50 m)": np.where(r.dran * r.bewegt_fleck >= E.CM_SPUERBAR, r.bewegt_fleck, 0),
-         "Engine: cm bewegt": r.dran * r.bewegt, "Engine: frischer Triebschnee": r.frisch}
+         "Engine: cm bewegt": r.dran * r.bewegt, "Engine: frischer Triebschnee": r.frisch,
+         "Engine: Windspur am Grat": r.spur, "Engine: Windspur am Fleck (50 m)": r.spur_fleck}
     for i, (t, c) in enumerate(NARBE):
         X[f"Windspur, {t} Tage, deckt sich mit {c} cm zu"] = r[f"narbe{i}"]
     X["Windspur am Fleck (50 m), 8 Tage, 10 cm"] = r.narbe_fleck
@@ -222,12 +223,31 @@ def teil2(r):
     L = ["", "## 2. Was melden Leute, wo die Engine einen Zustand sagt?", ""]
     lee = np.where(r.seite == "flat", 0.0, 20 * r.lee_seite)
     for titel, Ex, le in (("Fleck aus der 50-m-Karte (Exposition und Lee am Meldeort)", r.E, r.lee), ("nur grob: Schneefeld (E = 0), Seite im Lee oder Luv", 0.0 * r.E, lee), ("nur grob: freier Grat (E = 0.7)", 0.0 * r.E + 0.7, 0 * lee)):
-        z, _, _ = E.fleck(r.dran.to_numpy(), r.bewegt.to_numpy(), np.asarray(Ex, float), np.asarray(le, float))
+        z, _, _ = E.fleck(r.quelle.to_numpy(), r.spur.to_numpy(), np.asarray(Ex, float), np.asarray(le, float))
         L += [f"**{titel}**", "", "| Engine | n | " + " | ".join(DE) + " |", "|---|---|" + "---|" * 8]
         for k, name in enumerate(E.NAMEN):
             m = z == k
             L.append(f"| {name} | {zeig(m.sum(), m.sum())} | " + " | ".join(str(zeig(m.sum(), f"{(r.y[m] == c).mean():.0%}")) for c in range(8)) + " |")
         L.append("| alle | " + str(len(r)) + " | " + " | ".join(f"{(r.y == c).mean():.0%}" for c in range(8)) + " |")
+        w, y = np.isin(z, (E.VERBLASEN, E.ABGETRAGEN, E.WINDGEPRESST)), (r.y == UNEBEN).to_numpy()
+        L += ["", f"Wind am Werk (verblasen, abgetragen oder windgepresst) gegen «uneben»: Treffer {w[y].mean():.0%}, Fehlalarm {w[~y].mean():.0%}; "
+              + "T−F je Winter " + " ".join(f"{w[y & (r.winter == a)].mean() - w[~y & (r.winter == a)].mean():+.2f}" for a in np.unique(r.winter)), ""]
+    return L
+
+
+def teil5(r):
+    """Ab wann merkt man den Wind? Anteil je Meldung nach Stärke der Windspur am Fleck."""
+    r = r[~r.y.isin([4])]                          # «feucht» sagt nichts über Wind
+    b = np.digitize(r.spur_fleck, [0.02, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8])
+    name = ["< 0.02", "0.02–0.1", "0.1–0.2", "0.2–0.3", "0.3–0.4", "0.4–0.5", "0.5–0.6", "0.6–0.7", "0.7–0.8", "> 0.8"]
+    L = ["", "## 5. Ab wann merkt man den Wind? (ohne «feucht»)", ""]
+    for titel, m in (("alle Höhen", r.z > 0), ("ab 1800 m", r.z >= 1800), ("ab 1800 m, Nordseite", (r.z >= 1800) & (r.seite == "north")), ("ab 1800 m, Südseite", (r.z >= 1800) & (r.seite == "south"))):
+        L += [f"**{titel}**", "", "| Windspur am Fleck | n | locker neu | alt locker / Reif | trägt | bricht | uneben | uneben je Winter |", "|---|---|---|---|---|---|---|---|"]
+        for k, nme in enumerate(name):
+            q = m.to_numpy() & (b == k)
+            y = r.y.to_numpy()[q]
+            jw = " ".join(zeig(int((r.winter.to_numpy()[q] == a).sum()), f"{(y[r.winter.to_numpy()[q] == a] == UNEBEN).mean() if (r.winter.to_numpy()[q] == a).any() else 0:.0%}") for a in np.unique(r.winter))
+            L.append(f"| {nme} | {zeig(q.sum(), q.sum())} | " + " | ".join(str(zeig(q.sum(), f"{np.isin(y, c).mean() if len(y) else 0:.0%}")) for c in ([0], [1, 2, 3], [5], [6], [7])) + f" | {jw} |")
         L.append("")
     return L
 
@@ -307,7 +327,7 @@ def main():
     r = zeilen(g)
     print(f"{len(g)} Orte und Zeiten gerechnet, nächste Gratstation im Median {g.km.median():.0f} km; {time.time() - t0:.0f} s", flush=True)
     L, _ = teil1(r)
-    L = [f"# Wind-Engine an den SF-Meldungen (Winter {', '.join(f'{x}/{(x + 1) % 100}' for x in np.unique(g.winter))})", ""] + L + teil2(r) + teil3(r) + teil4(g)
+    L = [f"# Wind-Engine an den SF-Meldungen (Winter {', '.join(f'{x}/{(x + 1) % 100}' for x in np.unique(g.winter))})", ""] + L + teil2(r) + teil3(r) + teil4(g) + teil5(r)
     print("\n".join(L), flush=True)
     print(f"\n_{time.time() - t0:.0f} s_")
 
