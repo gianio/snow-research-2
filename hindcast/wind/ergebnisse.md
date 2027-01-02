@@ -148,6 +148,35 @@ Eingebaut als eigene Ebene «Triebschnee», Entwurf [gianio/sm-v17#298](https://
 - **Wald:** Zwischen 1700 und 2100 m melden Leute in teils bewaldeten 100-m-Feldern bei schwachem bis starkem Wind 6 / 8 / 19 / 27 % «uneben», im Offenen 9 / 17 / 27 / 41 %. Das Verhältnis zu windstillen Tagen ist gleich. Ein Abzug für Wald senkt dort die Treffer von 35 auf 12 % (T−F +0.24 auf +0.09).
 - **Nasser Schnee bindet** in der Engine: kein Gewinn (+0.291 gegen +0.290). Die Reihenfolge der Klassen reicht.
 
+## Windschutz je Windrichtung, und Gelände auf 10 m (2. Januar 2027)
+
+**Frage:** Hilft eine feste Karte «Windschutz» (Sx: grösster Winkel nach oben gegen den Wind), auf 10 m, für 16 Richtungen und fünf Reichweiten (50 bis 500 m), je Winter gewichtet mit dem Schnee, den der Wind aus jeder Richtung bewegt?
+
+**Nein, kaum.** Erklärter Teil, immer in ausgelassenen 2-km-Blöcken:
+
+| | Schneehöhen Davos, 50 m, Lee nicht abgezogen | Ausapern Gotthard (6 Winter) | Ausapern Wallis (5 Winter) |
+|---|---|---|---|
+| heutige Karte (Form) mit Lee am Hang | 48.7 % | 23.1 % | 12.4 % |
+| dazu Windschutz | 49.7 % (+1.0, Bereich +0.6 bis +1.4) | 22.7 % | 12.4 % |
+| Windschutz allein | 35.8 % | – | – |
+| Windschutz mit um 90° falschem Wind | 45.6 % | 22.5 % | 11.6 % |
+
+Gemessen am Mittel aller Winter. Die 36 % weiter oben gelten für einzelne Winter; gegen das Mittel sind es mit dem gleichen Lernziel 45.6 %. Bei Davos kommt der Wind jeden Winter aus der gleichen Richtung (r 0.90 bis 0.99), Gotthard und Wallis prüfen andere Richtungen.
+
+**Viel bringt dagegen feineres Gelände.** Schneehöhen auf 10 m, Mittel aus 4 Wintern (2017, 2020, 2022, 2024), Höhe, Lage und Sonne abgezogen, Neigung unter 50°:
+
+| | erklärter Teil | Fehler | die 10 % mit am meisten / wenigsten Schnee gefunden |
+|---|---|---|---|
+| ohne Gelände | 0 % | 70 cm | 10 / 10 % |
+| Gelände auf 50 m | 24 % | 61 cm | 33 / 38 % |
+| **Gelände auf 10 m** | **50 %** | **50 cm** | **46 / 52 %** |
+| Gelände auf 10 m und Windschutz | 51.5 % | | |
+| Messung eines anderen Winters | 62 % | | |
+
+Innerhalb einer 50-m-Zelle schwankt die Schneehöhe um 52 cm. Die Form auf 10 m erklärt davon 42 %, der Windschutz nur 1 Punkt mehr.
+
+Grenzen: Summe eines Winters, nicht ein Sturm. In steilem Gelände steckt auch Rutsch- und Lawinenschnee im Muster. Fehler im Sommergelände der Messung wiederholen sich jeden Winter und können die Zahlen auf 10 m etwas schönen. Übertragung der 10-m-Karte auf andere Gebiete ist noch nicht geprüft.
+
 ## Offen
 
 - Anpassung des ICON-Winds an allen 135 Wetterpunkten und Test mit echter Vorlaufzeit (24 und 48 h).
