@@ -92,8 +92,16 @@ Die schnelle Rechnung sagt schon mit der heutigen Sonne zu oft «feucht» (Süd 
 ## Grenzen
 
 - Die ganze Kette ist an den 3 stärksten von 135 Punkten geprüft, ein ganzer Winter und ein Herbst.
-- Die reine ICON-Sonne ohne Stationen ist an diesen Meldungen gleich gut (63 gegen 62 %). Der Gewinn kommt also davon, dass der Stationsschatten wegfällt. Ob die Messung darüber hinaus hilft, ist noch an den Stationen gegen ICON zu prüfen.
+- Die reine ICON-Sonne ohne Stationen ist an diesen Meldungen gleich gut (63 gegen 62 %). Der Gewinn kommt also davon, dass der Stationsschatten wegfällt. An den Stationen liegt die Klarheit aber an 10 von 11 näher an der Messung als ICON.
 - Die gelernte Korrektur der App (RF) wurde mit der alten Sonne gelernt. Nach dem Einbau neu prüfen.
+
+## Stand in der App
+
+Eingebaut, Entwurf [gianio/sm-v17#296](https://github.com/gianio/sm-v17/pull/296), noch nicht live.
+
+- Punkte 1 und 2 unten sind drin. **Schatten auf flachem Boden** (Punkt 3) ist verworfen: An 891 Meldungen im Dezember und Januar sinkt «richtig» von 74 auf 71 %.
+- Live-Daten 17. bis 31. Dezember 2026: im Median 7 % mehr Sonne, an jedem fünften Punkt über 15 %.
+- 118 Schneefelder in dieser Zeit: Fehler 51.6 W/m² heute, 40.1 mit Klarheit und eigenem Horizont.
 
 ## Einbau in die App (Vorschlag)
 

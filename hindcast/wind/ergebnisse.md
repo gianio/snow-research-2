@@ -132,6 +132,15 @@ Die einfache Zahl 1.0 hilft überall. Die bessere Fassung muss an jedem Wetterpu
 4. Im Client die Formel aus `engine.fleck` (rund zehn Zeilen). Reihenfolge der Klassen: nass, Kruste, dann Wind.
 5. Zuerst als **eigener Layer «Wind»**, nicht als Ersatz der Schneeart: ab Spur 0.3 sind die Fehlalarme für einen Klassenwechsel zu häufig.
 
+## Stand in der App
+
+Eingebaut als eigene Ebene «Triebschnee», Entwurf [gianio/sm-v17#298](https://github.com/gianio/sm-v17/pull/298), noch nicht live.
+
+- **Live-Daten vom 25. bis 27. Dezember 2026:** Das Bulletin nennt in allen 110 prüfbaren Regionen Triebschnee. Die neue Ebene zeichnet dort ab 1800 m auf 37 bis 50 % der Fläche einen Windzustand, die heutige auf höchstens 1 %. Tage ohne Triebschnee fehlen in dieser Probe, Fehlalarme misst sie also nicht.
+- **Neuschnee** aus Niederschlag und Temperatur gegen 125 Messfelder: gleiche Summe, Tage r 0.85.
+- **IMIS-Wind reicht nur 7 Tage zurück:** heutiger Zustand trotzdem zu 99.7 % gleich wie mit voller Vorgeschichte.
+- **Geschlossener Wald** (ab 90 % im 100-m-Raster) bleibt leer, anders als in `engine.py`. Das ist zuerst Physik: Meldungen stützen es auf 1700 bis 2100 m (nach Wind 10 % «uneben» statt 27 % im Offenen), auf 1300 bis 1700 m zeigen sie keinen Unterschied.
+
 ## Geprüft und verworfen
 
 - **Acht Karten, je Windachse zwei:** Eine Exposition ohne Windrichtung ist am Ausapern (17 gegen 16 %) und an Stationen (T−F 0.57 gegen 0.56) gleich gut.
