@@ -175,7 +175,48 @@ Gemessen am Mittel aller Winter. Die 36 % weiter oben gelten für einzelne Winte
 
 Innerhalb einer 50-m-Zelle schwankt die Schneehöhe um 52 cm. Die Form auf 10 m erklärt davon 42 %, der Windschutz nur 1 Punkt mehr.
 
-Grenzen: Summe eines Winters, nicht ein Sturm. In steilem Gelände steckt auch Rutsch- und Lawinenschnee im Muster. Fehler im Sommergelände der Messung wiederholen sich jeden Winter und können die Zahlen auf 10 m etwas schönen. Übertragung der 10-m-Karte auf andere Gebiete ist noch nicht geprüft.
+Grenzen: Summe eines Winters, nicht ein Sturm. In steilem Gelände steckt auch Rutsch- und Lawinenschnee im Muster. Fehler im Sommergelände der Messung wiederholen sich jeden Winter und können die Zahlen auf 10 m etwas schönen. Übertragung auf andere Gebiete: nächster Abschnitt.
+
+## 10-m-Karte in anderen Gebieten, und Wind-Topo (2. Januar 2027)
+
+**Aufbau.** Lernziel: Schneehöhen Davos auf 10 m aus 9 Wintern (2017 bis 2026 ohne 2025, mindestens 3 je Zelle), Höhe, Lage und Nordanteil abgezogen, 1900 bis 3000 m, Neigung unter 50°. 18 Geländemerkmale (Wellen 20 bis 2000 m, Neigung in 3 Breiten, Windschutz grösster/kleinster/mittlerer Wert über 8 Richtungen). Davos in ausgelassenen 6-km-Blöcken mit 300 m Abstand. Unabhängige Prüfung: Ausapern aus Sentinel-2 auf 20 m, Höhe, Neigung, Hangrichtung und Sonne abgezogen.
+
+**Die 10-m-Karte hält.** Erklärter Teil:
+
+| | 50 m | 10 m | Mittel aus beiden | 10 m, um 200 m verschoben |
+|---|---|---|---|---|
+| Schneehöhe Davos auf 10 m | 26.1 % | 50.7 % | 45.2 % | – |
+| Ausapern innerhalb 100 m, Gotthard (6 Winter) | 10.7 % | 17.0 % | 19.3 % | 0.0 % |
+| Ausapern innerhalb 100 m, Wallis (6 Winter) | 6.1 % | 10.4 % | 11.5 % | 0.0 % |
+| Ausapern innerhalb 100 m, Davos (2 Winter) | 6.3 % | 9.8 % | 11.2 % | 0.0 % |
+| Ausapern ganzes Muster, Gotthard | 21.8 % | 21.0 % | 24.9 % | 0.4 % |
+| Ausapern ganzes Muster, Wallis | 12.9 % | 12.9 % | 15.1 % | 0.3 % |
+| Ausapern ganzes Muster, Davos | 15.9 % | 15.3 % | 18.1 % | 0.2 % |
+
+10 m ist innerhalb von 100 m in 14 von 14 Winter-Fällen besser als 50 m, im groben Muster nicht. Das Mittel wurde erst nach dem Vergleich gewählt (eine von vier Varianten), gewinnt aber in allen drei Gebieten.
+
+**Auflösung und Grösse** (gepackte Kacheln, rund 13 600 km² über 1700 m hochgerechnet):
+
+| | Schneehöhe Davos erklärt | Grösse Schweiz |
+|---|---|---|
+| 10 m | 50.7 % | 42 bis 57 MB |
+| 20 m | 41.0 % | 11 bis 15 MB |
+| 50 m | 27.1 % | rund 2 MB |
+
+**Wind-Topo bringt für die Schneeverteilung nichts.** Fertig trainiertes Windmodell des SLF (53 m, AGPL), gleichmässiger Wind 10 m/s, 21 049 Zellen bei Davos im 100-m-Abstand, 95 Blöcke zu 2 km. Das mitgelieferte Beispiel ist auf 0.04 m/s nachgerechnet. Merkmale je Richtung: Tempo, Änderung in Windrichtung, Zusammenströmen des Transports (Tempo hoch 3), Ablenkung.
+
+| | erklärter Teil, 50 m | gegen Form mit Lee |
+|---|---|---|
+| Form | 45.0 % | −1.6 |
+| Form mit Lee (heutiger Stand) | 46.5 % | – |
+| dazu Wind-Topo, N und NNW | 46.6 % | +0.1 (−0.4 bis +0.6) |
+| dazu Wind-Topo, 3 Richtungen | 46.7 % | +0.2 (−0.4 bis +0.9) |
+| Gegenprobe: Wind um 90° falsch | 47.5 % | +1.0 (+0.4 bis +1.5) |
+| Gegenprobe: Wind um 180° falsch | 47.2 % | +0.7 (0.0 bis +1.4) |
+| Wind-Topo allein | 7.9 % | |
+| 10-m-Karte mit Form und Lee | 47.5 % | +0.9 (+0.4 bis +1.5) |
+
+Das Windfeld selbst ist plausibel (Luv und Kuppen schneller, Lage stimmt). Falscher Wind hilft eher mehr als richtiger: Der kleine Gewinn ist Gelände, nicht Wind. Deshalb nicht weiter auf Gotthard und Wallis gerechnet. Nicht geprüft: einzelne Stürme, echte Wetterlagen statt gleichmässigem Wind, Nutzen für die Windgeschwindigkeit selbst.
 
 ## Offen
 
@@ -185,4 +226,5 @@ Grenzen: Summe eines Winters, nicht ein Sturm. In steilem Gelände steckt auch R
 ## Quellen
 
 - [Schneehöhenkarten aus dem Flugzeug, EnviDat](https://www.envidat.ch/metadata/snow-depth-mapping-by-airplane-photogrammetry-2017-ongoing) und die [Beschreibung des Verfahrens, The Cryosphere 2023](https://tc.copernicus.org/articles/17/3383/2023/)
+- [Wind-Topo, EnviDat](https://www.envidat.ch/metadata/wind-topo_model)
 - Messwerte SLF/IMIS und MeteoSchweiz, Gelände swisstopo (swissALTI3D) und Copernicus GLO-30, Satellitenbilder Sentinel-2 (swisseoS2-SR, swisstopo)
